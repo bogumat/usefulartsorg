@@ -23,7 +23,7 @@ export const milling = ({ clearance, table, tableOrigin }) => ({
   },
   chips: millChips(tableOrigin),
   stockOrigin: ({ axes }) => [tableOrigin[0]-axes.X.position, tableOrigin[1], tableOrigin[2]+axes.Y.position],
-  supports: millSupports(tableOrigin),
+  supports: millSupports(tableOrigin, clearance),
   cutAngles: [24, 32], drive: 'spindle', depth: 'Z', stock: Block,
   blank: { length: 84, width: 52, height: 14, material: 'Brass' },
   dimensions: { length: [55, 130], width: [46, 65], height: [8, 22] },

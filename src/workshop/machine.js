@@ -375,7 +375,8 @@ export class Machine {
     if (this.stock.parted || hit?.released?.length) {
       const program = this.job;
       this.stop();
-      if (program) this.retract();
+      // Leave room to lift the released cutout past the tool and clamps.
+      if (program) this.axes.Z.moveTo(this.process.datum(this.workpiece).Z + 58);
       this.message = hit?.released?.length ? 'Part separated' : 'End trimmed';
       return;
     }

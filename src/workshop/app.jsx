@@ -277,6 +277,7 @@ function Guide({ model }) {
     <p>AMS pauses printing and swaps the four-spool unit for the rear holder. Select a reel by number or open the lid and click it. Each reel remembers its own material and colours.</p>
     <p>Click a swatch or type a hex colour. Multi-colour silk uses four colours in one strand. Orbit the print to see how they follow the flutes. Changes only affect new plastic.</p>
     <p>Start a sample print and switch colours to add stripes. Pause to move the axes. Resume returns the nozzle to the end of the last pass. Reset parks the head and keeps the part. Clear plate removes it.</p>
+    <p>When the print finishes, drag the front edge of the plate upwards to flex it. Use Bench to drag the loose print out through the front. An off-centre grip turns it. Scroll while holding to change height, or click to inspect.</p>
     <p>Drag the background to orbit, right-drag to pan and scroll or pinch to zoom.</p>
     <p><b>F</b> Fit · <b>C</b> Print view · <b>H</b> Highlights · <b>Space</b> Print or pause</p>
     <p>Display zooms in on the P1P. Use the physical keys, the screen itself or the arrow keys, Enter and Backspace. The four tabs show the job, controls, settings and files. Back returns to the tab strip. Pause stops a running job.</p>
@@ -305,7 +306,8 @@ function Guide({ model }) {
       ? <p>Press I for Slow, 0 for Off or II for Fast on the rocker. You can also use the spindle controls in the sidebar. Space stops the spindle or resumes the last speed. At rest, choose a belt position. The two RPM values are Slow and Fast.</p>
       : <p>Click the switch on the machine or press Space for power.</p>}
     <p>{model.process.orientation.guide}</p>
-    <p>Click a loose piece or choose Parts to bring it towards you. Drag to rotate and scroll to zoom. Click again or press Esc to put it back. {model.slides.tailstock && 'Slide the green ring to read the outside and inside diameters along the part.'} Delete part removes only the selected piece. Undoing the cut returns its material to the blank.</p>
+    <p>Drag a loose piece to pick it up. Grab near the centre to carry it level or near the edge to turn it. Scroll while holding to raise or lower it. Release to let it fall. Bench gives you room to set pieces down.</p>
+    <p>Click a loose piece or choose Parts to inspect it. Drag to rotate and scroll to zoom. Click again or press Esc to return. {model.slides.tailstock && 'Slide the green ring to read the outside and inside diameters along the part.'} Delete part removes only the selected piece. Undoing the cut returns its material to the blank.</p>
     <p>Reset stock restores the original blank. Undo (⌘/Ctrl Z) reverses a pass, a flip or a stock reset. The top Reset button keeps your cuts.</p>
     {model.chips && <p>Chips appear as the cutter removes fresh material. Clear chips brushes away the swarf and leaves the cut intact. Reset and loading a new blank also clear the chips.</p>}
     {model.spec.enclosure && <p>Cabinet keeps the lathe controls active. Click or drag the doors and lid, or use the sliders below the model. Press F to return from a close-up.</p>}
@@ -320,7 +322,7 @@ function Terrain() {
   return <canvas className="terrain" ref={canvas} aria-hidden="true"/>;
 }
 
-function Camera({ view, select, highlights, toggleHighlights, zoom, cnc, toggleCnc, ams, toggleAms }) {
+function Camera({ view, select, highlights, toggleHighlights, zoom, cnc, toggleCnc, ams, toggleAms, hasParts }) {
   return <div className="viewbar">
     {spec?.ams && <>
       <button aria-pressed={view === 'Print view'} onClick={() => select(view === 'Print view' ? 'Fit' : 'Print view')}>Print view</button>
@@ -328,6 +330,8 @@ function Camera({ view, select, highlights, toggleHighlights, zoom, cnc, toggleC
       <button aria-pressed={ams} title="Fit or remove the original four-spool AMS" onClick={toggleAms}>AMS</button>
     </>}
     {spec?.process && <button onClick={() => select(view === 'Cut view' ? 'Fit' : 'Cut view')} aria-pressed={view === 'Cut view'}>Cut view</button>}
+    {(hasParts || view === 'Bench') && <button aria-pressed={view === 'Bench'} title="Move loose parts on the bench"
+      onClick={() => select(view === 'Bench' ? 'Fit' : 'Bench')}>Bench</button>}
     {spec?.enclosure && <button aria-pressed={view === 'Cabinet'} onClick={() => select(view === 'Cabinet' ? 'Machine' : 'Cabinet')}>Cabinet</button>}
     {spec?.toolRack && <button aria-pressed={view === 'Tools'} title={spec.enclosure ? 'Inspect the cabinet tools' : 'Inspect the end mills'}
       onClick={() => select(view === 'Tools' ? 'Fit' : 'Tools')}>Tools</button>}
@@ -515,7 +519,7 @@ function FilamentControls({ model, redraw }) {
   </section>;
 }
 
-function PrinterControls({ model, redraw }) {
+function PrinterControls({ model, redraw, inspect }) {
   const { axes, printing, done, layers } = model;
   const percent = Math.floor(layers.length * 100 / segments);
   const { status, timeScale, started, calibration } = model;
@@ -538,7 +542,10 @@ function PrinterControls({ model, redraw }) {
     </section>
     <FilamentControls {...{model, redraw}}/>
     <section className="pass printer-job">
-      <div className="row section-title"><h2>Spiral vase</h2><small>{Math.min(turns, Math.ceil(layers.length / around))} / {turns} layers</small></div>
+      <div className="row section-title"><h2>Spiral vase</h2>
+        {!!model.parts.items.length && <button className="parts-button"
+          onClick={() => inspect(model.parts.items.at(-1))}>Parts · {model.parts.items.length}</button>}
+        <small>{Math.min(turns, Math.ceil(layers.length / around))} / {turns} layers</small></div>
       <div className="row setting time-scale">
         <label htmlFor="time-scale">Time-lapse</label>
         <input id="time-scale" type="range" aria-label="Simulation speed" min="0" max={timeScales.length-1}
@@ -551,13 +558,15 @@ function PrinterControls({ model, redraw }) {
       </div>
       <progress aria-label="Print progress" value={layers.length} max={segments}/>
       <div className="row pass-status">
-        <div className="status" data-ready={!started || done}>{!model.loaded ? 'Load filament' : status}</div>
+        <div className="status" data-ready={!started || done}>{done ? 'Drag front edge up' :
+          model.occupied ? 'Drag print off plate' : !model.loaded ? 'Load filament' : status}</div>
         <small title="Time left at the current simulation speed">{percent}% · {clock((calibration || model.remaining) / timeScale)} left</small>
       </div>
       <div className="row">
-        <button className="primary" disabled={done || !!calibration || !model.loaded} onClick={() => { model.toggle(); redraw(); }}>
+        {done ? <button className="primary" onClick={() => { model.liftingPlate = true; redraw(); }}>Flex plate</button> :
+        <button className="primary" disabled={!!calibration || !model.loaded || model.occupied} onClick={() => { model.toggle(); redraw(); }}>
           {printing ? 'Pause' : started && !done ? '▶ Resume' : '▶ Sample print'}
-        </button>
+        </button>}
         <button disabled={printing || !started} onClick={() => { model.clear(); redraw(); }}>Clear plate</button>
       </div>
       {!!model.waste.length && <button className="clear-waste" onClick={()=>{model.waste=[]; redraw();}}>Clear waste · {model.waste.length}</button>}
@@ -710,6 +719,7 @@ function Workshop() {
       <div className="scene">
         <Terrain/>
         <Camera view={view} select={select} highlights={highlights} toggleHighlights={toggleHighlights} zoom={by => viewer.current?.zoom(by)}
+          hasParts={!!model.parts?.items.length || model.done}
           ams={model.ams} toggleAms={() => { model.setAms(!model.ams); select(view === 'Rear' || view === 'Display' ? view : 'Machine'); redraw(); }}
           cnc={model.cnc} toggleCnc={() => { model.setCnc(!model.cnc); select('Machine'); redraw(); }}/>
         <div ref={stage} className="world">
@@ -727,7 +737,7 @@ function Workshop() {
       </div>
       <aside aria-label="Machine controls">
         <fieldset disabled={!ready || !!part}>
-          {spec.ams ? <PrinterControls {...{ model, redraw }}/> :
+          {spec.ams ? <PrinterControls {...{ model, redraw, inspect }}/> :
             <CuttingControls {...{ model, redraw, inspect, power, showWork, openDialog, view, select, usbInput }}/>}
         </fieldset>
       </aside>

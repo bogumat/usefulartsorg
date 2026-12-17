@@ -4,6 +4,8 @@ import {
   PMREMGenerator, Raycaster, RoomEnvironment, Scene, Vector2, Vector3, WebGLRenderer,
 } from '../three.js';
 import { createPartInspection } from './part-inspection.js';
+import { createPartHandling } from './part-handling.js';
+import { sceneContacts } from './scene-contacts.js';
 import { bindMachine } from './bindings.js';
 import { bindPrinter } from './printer-mesh.js';
 import { createHighlights } from './highlights.js';
@@ -61,11 +63,13 @@ export async function createViewer(container, machine, actions) {
   controls.zoomToCursor = true;
   const highlight = rig.targets.size ? createHighlights(renderer, model, rig.targets) : null;
   const tooltip = container.querySelector('.part-tip');
-  let hover, held, pointer, focused, inspection, tap;
+  let hover, held, pointer, focused, inspection, tap, handling;
   controls.addEventListener('change', () => { clearHover(); actions.redraw(); });
   let width, height, framing, current = 'Machine', overview = 'Machine', highlights = !spec.ams;
   const tablePosition = vector(), delta = vector();
   let trackedTable;
+  if (machine.parts) machine.parts.createScene = () =>
+    sceneContacts(model,rig.base,machine.parts,() => rig.update(current === 'Tools' ? 1 : undefined));
 
   // Compute the tight bounds in view space once per preset, not per frame.
   function projectedBounds(cabinet) {
@@ -116,6 +120,7 @@ export async function createViewer(container, machine, actions) {
     actions.redraw();
   }
   function view(name, focusObject) {
+    handling?.drop();
     clearHover();
     // Close-ups isolate the work or wheel. Fit returns to the selected assembly.
     if (name === 'Park') { machine.gauge.reset(); name = 'Fit'; }
@@ -135,6 +140,7 @@ export async function createViewer(container, machine, actions) {
       angles.Machine = spec.cnc.controller.overview;
       angles['Cut view'] = [4, 52];
     }
+    angles.Bench = spec.ams ? [10, 23] : [6, 62];
     const [az, el] = (angles[name] ?? spec.camera).map(degrees);
     const direction = vector(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
     if (focusObject) {
@@ -147,7 +153,11 @@ export async function createViewer(container, machine, actions) {
     }
     camera.position.copy(direction);
     camera.lookAt(0, 0, 0);
-    if (name === 'Display') {
+    if (name === 'Bench') {
+      const centre = spec.ams ? vector(0,.118,.195) : spec.cnc ? vector(.055,.03,.12) : vector(0,.03,.055);
+      controls.target.copy(rig.base.localToWorld(centre));
+      framing = spec.ams ? vector(1.22,.71) : spec.cnc ? vector(.935,.73) : vector(.746,.515);
+    } else if (name === 'Display') {
       controls.target.copy(rig.node('Display').getWorldPosition(vector()));
       framing = vector(.155,.075);
     } else if (name === 'Rear') {
@@ -231,12 +241,13 @@ export async function createViewer(container, machine, actions) {
     hover = hit;
     pointer = { clientX: event.clientX, clientY: event.clientY };
     const { kind, component } = hit;
-    canvas.style.cursor = ['usbStick','usbPort','cncScreen'].includes(kind) ? component.locked ? 'not-allowed' : 'pointer'
+    canvas.style.cursor = kind === 'part' ? 'grab'
+      : ['usbStick','usbPort','cncScreen'].includes(kind) ? component.locked ? 'not-allowed' : 'pointer'
       : kind === 'slide' && !component.released ? 'not-allowed'
       : kind === 'indicator' || kind === 'arm' ? 'move'
-      : kind === 'collar' || kind === 'probe' ? 'ns-resize'
+      : kind === 'collar' || kind === 'probe' || kind === 'plate' ? 'ns-resize'
       : kind === 'travel' ? component.spec.id === 'Z' ? 'ns-resize' : 'move'
-      : kind === 'power' || kind === 'bolt' || ['controller', 'display', 'lcd', 'printerKey', 'attachment', 'bit', 'cutter', 'millBit', 'millRack', 'part', 'spool'].includes(kind) ? 'pointer'
+      : kind === 'power' || kind === 'bolt' || ['controller', 'display', 'lcd', 'printerKey', 'attachment', 'bit', 'cutter', 'millBit', 'millRack', 'spool'].includes(kind) ? 'pointer'
       : kind === 'panel' && component.spec.drag[1] ? 'ns-resize' : 'ew-resize';
     showHint(hit, pointer);
   }
@@ -252,7 +263,13 @@ export async function createViewer(container, machine, actions) {
       while (object?.visible) object = object.parent;
       if (object) continue;
       const control = controlFor(hit.object, rig.targets);
+      if (control?.kind === 'part') {
+        const local = control.object.worldToLocal(hit.point.clone());
+        const point = control.object.parent.worldToLocal(hit.point.clone());
+        return { ...control, local, point };
+      }
       if (control?.kind === 'travel' && machine.printing) return;
+      if (control?.kind === 'plate' && !machine.done) continue;
       // Resolve a click in the switch's own coordinates so orbiting the
       // camera or tilting the rocker never swaps its two ends.
       if (control?.kind === 'lcd') return {...control,x:192*hit.uv.x,y:64*(1-hit.uv.y)};
@@ -274,6 +291,7 @@ export async function createViewer(container, machine, actions) {
   function activate(action) {
     const { kind, component } = action;
     if (kind === 'part') actions.inspect(component);
+    else if (kind === 'plate') view('Print view');
     else if (kind==='lcd' && current==='Display') machine.panel.tap(action.x,action.y);
     else if (kind==='display' || kind==='lcd') view(current==='Display'?'Fit':'Display');
     else if (kind==='printerKey') {
@@ -402,7 +420,10 @@ export async function createViewer(container, machine, actions) {
       if (kind !== 'controller') e.stopImmediatePropagation();
       const dx = e.clientX - startX, dy = startY - e.clientY;
       if (!moved && Math.hypot(dx, dy) < 3) return;
-      if (!moved) clearHover();
+      if (!moved) {
+        clearHover();
+        if (kind === 'part') handling?.grab(action);
+      }
       moved = true;
       const delta = Math.abs(dx) > Math.abs(dy) ? dx : dy;
       if (rotary) {
@@ -411,7 +432,9 @@ export async function createViewer(container, machine, actions) {
         previous = angle;
         turn ??= radius > 9 && Math.abs(total) * radius > (current === 'Detail' || kind === 'encoder' ? .56 : .81) * Math.hypot(dx, dy);
       }
-      if (dragGauge) dragGauge(dx, dy);
+      if (kind === 'part') handling?.move(dx,dy);
+      else if (kind === 'plate') machine.liftPlate(dy*(camera.top-camera.bottom)/(camera.zoom*height*mm));
+      else if (dragGauge) dragGauge(dx, dy);
       else if (swivel) machine.moveSlide(swivel, angleAtStart + delta * (e.shiftKey ? .05 : .3));
       else if (kind === 'travel') machine.move(component.spec.id, initial + slideDelta(dx, dy));
       else if (slideDelta) {
@@ -434,17 +457,21 @@ export async function createViewer(container, machine, actions) {
     };
     const end = e => {
       if (e.pointerId !== event.pointerId) return;
+      if (kind === 'part') handling?.drop(e.type === 'pointerup');
+      if (kind === 'plate') machine.releasePlate();
       held = null;
       clearHover();
       actions.redraw();
       el.removeEventListener('pointermove', move, true);
       el.removeEventListener('pointerup', end, true);
+      el.removeEventListener('pointercancel', end, true);
       el.removeEventListener('lostpointercapture', end);
       if (shouldActivate(event, e, moved)) activate(action);
       if (e.type === 'pointerup' && e.pointerType !== 'touch' && (moved || (!rotary && kind !== 'controller'))) hoverAt(e);
     };
     el.addEventListener('pointermove', move, true);
     el.addEventListener('pointerup', end, true);
+    el.addEventListener('pointercancel', end, true);
     el.addEventListener('lostpointercapture', end);
   }
   canvas.addEventListener('pointerdown', e => {
@@ -465,6 +492,12 @@ export async function createViewer(container, machine, actions) {
   });
   canvas.addEventListener('pointerleave', () => clearHover());
   container.addEventListener('wheel', e => {
+    if (handling?.dragging) {
+      e.stopPropagation(); e.preventDefault();
+      handling.lift(-clamp(e.deltaY * (e.deltaMode ? 4 : .16), -16, 16));
+      actions.redraw();
+      return;
+    }
     const hit = pick(e);
     if (hit?.kind === 'cncScreen' && hit.component.page !== null) {
       e.stopPropagation(); e.preventDefault();
@@ -488,11 +521,13 @@ export async function createViewer(container, machine, actions) {
   }, { capture: true, passive: false });
 
   view('Machine');
+  window.addEventListener('blur', () => { handling?.drop(); machine.releasePlate?.(); });
   const observer = new ResizeObserver(resize);
   observer.observe(container);
   return {
     view,
     inspect(part) {
+      handling?.drop();
       clearHover();
       tap = null;
       if (part) {
@@ -520,6 +555,8 @@ export async function createViewer(container, machine, actions) {
         controls.target.add(delta);
       }
       camera.updateMatrixWorld();
+      if (machine.parts?.items.length) handling ??= createPartHandling(machine,rig,scene,camera,canvas);
+      handling?.update(current === 'Cabinet' || (current === 'Tools' && spec.enclosure));
       inspection?.prepare(performance.now());
       renderer.render(scene, camera);
       if (inspection?.active) {

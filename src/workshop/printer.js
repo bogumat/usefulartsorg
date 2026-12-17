@@ -1,6 +1,7 @@
 import { Actuator, Axis, clamp, tau } from './mechanics.js';
 import { purge, releaseWaste, fall } from './purge.js';
 import { PrinterPanel } from './printer-panel.js';
+import { bedOrigin, LooseParts, printerSupports } from './parts.js';
 import { defaultFilaments, filamentTypes, hexColour, validFilament } from './filament.js';
 
 // One full revolution per 0.20 mm layer. Time is integrated along the
@@ -28,6 +29,23 @@ for (let i = 1; i <= segments; i++) {
   prev = p;
 }
 export const duration = times[segments];
+export const releaseLift = 32;
+// The back of the spring sheet stays seated. At the vase, use the
+// displacement and tangent of the sheet's parabolic bend.
+export const plateRise = (lift, z) => lift * ((z+128)/265)**2;
+export const plateAngle = lift => -Math.atan(2*lift*128/(265*265));
+
+function printedVase(palette, runs) {
+  const height = printPoint(segments).z;
+  const bands = Array.from({ length: 8 }, (_,i) => {
+    const phase = (i+.5)/8;
+    return 42 + 10*Math.sin(phase*tau);
+  });
+  const types = runs.map(([index]) => filamentTypes[palette[index].material].name);
+  return { spec: { length:104, width:104, height, material:[...new Set(types)].join(' / ') },
+    bands, palette, runs };
+}
+
 const ambient = 25;
 const transfer = 3,
   ready = purge.duration + purge.wipe + transfer;
@@ -40,6 +58,7 @@ export class Printer {
     this.spec = spec;
     this.axes = Object.fromEntries(spec.axes.map(axis => [axis.id, new Axis(axis)]));
     this.lid = new Actuator(spec.ams.lid);
+    this.parts = new LooseParts(printerSupports());
     this.filaments = defaultFilaments(spec);
     this.ams = true;
     this._slot = 3;
@@ -55,6 +74,7 @@ export class Printer {
   get busy() {
     return (
       this.printing ||
+      this.parts.active || this.liftingPlate || this.plateLift > 0 ||
       this.fan > 0 ||
       this.lid.moving ||
       this.calibration > 0 ||
@@ -66,6 +86,31 @@ export class Printer {
   get done() {
     return this.layers.length === segments;
   }
+  get occupied() {
+    const [,y,z] = bedOrigin(this);
+    return this.parts.items.some(({ position: [px,py,pz] }) =>
+      Math.abs(px) < 177 && Math.abs(pz-z) < 177 && py > y-45);
+  }
+  liftPlate(lift) {
+    if (!this.done) return;
+    this.plateLift = clamp(lift,0,releaseLift);
+    this.holdingPlate = true;
+    if (this.plateLift < releaseLift) return;
+    const runs = [];
+    for (const index of this.layers) {
+      if (runs.at(-1)?.[0] === index) runs.at(-1)[1]++;
+      else runs.push([index,1]);
+    }
+    const position = bedOrigin(this);
+    position[1] += plateRise(releaseLift,0);
+    const half = plateAngle(releaseLift)/2;
+    this.parts.create(printedVase(this.palette, runs), position, { x:Math.sin(half), y:0, z:0, w:Math.cos(half) });
+    // Clear only the deposition path. Parking here would move the bed
+    // under a newly released print if it had been jogged after finishing.
+    this.clearJob();
+    this.releasePlate();
+  }
+  releasePlate() { this.holdingPlate = this.liftingPlate = false; }
   get feed() {
     return this.ams ? this.slot : 0;
   }
@@ -193,6 +238,12 @@ export class Printer {
     for (const axis of Object.values(this.axes)) axis.moveTo(axis.spec.initial);
   }
   clear() {
+    this.plateLift = 0;
+    this.releasePlate();
+    this.clearJob();
+    this.reset();
+  }
+  clearJob() {
     this.layers = [];
     // Preserve the original four slot indices for older saved jobs.
     this.palette = defaultFilaments(this.spec).slice(0, this.spec.ams.slots.length);
@@ -203,7 +254,6 @@ export class Printer {
     this.origin = null;
     this.approach = this.prime = this.elapsed = this.fraction = 0;
     this.hotend = this.heatbed = 0;
-    this.reset();
   }
   followPath() {
     const { X, Y, Z } = this.axes;
@@ -231,6 +281,7 @@ export class Printer {
   toggle() {
     if (this.done || this.calibration) return;
     if (this.printing) return this.stop();
+    if (this.occupied) return this.panel.notice('Move print off plate');
     if (!this.loaded) {
       this.panel.notice('Load filament first');
       return;
@@ -255,6 +306,9 @@ export class Printer {
     this.reelTravel[ams ? slot : this.spec.ams.slots.length] += length;
   }
   advance(dt) {
+    if (this.liftingPlate) this.liftPlate(this.plateLift+Math.min(dt,.05)*100);
+    else if (!this.holdingPlate) this.plateLift = Math.max(0, this.plateLift-dt*640);
+    this.parts.advance(this, dt);
     this.lid.advance(dt);
     if (this.printing || this.calibration) this.panel.wake();
     const seconds = dt * this.timeScale;
@@ -349,6 +403,9 @@ export class Printer {
       purgeFilament: this.purgeFilament,
       purgeAms: this.purgeAms,
       waste: this.waste,
+      parts: this.parts.items.map(({ id, position, rotation, velocity, spin, stock }) =>
+        ({ id, position, rotation, velocity, spin, palette:stock.palette, runs:stock.runs })),
+      nextId: this.parts.nextId,
       reelTravel: this.reelTravel,
       settings: this.panel.snapshot(),
       timeScale: this.timeScale,
@@ -425,5 +482,14 @@ export class Printer {
     }
     this.spec.axes.forEach(({ id }, i) => this.move(id, saved.position?.[i]));
     this.overtravel = saved.overtravel || 0;
+    for (const part of saved.parts ?? []) {
+      const { palette, runs, id, position, rotation, velocity, spin } = part;
+      if (!Array.isArray(palette) || !palette.every(validFilament) || !Array.isArray(runs) ||
+          !runs.every(([index,n]) => palette[index] && Number.isInteger(n) && n > 0) ||
+          runs.reduce((total,[,n]) => total+n,0) !== segments ||
+          ![id,...position,...velocity,...Object.values(rotation),...Object.values(spin)].every(Number.isFinite)) continue;
+      this.parts.add({ id, position, rotation, velocity, spin, stock:printedVase(palette,runs) });
+    }
+    if (Number.isInteger(saved.nextId)) this.parts.nextId = Math.max(this.parts.nextId, saved.nextId);
   }
 }

@@ -1,5 +1,6 @@
 import {
   BufferGeometry,
+  BoxGeometry,
   CatmullRomCurve3,
   DoubleSide,
   Float32BufferAttribute,
@@ -10,7 +11,8 @@ import {
   Vector2,
   Vector3,
 } from '../three.js';
-import { around, printPoint, segments } from './printer.js';
+import { around, plateAngle, plateRise, printPoint, segments } from './printer.js';
+import { bindParts } from './part-mesh.js';
 import { filamentLabel, filamentTypes } from './filament.js';
 import { mm } from './mechanics.js';
 import { box, mesh, mount } from './tooling.js';
@@ -88,10 +90,7 @@ function bindFilament(printer, index, reel, holder) {
   };
 }
 
-// Connect successive turns, revealing only the portion already laid down.
-// Material groups are runs of one colour, so changing slots never recolours
-// the part on the plate or creates a new draw call for every layer.
-function samplePrint(bed, printer) {
+function vaseGeometry() {
   const positions = [],
     indices = [];
   for (let i = 0; i <= segments; i++) {
@@ -105,6 +104,76 @@ function samplePrint(bed, printer) {
   geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+// Finished prints share immutable vertex buffers. Each keeps its own
+// colour groups, independent of the live print's fractional endpoint.
+let finished;
+function finishedPrint({ palette, runs }) {
+  finished ??= vaseGeometry();
+  const geometry = new BufferGeometry();
+  geometry.setIndex(finished.index);
+  for (const [name, attr] of Object.entries(finished.attributes)) geometry.setAttribute(name,attr);
+  geometry.boundingSphere = finished.boundingSphere.clone();
+  let start = 0;
+  for (const [index,count] of runs) {
+    geometry.addGroup(start,6*count,index);
+    start += 6*count;
+  }
+  return new Mesh(geometry, palette.map(f => plastic(f)));
+}
+
+// Keep the heatbed and its Z drive still. Only the spring sheet, the
+// lettering on its top face and the attached print bend up at the front.
+function bindPlate(bed, printer, control) {
+  let sheet, ink;
+  bed.traverse(o => {
+    if (o.material?.name === 'Textured PEI') sheet = o;
+    if (o.material?.name === 'ABS') ink = o;
+  });
+  const root = mount(bed,'Spring plate');
+  const steel = mesh(root,sheet.material,new BoxGeometry(257,.9,257,1,1,48),0,-.45,0);
+  const tab = mesh(root,sheet.material,new BoxGeometry(60,.9,10,1,1,2),0,-.5,132);
+  const edge = box(root,sheet.material,0,0,125,254,13,26);
+  edge.layers.set(1);
+  control(edge,'plate',printer);
+  control(tab,'plate',printer);
+  // Lettering and the bed mouldings are batched together in the GLB.
+  const bends = [steel,tab,ink].map(object => {
+    const attr = object.geometry.attributes.position;
+    const scale = object === ink ? 1/mm : 1;
+    const points = [];
+    for (let i=0; i<attr.count; i++) {
+      const y = (attr.getY(i)*object.scale.y+object.position.y)*scale;
+      const z = (attr.getZ(i)*object.scale.z+object.position.z)*scale;
+      if (object !== ink || (y > -.2 && z > 112))
+        points.push([i, attr.getY(i), plateRise(1,z)/(scale*object.scale.y)]);
+    }
+    return lift => {
+      for (const [i,origin,slope] of points) attr.setY(i,origin+lift*slope);
+      attr.needsUpdate = true;
+      if (object !== ink) object.geometry.computeVertexNormals();
+      object.geometry.computeBoundingSphere();
+    };
+  });
+  let previous = 0;
+  return () => {
+    const lift = printer.plateLift;
+    root.visible = printer.done || lift > 0;
+    sheet.visible = !root.visible;
+    edge.visible = printer.done;
+    if (lift === previous) return;
+    previous = lift;
+    edge.position.y = plateRise(lift,125);
+    for (const bend of bends) bend(lift);
+  };
+}
+
+// Connect successive turns, revealing only the portion already laid down.
+function samplePrint(bed, printer) {
+  const geometry = vaseGeometry();
   const materials = [];
   const part = new Mesh(geometry, materials);
   part.name = 'Vase';
@@ -124,6 +193,8 @@ function samplePrint(bed, printer) {
     partial,
     previous;
   return () => {
+    part.position.y = plateRise(printer.plateLift,0);
+    part.rotation.x = plateAngle(printer.plateLift);
     const { layers } = printer;
     if (previous === layers && partial === layers.length + printer.fraction) return;
     if (partial % 1) {
@@ -286,7 +357,9 @@ export function bindPrinter(model, printer) {
   spools.push(bindFilament(printer, spools.length, node('ExternalSpool'), rear));
   node('FeedLoop').visible = false;
   const cables = feedLoop(base, printer);
+  const flex = bindPlate(node('Bed'), printer, control);
   const deposit = samplePrint(node('Bed'), printer);
+  const { updateParts, partMesh } = bindParts(base, printer.parts, targets, finishedPrint);
   const waste = purgeMesh(base, printer);
   const display = bindDisplay(printer, node, control);
   const fan = node('Blower'),
@@ -304,12 +377,14 @@ export function bindPrinter(model, printer) {
     gantry.position.z -= printer.overtravel * mm;
     fan.rotation.z = printer.fanAngle;
     cables();
+    flex();
     deposit();
+    updateParts();
     display();
     waste();
     for (const updateReel of spools) updateReel();
     model.updateMatrixWorld(true);
   }
   update();
-  return { node, base, targets, update };
+  return { node, base, targets, update, partMesh };
 }

@@ -152,7 +152,8 @@ Choose **CNC**, select the **2 mm end mill** in **Setup** or from the rack,
 then **Run G-code**. On the default blank, Smiley.nc engraves a face and
 beaded rim, bores a hanging hole and cuts out a 44 mm medallion in seven
 2 mm passes. The final pass follows the loaded blank's thickness. When
-the piece separates, the simulator stops and retracts the tool. Choose
+the piece separates, the simulator stops and parks the tool 58 mm above
+the stock to leave room for lifting the piece out. Choose
 **Inspect part** to rotate it, or **Parts** to view it again later.
 
 The [USB drive](../src/workshop/cnc-drive.js) starts inserted in the upper
@@ -327,7 +328,18 @@ its own turning and drilling profile. On the Sherline, through-cuts trigger
 a connectivity check on the stock mesh. The toe clamps hold the connected
 regions underneath them. Any isolated cutout rests on the table.
 
-Select a loose piece or use **Setup → Parts** to bring it forward in the
+On the P1P, finish the print and drag upwards on the front edge of the
+spring steel sheet. A small bend springs back. At 32 mm of lift the print
+comes free and settles on the bed. **Flex plate** performs the same motion.
+Move the piece through the front opening before starting the next print.
+Each detached vase keeps its deposited colours and materials.
+
+Use **Bench** for a wider view. Drag any loose piece to pick it up, scroll
+while holding to raise or lower it, then release to set it down. Pick near
+the centre for a steady lift, or near an edge to let the weight turn it.
+The grip stays at the precise point selected on the mesh.
+
+Click a loose piece or use **Parts** to bring it forward in the
 workshop. Drag to rotate and scroll or pinch to zoom. Click again or press
 **Esc** to return the piece to its resting position without moving the
 machine camera. On a turned part, the green ring reads the outside and
@@ -336,11 +348,16 @@ selected piece. Undoing a cut removes the pieces it released and restores
 the original stock. Loose parts are separate from the blank and chips.
 
 [parts.js](../src/workshop/parts.js) loads Rapier locally on first release.
-It steps at 240 Hz on the slowed simulation clock. A released bar inherits
-the visible spindle speed. Contact uses cylindrical sections, box envelopes
-for mill cutouts, and simplified surfaces for the bench, bed and moving
-slides. The inspector renders the sampled surfaces independently of these
-collision shapes. The tab saves the pieces and their poses while space
+It steps at 240 Hz, with extra substeps for fast pointer motion. A released
+bar inherits the visible spindle speed. A spring joint applies force at the
+picked point, so the part can pivot and bump other pieces while held.
+[Scene contacts](../src/workshop/scene-contacts.js) use nearby visible
+triangles from the machine model, including moving assemblies, fixtures,
+wiring and stock. Hidden meshes and enlarged picking targets have no
+contact surface. Metal curls are deflected as lightweight particles.
+Loose pieces use cylindrical sections or convex outlines for contact, so
+small holes, flutes and engravings can be bridged. The inspector renders
+the full sampled surfaces. The tab saves the pieces and their poses while space
 allows, prioritising the work in the machine if storage fills up.
 
 ### Chips and swarf

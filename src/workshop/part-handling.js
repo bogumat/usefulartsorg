@@ -1,0 +1,187 @@
+import { CanvasTexture, Group, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace, Vector3 } from '../three.js';
+import { clamp, mm } from './mechanics.js';
+
+// The machine frame is in metres, the loose pieces and supports in mm.
+function mat(width,depth,centreX,centreZ) {
+  const canvas = document.createElement('canvas');
+  canvas.width = width*2;
+  canvas.height = depth*2;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(2,2);
+  ctx.fillStyle = '#101918';
+  ctx.beginPath();
+  ctx.roundRect(0,0,width,depth,9);
+  ctx.fill();
+  ctx.strokeStyle = '#46524a';
+  ctx.lineWidth = .6;
+  ctx.stroke();
+  for (let x=10; x<width; x+=10) {
+    ctx.fillStyle = x%50 ? '#1a2522' : '#24342e';
+    ctx.fillRect(x,10,.45,depth-20);
+    ctx.fillStyle = '#8d937f';
+    ctx.fillRect(x,depth-9,.6,x%50 ? 2.5 : 6);
+  }
+  for (let z=10; z<depth; z+=10) {
+    ctx.fillStyle = z%50 ? '#1a2522' : '#24342e';
+    ctx.fillRect(10,z,width-20,.45);
+    ctx.fillStyle = '#8d937f';
+    ctx.fillRect(3,z,z%50 ? 2.5 : 6,.6);
+  }
+  for (const x of [10,width-10]) for (const z of [10,depth-10]) {
+    ctx.fillStyle = '#d99950';
+    ctx.fillRect(x-4,z-.5,8,1);
+    ctx.fillRect(x-.5,z-4,1,8);
+  }
+  const map = new CanvasTexture(canvas);
+  map.colorSpace = SRGBColorSpace;
+  map.anisotropy = 8;
+  const mesh = new Mesh(new PlaneGeometry(width, depth), new MeshBasicMaterial({
+    map, transparent: true, depthWrite: false, toneMapped: false,
+  }));
+  mesh.rotation.x = -Math.PI/2;
+  mesh.position.set(centreX,-.25,centreZ);
+  mesh.renderOrder = -2;
+  return mesh;
+}
+
+function shadowMap() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  const fade = ctx.createRadialGradient(64,64,12,64,64,64);
+  fade.addColorStop(0,'#000');
+  fade.addColorStop(.6,'#000a');
+  fade.addColorStop(1,'#0000');
+  ctx.fillStyle = fade;
+  ctx.fillRect(0,0,128,128);
+  return new CanvasTexture(canvas);
+}
+
+// Find the top of a nearby support. The carry height tapers down past an
+// edge, giving the hand room to clear the edge before lowering a piece.
+function heightAt(machine, x, z, margin) {
+  let top = 0;
+  for (const support of machine.parts.supports) {
+    if (support.enabled && !support.enabled(machine)) continue;
+    const [u,v,w] = support.at?.(machine) ?? [0,0,0];
+    for (const [cx,cy,cz,b,h,d] of support.boxes) {
+      const y = v+cy+h/2;
+      if ((!support.bed && y > 122) || y <= top) continue;
+      const gap = Math.max(Math.abs(x-u-cx)-b/2, Math.abs(z-w-cz)-d/2);
+      const lift = margin && support.table && machine.stock ? (machine.blank.height+12) : 0;
+      if (gap <= margin) top = Math.max(top,y+lift);
+      else if (margin) top = Math.max(top,y+lift-(gap-margin)*2);
+    }
+  }
+  return top;
+}
+
+export function createPartHandling(machine, rig, scene, camera, canvas) {
+  const { parts } = machine;
+  const space = new Group();
+  rig.base.getWorldPosition(space.position);
+  rig.base.getWorldQuaternion(space.quaternion);
+  space.scale.setScalar(mm);
+  scene.add(space);
+  const [width,depth,centreX,centreZ] = machine.spec.ams ? [1040,960,0,105] :
+    machine.spec.cnc ? [820,700,55,120] : [680,460,0,40];
+  const pad = mat(width,depth,centreX,centreZ), shade = shadowMap(), shadows = new Map();
+  space.add(pad);
+  const marker = document.createElement('div');
+  marker.className = 'part-grip';
+  marker.hidden = true;
+  canvas.parentElement.append(marker);
+  let drag;
+  function grab(action) {
+    const { component: part, local, point } = action;
+    const inset = machine.stock && machine.axes.Y &&
+      Math.abs(part.position[1]-machine.process.stockOrigin(machine)[1]) < 1;
+    if (!parts.grab(part, local.toArray(), point.toArray(), inset ? machine.blank.height+8 : 0)) return;
+    const { length, width, diameter } = part.stock.spec;
+    const span = Math.max(length,width ?? diameter);
+    const carry = Math.max(local.y,span*.56) + (machine.spec.ams ? 26 : 12);
+    drag = { part, local, point, span, carry, lift: 0 };
+    canvas.style.cursor = 'grabbing';
+  }
+  function move(dx, dy) {
+    if (!drag || parts.grip?.part !== drag.part) return;
+    const { point, span, carry } = drag;
+    drag.dx = dx;
+    drag.dy = dy;
+    // Resolve screen displacement in the horizontal plane through the
+    // picked point. Keep depth controllable even at grazing camera angles.
+    const scale = (camera.top-camera.bottom)/(camera.zoom*canvas.clientHeight*mm);
+    const right = new Vector3().setFromMatrixColumn(camera.matrixWorld,0);
+    const up = new Vector3().setFromMatrixColumn(camera.matrixWorld,1);
+    const forward = new Vector3().setFromMatrixColumn(camera.matrixWorld,2);
+    const delta = right.multiplyScalar(dx*scale).addScaledVector(up,dy*scale);
+    const slope = Math.abs(forward.y) < .22 ? .22*Math.sign(forward.y || 1) : forward.y;
+    delta.addScaledVector(forward, -delta.y/slope);
+    const margin = span*.55;
+    // Project the intended landing spot onto the reachable surface under
+    // the cursor. Ease down as the piece moves past the table edge.
+    const x0 = point.x+delta.x, z0 = point.z+delta.z;
+    const start = heightAt(machine,point.x,point.z,0);
+    let lo = 0, hi = Math.max(0,start);
+    for (let i=0; i<8; i++) {
+      const h = (lo+hi)/2;
+      const t = (h-start)/slope;
+      if (heightAt(machine,x0+forward.x*t,z0+forward.z*t,margin) > h) lo = h;
+      else hi = h;
+    }
+    const shift = (hi-start)/slope;
+    const x = clamp(x0+forward.x*shift, centreX-width/2+margin, centreX+width/2-margin);
+    const z = clamp(z0+forward.z*shift, centreZ-depth/2+margin, centreZ+depth/2-margin);
+    const height = heightAt(machine,x,z,margin);
+    parts.moveGrip([x,clamp(height+carry+drag.lift, 1, 920),z]);
+  }
+  function lift(delta) {
+    if (!drag) return;
+    drag.lift = clamp(drag.lift+delta,-420,880);
+    move(drag.dx,drag.dy);
+  }
+  function drop(finish = false) {
+    if (!drag) return;
+    if (finish && parts.grip?.path?.length) parts.advance(machine,0);
+    parts.drop();
+    drag = null;
+    marker.hidden = true;
+    canvas.style.cursor = '';
+  }
+  function update(cabinet) {
+    pad.visible = !!parts.items.length && !cabinet;
+    for (const [part,shadow] of shadows) {
+      if (parts.items.includes(part)) continue;
+      shadows.delete(part);
+      space.remove(shadow);
+      shadow.material.dispose();
+      shadow.geometry.dispose();
+    }
+    for (const part of parts.items) {
+      const mesh = rig.partMesh(part);
+      const centre = mesh.geometry.boundingSphere.center.clone().applyQuaternion(mesh.quaternion).add(mesh.position);
+      let shadow = shadows.get(part);
+      if (!shadow) {
+        shadow = new Mesh(new PlaneGeometry(1,1), new MeshBasicMaterial({
+          map:shade, transparent:true, depthWrite:false, toneMapped:false,
+        }));
+        shadow.rotation.x = -Math.PI/2;
+        shadows.set(part,shadow);
+        space.add(shadow);
+      }
+      const { length,width,diameter } = part.stock.spec;
+      const top = heightAt(machine,centre.x,centre.z,0);
+      const distance = Math.max(0,centre.y-top);
+      shadow.position.set(centre.x,top+.24,centre.z);
+      shadow.scale.set(length*1.6+distance*.3, (width ?? diameter)*1.6+distance*.3,1);
+      shadow.material.opacity = .84/(1+distance*.016);
+    }
+    if (!drag) return;
+    if (parts.grip?.part !== drag.part) { drop(); return; }
+    const point = rig.partMesh(drag.part).localToWorld(drag.local.clone()).project(camera);
+    marker.hidden = false;
+    marker.style.left = (1+point.x)*50+'%';
+    marker.style.top = (1-point.y)*50+'%';
+  }
+  return { grab, move, lift, drop, update, get dragging() { return !!drag; } };
+}

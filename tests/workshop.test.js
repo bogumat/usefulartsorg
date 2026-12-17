@@ -1,7 +1,8 @@
+import { sceneContacts } from '../src/workshop/scene-contacts.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { Box3, GLTFLoader, Group, MeshoptDecoder, OrthographicCamera, Raycaster, Vector3 } from '../src/three.js';
+import { Box3, BoxGeometry, Mesh, GLTFLoader, Group, MeshoptDecoder, OrthographicCamera, Raycaster, Vector3 } from '../src/three.js';
 import { definitions } from '../src/workshop/definitions.js';
 import { Axis, Motor, leadscrew, spindle, rotation, travel, tau } from '../src/workshop/mechanics.js';
 import { controlFor, actionHint, shouldActivate } from '../src/workshop/interactions.js';
@@ -1911,4 +1912,127 @@ test('Sherline · empty collet cannot cut or block on a missing bit, including a
   assert.equal(model.tool, null);
   assert.equal(tools.children.length, 1);
   near(model.stock.volume, cut);
+});
+
+test('Smiley stays seated on a 90.8 mm blank, lifts by its rim and falls onto the bench', async () => {
+  const m = new Machine(mill);
+  m.setCnc(true);
+  m.load({ ...m.blank, length:90.8, material:'Copper' });
+  m.changeTool(m.process.tools.find(tool => tool.radius === 1));
+  m.playback = 20;
+  m.runProgram();
+  for (let i = 0; i < 1200 && m.job; i++) m.advance(.021);
+  const { parts } = m, [part] = parts.items;
+  const start = part.position.slice();
+  await parts.ready;
+  for (let i=0; i<65; i++) {
+    m.advance(1/60);
+    assert.ok(Math.hypot(...part.position.map((x,i) => x-start[i])) < .2);
+  }
+
+  const rig = await bind(m);
+  // Grab a sleeping body, at the actual local offset under the pointer.
+  const local = new Vector3(17,14,0);
+  const point = rig.partMesh(part).localToWorld(local.clone());
+  const target = rig.partMesh(part).parent.worldToLocal(point).toArray();
+  assert.ok(parts.grab(part,local.toArray(),target,22));
+  assert.equal(parts.grab(part,local.toArray(),target),false);
+  parts.moveGrip([target[0],149,target[2]]);
+  for (let i=0; i<24; i++) m.advance(1/60);
+  assert.ok(part.position[1] > 100 && Math.abs(part.rotation.z) > .25);
+  parts.moveGrip([220,149,130]);
+  for (let i=0; i<60; i++) m.advance(1/60);
+  rig.update();
+  const handle = rig.partMesh(part).localToWorld(local.clone());
+  near(rig.partMesh(part).parent.worldToLocal(handle).distanceTo(new Vector3(220,149,130)),0,2);
+  const y = part.position[1];
+  parts.drop();
+  m.advance(1/60);
+  assert.ok(part.position[1] < y && part.velocity[1] < 0);
+  await settleParts(m);
+  assert.ok(part.position[0] > 165 && part.position[2] > 80);
+  near(part.position[1],0,.15);
+  const saved = reloadStock(m).parts.items[0];
+  assert.deepEqual(saved.position,part.position);
+  assert.deepEqual(saved.rotation,part.rotation);
+  m.undo();
+  assert.equal(parts.items.length,0);
+});
+
+test('a lathe offcut can be picked up again and undo removes its active grip', async () => {
+  const m = new Machine(lathe), part = partBar(m,23);
+  await settleParts(m);
+  const { parts } = m;
+  const local = new Vector3(1,11,0);
+  const point = local.clone().applyQuaternion(part.rotation).add(new Vector3(...part.position));
+  assert.ok(parts.grab(part,local.toArray(),point.toArray()));
+  parts.moveGrip([point.x,155,point.z]);
+  for (let i=0; i<65; i++) m.advance(1/60);
+  assert.ok(part.position[1] > 125);
+  parts.moveGrip([-270,140,190]);
+  for (let i=0; i<65; i++) m.advance(1/60);
+  parts.drop();
+  await settleParts(m);
+  assert.ok(part.position[0] < -225 && part.position[1] < 20);
+  assert.ok(parts.grab(part,[0,0,0],part.position));
+  m.advance(1/60);
+  m.undo();
+  assert.ok(!parts.grip && !parts.world && !parts.items.length);
+});
+
+test('scene contacts follow visible meshes, ignore click targets, and let loose pieces stack', async () => {
+  const m = new Machine(mill), { parts } = m;
+  const base = new Group();
+  const surface = new Mesh(new BoxGeometry(.18,.04,.16));
+  surface.position.y = .02;
+  const proxy = new Mesh(new BoxGeometry(.13,.02,.13));
+  proxy.position.y = .09;
+  proxy.layers.set(1);
+  base.add(surface,proxy);
+  parts.createScene = () => sceneContacts(base,base,parts,() => base.updateMatrixWorld(true));
+  const release = y => parts.create(new m.process.stock({ ...m.blank, length:32,width:25 }), [0,y,0],
+    { x:0,y:0,z:0,w:1 });
+  release(125);
+  await settleParts(m);
+  const [first] = parts.items;
+  near(first.position[1],40,.15);
+  for (let i=0; i<30; i++) {
+    surface.position.y += .0005;
+    m.advance(1/60);
+  }
+  await settleParts(m);
+  near(first.position[1],55,.15);
+  release(120);
+  await settleParts(m);
+  near(parts.items[1].position[1],69,.2);
+  surface.visible = false;
+  m.advance(1/60);
+  await settleParts(m);
+  near(first.position[1],0,.2);
+  near(parts.items[1].position[1],14,.2);
+});
+
+test('a fast drag cannot pull a piece through a thin visible wall or launch it on release', async () => {
+  const m = new Machine(mill), { parts } = m;
+  const base = new Group(), wall = new Mesh(new BoxGeometry(.002,.3,.4));
+  wall.position.y = .15;
+  base.add(wall);
+  parts.createScene = () => sceneContacts(base,base,parts,() => base.updateMatrixWorld(true));
+  parts.create(new m.process.stock({ ...m.blank, length:32,width:25 }),[-100,60,0],{ x:0,y:0,z:0,w:1 });
+  await settleParts(m);
+  const [part] = parts.items;
+  parts.grab(part,[0,14,0],[-100,14,0]);
+  parts.moveGrip([-100,80,0]);
+  for (let i=0; i<30; i++) m.advance(1/60);
+  parts.moveGrip([180,80,0]);
+  for (let i=0; i<60; i++) {
+    m.advance(1/60);
+    assert.ok(part.position[0]<0,part.position.join(', '));
+  }
+  const before = part.position[1];
+  parts.drop();
+  m.advance(1/60);
+  assert.ok(part.position[1] <= before+.2);
+  await settleParts(m);
+  assert.ok(part.position[0] < 0 && part.position[1] < 40);
 });

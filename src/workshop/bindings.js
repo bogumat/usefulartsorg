@@ -1,3 +1,4 @@
+import { bindParts } from './part-mesh.js';
 import { bindIndicator } from './indicator-mesh.js';
 import { bindMillRack } from './mill-rack.js';
 import { bindCutters, bindPost } from './tool-rack.js';
@@ -113,30 +114,11 @@ export function bindMachine(model, machine) {
   for (const name of spec.fixture.jaws ?? []) control(node(name), 'grip', machine.fixture);
   const boreSteps = Object.values(machine.slides).reduce((sum, slide) =>
     sum + (slide.spec.socket?.tools.reduce((n, t) => n + (t.bits?.length ?? 0), 0) ?? 0), 0);
-  const released = mount(base, 'Loose parts'), pieces = new Map();
-  function updateParts() {
-    for (const [part, mesh] of pieces) {
-      if (machine.parts.items.includes(part)) continue;
-      targets.delete(mesh);
-      pieces.delete(part);
-      mesh.material.dispose();
-      discard(mesh);
-    }
-    for (const part of machine.parts.items) {
-      let mesh = pieces.get(part);
-      if (!mesh) {
-        const shape = makeStock(part.stock, boreSteps);
-        shape.update();
-        mesh = shape.mesh;
-        mesh.name = 'Part ' + part.id;
-        released.add(mesh);
-        pieces.set(part, mesh);
-        control(mesh, 'part', part);
-      }
-      mesh.position.fromArray(part.position);
-      mesh.quaternion.copy(part.rotation);
-    }
-  }
+  const { updateParts, partMesh } = bindParts(base, machine.parts, targets, stock => {
+    const shape = makeStock(stock, boreSteps);
+    shape.update();
+    return shape.mesh;
+  });
   let stock, tool, blank, fixture, cutter;
   function update(panelOpening) {
     if (!spec.toolRack && machine.tool !== tool) {
@@ -177,5 +159,5 @@ export function bindMachine(model, machine) {
   }
   update();
   showCabinet(false);
-  return { node, base, targets, update, showCabinet, partMesh: part => pieces.get(part) };
+  return { node, base, targets, update, showCabinet, partMesh };
 }
