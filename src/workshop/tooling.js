@@ -1,3 +1,4 @@
+import { outline as insertOutline } from './tool-post.js';
 // Millimetre tooling adapted from the original machine-shop reconstruction.
 import { BoxGeometry, BufferGeometry, CylinderGeometry, DoubleSide, ExtrudeGeometry,
   Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, RoundedBoxGeometry,
@@ -146,22 +147,44 @@ export const fixtures = {
   jaws: (parent, nodes, spec, stock) => jaws(nodes, spec, stock),
 };
 
-function millTool(root, tool) {
+export function collet(root) {
   // Collet holder and locknut. The tip is 64 mm below the spindle nose.
   cylinder(root, steel, 0, -6, 0, 8.5, 12);
   cylinder(root, dark, 0, -12, 0, 8.25, 5);
   cylinder(root, steel, 0, -16.7, 0, 8.24, 8, 48, 10.4);
   cylinder(root, iron, 0, -24.6, 0, 11.2, 10.8);
   cylinder(root, alloy, 0, -30.94, 0, 11.2, 2, 48, 8.9);
-  cylinder(root, steel, 0, -32.28, 0, 7.38, 1.24, 48, 5.46);
+  const face = new Shape(), bore = new Shape();
+  face.absarc(0, 0, 6, 0, tau, false);
+  bore.absarc(0, 0, 3.2, 0, tau, true);
+  face.holes.push(bore);
+  mesh(root, steel, new ExtrudeGeometry(face, { depth: .92, bevelSize: .16,
+    bevelThickness: .16, bevelSegments: 2 }).rotateX(-Math.PI/2), 0,-32.74,0);
+  cylinder(root, iron, 0, -31.94, 0, 3.25, .1);
+  for (let i=0; i<6; i++) {
+    const a=i*tau/6;
+    box(root,iron,4.5*Math.sin(a),-32.91,4.5*Math.cos(a),.27,.04,2.6).rotation.y=a;
+  }
   for (let i = 0; i < 8; i++) {
     const a = i * tau / 8;
     box(root, dark, Math.sin(a) * 11.14, -23.6, Math.cos(a) * 11.14, 2.6, 6.6, .48).rotation.y = a;
   }
+  batch(root);
+}
+
+export function endMill(parent, tool) {
+  const root = group(parent, tool.name);
   const r = tool.radius;
-  cylinder(root, steel, 0, -39.5, 0, Math.max(3, r), 14.5);
+  cylinder(root, steel, 0, -34.5, 0, Math.max(3, r), 24.5);
   cylinder(root, alloy, 0, -46.5, 0, Math.max(3, r), 2, 32, r);
   mesh(root, tool.shape === 'vee' || r < 2 ? carbide : flute, flutes(tool, 18), 0, -64, 0);
+  batch(root);
+  return root;
+}
+
+function millTool(root, tool) {
+  collet(root);
+  endMill(root, tool);
 }
 
 export function flutes(tool, length) {
@@ -204,16 +227,10 @@ function latheTool(root, tool) {
   const back = neck + 2, front = Math.max(2, profile(0, r), profile(r, r)) + .3;
   box(root, alloy, 0, -4.15, (front + back) / 2, parting ? 2*r - .16 : 5.4, 4.7, back - front, .18);
   const outline = new Shape();
-  const count = shape === 'turn' ? 2 : parting ? 1 : 48;
-  for (let i = 0; i <= count; i++) {
-    const x = r * (2*i/count - 1);
-    const y = -profile(Math.abs(x), r);
-    if (!i) outline.moveTo(x, y);
-    else outline.lineTo(x, y);
+  for (const [i, [x, z]] of insertOutline(tool).entries()) {
+    if (!i) outline.moveTo(x, -z);
+    else outline.lineTo(x, -z);
   }
-  const heel = parting ? neck + .3 : 8.4;
-  outline.lineTo(r * .88, -heel);
-  outline.lineTo(-r * .88, -heel);
   outline.closePath();
   const thickness = parting ? 3 : 2.1;
   const tip = new ExtrudeGeometry(outline, { depth: thickness, bevelEnabled: false });

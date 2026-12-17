@@ -1,5 +1,5 @@
 import { BufferGeometry, Float32BufferAttribute, MeshStandardMaterial } from '../three.js';
-import { clamp, tau } from './mechanics.js';
+import { clamp, tau, mm } from './mechanics.js';
 import { box, cylinder, detachPart, group, makeTool, mesh, metal, mount } from './tooling.js';
 
 const socketSteel = metal(0x494b48, .63), recess = metal(0x131618, .25);
@@ -79,6 +79,29 @@ export function bindDrills(slide, chuck, holder, node, control) {
   };
 }
 
+// Separate the post and its clamp screw from the imported material batches.
+// Tooling shares their rotation but keeps the original tip coordinates.
+export function bindPost(machine, tools, node, control) {
+  const slide = machine.slides.post;
+  const { pivot, bolt } = slide.spec;
+  const swivel = mount(node('CrossSlide'), 'Tool post');
+  swivel.position.fromArray(pivot).multiplyScalar(mm);
+  const screw = group(swivel, 'Tool post bolt', 0, 45, 0);
+  for (const name of ['CrossSlide_Hub', 'CrossSlide_Black_oxide', 'CrossSlide_Ink']) {
+    const source = node(name);
+    detachPart(screw, source, v => v.y > -8 && Math.abs(v.x) < 5 && Math.abs(v.z) < 5);
+    detachPart(swivel, source, v => v.y > (name === 'CrossSlide_Hub' ? 11.8 : 17) && v.x < 6 && v.z > -15);
+  }
+  control(swivel, 'slide', slide);
+  control(screw, 'bolt', slide);
+  return () => {
+    swivel.rotation.y = tools.rotation.y = slide.position*tau/360;
+    tools.position.fromArray(pivot).multiplyScalar(-mm).applyQuaternion(tools.quaternion).add(swivel.position);
+    screw.rotation.y = bolt.turns*tau*slide.clamp.value;
+    screw.position.y = 45 + bolt.lift*slide.clamp.value;
+  };
+}
+
 export function bindCutters(machine, tools, node, control) {
   const { toolRack: spec } = machine.spec;
   const rack = mount(node(spec.node), 'Cutter rack');
@@ -89,6 +112,7 @@ export function bindCutters(machine, tools, node, control) {
   const [standard, ...options] = machine.process.tools;
   const original = makeTool(tools, standard);
   original.position.fromArray(spec.mount);
+  control(original, 'slide', machine.slides.post);
   // The packing under the tool stays in the tool post.
   box(tools, socketSteel, spec.mount[0], spec.mount[1] - 9.25, 28, 8.4, 4.5, 21, .22);
   const cutters = options.map((tool, i) => {

@@ -4,37 +4,48 @@ import { readFile } from 'node:fs/promises';
 import { Box3, GLTFLoader, MeshoptDecoder, Vector3 } from '../src/three.js';
 import { machines } from '../machines/catalogue.js';
 import { definitions } from '../src/workshop/definitions.js';
-import { Printer, segments } from '../src/workshop/printer.js';
+import { Printer, segments, duration, around, printPoint } from '../src/workshop/printer.js';
 import { bindPrinter } from '../src/workshop/printer-mesh.js';
+import { hexColour } from '../src/workshop/filament.js';
 import { actionHint, controlFor } from '../src/workshop/interactions.js';
 import { restoreSession, saveSession } from '../src/workshop/session.js';
 
 const id = 'bambu-p1p';
 const spec = definitions[id];
-const near = (a, b, tolerance = .001) => assert.ok(Math.abs(a-b) < tolerance, a + ' vs ' + b);
+const near = (a, b, tolerance = 0.001) => assert.ok(Math.abs(a - b) < tolerance, a + ' vs ' + b);
 const world = part => part.getWorldPosition(new Vector3()).multiplyScalar(1000);
 
 async function bind(model) {
   const file = await readFile(new URL('../machines/' + id + '.glb', import.meta.url));
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  const { scene } = await loader.parseAsync(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength), '');
+  const { scene } = await loader.parseAsync(
+    file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength),
+    '',
+  );
   return bindPrinter(scene, model);
 }
 
 test('P1P · catalogue, lid hinge and four reels belong to the removable AMS', async () => {
   assert.equal(machines.find(entry => entry.id === id).model, 'Bambu Lab P1P');
-  const model = new Printer(spec), rig = await bind(model);
-  const ams = rig.node('AMS'), lid = rig.node('AMSLid');
+  const model = new Printer(spec),
+    rig = await bind(model);
+  const ams = rig.node('AMS'),
+    lid = rig.node('AMSLid');
   const top = object => new Box3().setFromObject(object, true).max.y;
+  const holder = rig.node('RearHolder'),
+    external = rig.node('ExternalSpool');
   assert.ok(ams.visible && ams.parent === rig.base);
+  assert.equal(holder.visible, false);
+  assert.equal(holder.getObjectByName('ExternalSpool'), external);
   assert.equal(lid.parent, ams);
-  assert.ok(top(ams) > top(rig.node('Chassis')) + .22);
-  const pivot = world(lid), closed = top(lid);
+  assert.ok(top(ams) > top(rig.node('Chassis')) + 0.22);
+  const pivot = world(lid),
+    closed = top(lid);
   model.lid.set(1, true);
   model.advance(1);
   rig.update();
   assert.deepEqual(world(lid), pivot);
-  assert.ok(top(lid) > closed + .15);
+  assert.ok(top(lid) > closed + 0.15);
   for (const [object, action] of rig.targets) {
     let pickable = false;
     object.traverse(part => {
@@ -47,34 +58,41 @@ test('P1P · catalogue, lid hinge and four reels belong to the removable AMS', a
   model.setAms(false);
   rig.update();
   assert.equal(ams.visible, false);
+  assert.equal(holder.visible, true);
+  assert.ok(world(external).z < -194);
   assert.equal(model.feed, 0);
   assert.equal(model.lid.value, 0);
   assert.equal(model.busy, false);
-  for (let i=1; i<=4; i++) assert.equal(rig.node('Spool'+i).parent, ams);
+  for (let i = 1; i <= 4; i++) assert.equal(rig.node('Spool' + i).parent, ams);
   model.setAms(true);
   rig.update();
   assert.ok(ams.visible);
+  assert.equal(holder.visible, false);
   assert.equal(model.feed, 2);
   near(model.axes.X.position, 138);
   near(top(lid), closed);
 });
 
 test('P1P · head, gantry, bed and moving lines follow the 256 mm travel limits', async () => {
-  const model = new Printer(spec), rig = await bind(model);
-  for (const x of [0,256]) for (const y of [0,256]) for (const z of [0,256]) {
-    for (const [axis, target] of Object.entries({ X: x, Y: y, Z: z })) {
-      model.command(axis, target ? 500 : -20);
-    }
-    rig.update();
-    const tip = world(rig.node('Toolhead')), plate = world(rig.node('Bed'));
-    near(tip.x - plate.x, x - 128);
-    near(plate.z - tip.z, y - 128);
-    near(tip.y - plate.y, z);
-    for (const line of rig.node('Moving feed').children) {
-      assert.ok(line.geometry.attributes.position.array.every(Number.isFinite));
-    }
-  }
-  for (const size of [.1,1,10]) {
+  const model = new Printer(spec),
+    rig = await bind(model);
+  for (const x of [0, 256])
+    for (const y of [0, 256])
+      for (const z of [0, 256]) {
+        for (const [axis, target] of Object.entries({ X: x, Y: y, Z: z })) {
+          model.command(axis, target ? 500 : -20);
+        }
+        rig.update();
+        const tip = world(rig.node('Toolhead')),
+          plate = world(rig.node('Bed'));
+        near(tip.x - plate.x, x - 128);
+        near(plate.z - tip.z, y - 128);
+        near(tip.y - plate.y, z);
+        for (const line of rig.node('Moving feed').children) {
+          assert.ok(line.geometry.attributes.position.array.every(Number.isFinite));
+        }
+      }
+  for (const size of [0.1, 1, 10]) {
     model.jogSize = size;
     model.jog('Z', -1);
   }
@@ -82,15 +100,19 @@ test('P1P · head, gantry, bed and moving lines follow the 256 mm travel limits'
 });
 
 test('P1P · the nozzle follows the last deposited point and previous colours survive AMS changes', async () => {
-  const model = new Printer(spec), rig = await bind(model);
+  const model = new Printer(spec),
+    rig = await bind(model);
   const vase = rig.node('Vase');
   model.slot = 1;
   model.toggle();
-  model.advance(5);
+  model.advance(55);
   rig.update();
   const tip = world(rig.node('Toolhead'));
-  const end = new Vector3().fromBufferAttribute(vase.geometry.attributes.position, 2*model.layers.length + 1);
-  near(tip.distanceTo(vase.localToWorld(end).multiplyScalar(1000)), 0, .1);
+  const end = new Vector3().fromBufferAttribute(
+    vase.geometry.attributes.position,
+    2 * Math.ceil(model.layers.length + model.fraction) + 1,
+  );
+  near(tip.distanceTo(vase.localToWorld(end).multiplyScalar(1000)), 0, 0.1);
   assert.notEqual(rig.node('Spool2').rotation.x, 0);
   near(rig.node('Spool3').rotation.x, 0);
   model.slot = 2;
@@ -99,13 +121,18 @@ test('P1P · the nozzle follows the last deposited point and previous colours su
   model.setAms(false);
   assert.equal(model.printing, false);
   model.move('Z', 0);
-  near(model.axes.Z.position, 16.8);
+  near(model.axes.Z.position, printPoint(model.layers.length + model.fraction).z);
   model.toggle();
-  model.advance(40);
+  model.advance(duration);
   rig.update();
-  assert.ok(model.done && !model.busy);
+  assert.ok(model.done && !model.printing);
+  model.advance(180); // cool down
+  assert.equal(model.busy, false);
   assert.equal(vase.geometry.drawRange.count, 6 * segments);
-  assert.deepEqual(vase.geometry.groups.map(group => group.materialIndex), [1,2,0]);
+  assert.deepEqual(
+    vase.geometry.groups.map(group => group.materialIndex),
+    [1, 2, 0],
+  );
   model.clear();
   rig.update();
   assert.equal(vase.visible, false);
@@ -115,17 +142,22 @@ test('P1P · the nozzle follows the last deposited point and previous colours su
 
 test('P1P · tab storage remembers a detached AMS, chosen slot and paused work', () => {
   const memory = new Map();
-  globalThis.sessionStorage = { setItem: (k,v) => memory.set(k,v), getItem: k => memory.get(k) };
+  globalThis.sessionStorage = { setItem: (k, v) => memory.set(k, v), getItem: k => memory.get(k) };
   try {
     const model = new Printer(spec);
     model.slot = 1;
     model.setAms(false);
     model.toggle();
-    model.advance(4 + 1/96);
-    near(model.axes.Z.position, 9.625);
+    model.timeScale = 10;
+    model.advance(7.1);
+    near(model.elapsed, 24.4);
+    near(model.axes.Z.position, printPoint(model.layers.length + model.fraction).z);
     saveSession(id, model);
     const restored = restoreSession(id, spec);
     assert.equal(restored.ams, false);
+    assert.equal(restored.timeScale, 10);
+    assert.deepEqual(restored.waste, model.waste);
+    near(restored.elapsed, model.elapsed);
     assert.equal(restored.axes.Z.ticks, model.axes.Z.ticks);
     assert.equal(restored.printing, false);
     assert.deepEqual(restored.layers, model.layers);
@@ -134,8 +166,288 @@ test('P1P · tab storage remembers a detached AMS, chosen slot and paused work',
     restored.toggle();
     restored.advance(1);
     assert.equal(restored.layers.at(-1), 1);
-    restored.lid.set(.57);
+    restored.lid.set(0.57);
     saveSession(id, restored);
-    near(restoreSession(id, spec).lid.value, .57);
-  } finally { delete globalThis.sessionStorage; }
+    near(restoreSession(id, spec).lid.value, 0.57);
+  } finally {
+    delete globalThis.sessionStorage;
+  }
+});
+
+test('P1P · each reel accepts hex colours and remembers its own material', async () => {
+  assert.equal(hexColour(' fA7 '), '#ffaa77');
+  assert.equal(hexColour('#09C'), '#0099cc');
+  assert.equal(hexColour('a0b1c2'), '#a0b1c2');
+  for (const value of ['#12345', '#abc1234', 'red', '##abc', null]) assert.equal(hexColour(value), null);
+
+  const p = new Printer(spec), rig = await bind(p);
+  const colour = (node, name) => {
+    let hex;
+    rig.node(node).traverse(o => {
+      if (o.material?.name === name) hex = o.material.color.getHexString();
+    });
+    return hex;
+  };
+  const codes = ['234567', '341001', '6600ff', '334455'];
+  codes.forEach((hex, i) => {
+    p.slot = i;
+    p.setColour(0, hex);
+    p.setColour(0, 'invalid');
+  });
+  p.slot = 0;
+  p.setMaterial('petg');
+  p.setMaterial('unknown');
+  rig.update();
+  codes.forEach((hex, i) => {
+    assert.equal(colour('Spool' + (i+1), 'PLA' + (i+1) + ' winding'), hex);
+    assert.equal(colour('AMS', 'PLA' + (i+1)), hex);
+  });
+  assert.match(actionHint(rig.targets.get(rig.node('Spool1')))[0], /PETG · #234567/);
+  assert.equal(colour('ExternalSpool', 'PLA1 winding'), 'eee3d2');
+  p.setAms(false);
+  p.setColour(0, '#fa7');
+  rig.update();
+  assert.equal(colour('ExternalSpool', 'PLA1 winding'), 'ffaa77');
+  assert.equal(colour('ExternalSpool', 'Ivory'), 'eeeade');
+  assert.equal(colour('Spool1', 'PLA1 winding'), codes[0]);
+  p.setAms(true);
+  assert.equal(p.filament.material, 'petg');
+  p.panel.go('print');
+  assert.ok(p.panel.content.ink.some(item => item.s?.startsWith('PETG')));
+  p.toggle();
+  assert.deepEqual([p.hotend, p.heatbed], [250, 75]);
+  p.advance(54);
+  assert.equal(p.status, 'Printing');
+  assert.equal(p.waste[0].filament.colours[0], '#234567');
+  rig.update();
+  assert.equal(rig.node('Purge waste').children.at(-1).material.color.getHexString(), codes[0]);
+});
+
+test('P1P · four-colour silk, solid changes and old purge curls survive editing a live reel and reloading', async () => {
+  const p = new Printer(spec);
+  p.setMaterial('silk');
+  const pigments = ['#ff0077', '#ffdd22', '#0055ff', '#008899'];
+  pigments.forEach((hex, i) => p.setColour(i, hex));
+  p.toggle();
+  p.advance(42);
+  const first = p.filament;
+  p.setColour(1, '#222');
+  p.advance(20);
+  assert.deepEqual(p.waste[0].filament, first);
+  assert.deepEqual(first.colours, pigments);
+  const base = p.layers[0];
+  const boundary = p.layers.length;
+  assert.ok(p.fraction > 0);
+  p.setMaterial('petg');
+  p.setColour(0, '#abcdef');
+  p.advance(1);
+  assert.equal(p.status, 'Heating');
+  assert.equal(p.layers.length, boundary);
+  p.advance(20);
+  assert.equal(p.layers[boundary], base);
+  assert.notEqual(p.layers[boundary + 1], base);
+  for (let i = 0; i < 9; i++) {
+    p.setColour(0, '#33000' + i);
+    p.advance(1);
+  }
+  assert.ok(p.layers.at(-1) > 9);
+  const restored = new Printer(spec);
+  restored.restore(JSON.parse(JSON.stringify(p.snapshot())));
+  assert.deepEqual(restored.layers, p.layers);
+  assert.deepEqual(restored.palette, p.palette);
+  assert.deepEqual(restored.filaments, p.filaments);
+  assert.deepEqual(restored.waste, p.waste);
+  const rig = await bind(restored), vase = rig.node('Vase');
+  assert.equal(vase.geometry.groups.length, 11);
+  const shader = { uniforms: {}, vertexShader: '', fragmentShader: '' };
+  vase.material[base].onBeforeCompile(shader);
+  assert.deepEqual(shader.uniforms.pigments.value.map(c => '#' + c.getHexString()), ['#ff0077', '#222222', '#0055ff', '#008899']);
+  assert.equal(vase.material[p.layers.at(-1)].color.getHexString(), '330008');
+  restored.setMaterial('silk');
+  assert.equal(restored.filament.colours[1], '#222222');
+  restored.clear();
+  rig.update();
+  assert.equal(vase.geometry.groups.length, 0);
+  assert.deepEqual(restored.waste[0].filament, first);
+});
+
+test('P1P · existing four-slot jobs restore with their original colours', () => {
+  const p = new Printer(spec);
+  p.toggle();
+  p.advance(60);
+  const old = { ...p.snapshot(), version: 2, layers: p.layers.join('') };
+  delete old.palette;
+  delete old.filaments;
+  delete old.waste[0].filament;
+  const restored = new Printer(spec);
+  restored.restore(old);
+  restored.setColour(0, '#121212');
+  assert.deepEqual(restored.layers, p.layers);
+  assert.equal(restored.palette[restored.layers[0]].colours[0], spec.ams.slots[p.slot].colour);
+});
+
+test('P1P · real time, simulated time and speed mode are independent', () => {
+  const p = new Printer(spec),
+    fast = new Printer(spec);
+  assert.equal(p.timeScale, 1);
+  assert.ok(duration > 1000 && duration < 1300);
+  near(printPoint(around * 2).z - printPoint(around).z, 0.2);
+  near(printPoint(segments).z, 86.4);
+  p.toggle();
+  fast.toggle();
+  fast.timeScale = 60;
+  fast.advance(1);
+  for (let i = 0; i < 3600; i++) p.advance(1 / 60);
+  near(p.elapsed, 13.4);
+  near(fast.elapsed, p.elapsed);
+  assert.deepEqual(p.layers, fast.layers);
+  assert.equal(p.waste.length, 1);
+  p.mode = 0;
+  p.advance(2);
+  near(p.elapsed, 14.4);
+  p.mode = 3;
+  p.advance(5);
+  near(p.elapsed, 22.7);
+  p.toggle();
+  p.advance(500);
+  near(p.elapsed, 22.7);
+  p.toggle();
+  p.advance(p.remaining + 0.01);
+  assert.ok(p.done);
+  assert.equal(p.waste.length, 1);
+});
+
+test('P1P · fresh starts purge once at the chute, deflect, fall, bounce and settle at the rear', async () => {
+  const p = new Printer(spec),
+    rig = await bind(p);
+  p.setAms(false);
+  p.toggle();
+  p.advance(41);
+  rig.update();
+  assert.equal(p.status, 'Purging');
+  near(world(rig.node('Toolhead')).z, -136, 0.02);
+  assert.equal(p.layers.length, 0);
+  assert.ok(rig.node('ExternalSpool').rotation.x > 0);
+  assert.equal(rig.node('Spool1').rotation.x, 0);
+  p.stop();
+  const resumed = new Printer(spec);
+  resumed.restore(p.snapshot());
+  resumed.toggle();
+  resumed.advance(2);
+  const waste = resumed.waste[0];
+  assert.equal(waste.slot, 0);
+  near(waste.y, 310);
+  resumed.advance(0.1);
+  near(waste.y, 260, 2);
+  resumed.advance(0.09);
+  assert.ok(waste.z < -160 && waste.z > -194 && waste.y > 145 && waste.vz < 0);
+  resumed.stop();
+  resumed.advance(1);
+  assert.ok(waste.resting && waste.z < -220);
+  near(waste.y, 5);
+  resumed.toggle();
+  resumed.advance(5);
+  assert.ok(resumed.layers.length > 0);
+  assert.equal(resumed.waste.length, 1);
+  resumed.clear();
+  resumed.setAms(true);
+  resumed.toggle();
+  resumed.advance(65);
+  assert.equal(resumed.waste.length, 2);
+  assert.equal(resumed.waste[1].slot, 3);
+});
+
+test('P1P · panel navigation and touch share print controls, jog, temperature and settings', () => {
+  const p = new Printer(spec),
+    panel = p.panel;
+  const press = (...keys) => keys.forEach(k => panel.press(k));
+  press('Down', 'Right', 'OK', 'Up', 'Right', 'OK');
+  assert.equal(p.hotend, 11);
+  press('Down', 'Down', 'OK', 'Up', 'OK');
+  assert.equal(p.mode, 2);
+  panel.tap(179, 24);
+  near(p.axes.X.position, 138);
+  panel.tap(9, 39);
+  press('Right', ...Array(5).fill('Down'), 'OK', 'OK', 'Down', 'OK');
+  near(p.nozzleSize, 0.4);
+  assert.equal(panel.nozzle, 2);
+  panel.tap(8, 56);
+  press('Right', 'Down', 'OK');
+  assert.equal(panel.page, 'print');
+  p.hotend = 220;
+  press('OK');
+  assert.ok(p.printing && panel.cached);
+  press('Pause');
+  assert.equal(p.printing, false);
+  press('Pause');
+  assert.equal(p.printing, true);
+  press('Right', 'Right', 'OK', 'OK');
+  assert.equal(p.started, false);
+  assert.equal(p.printing, false);
+});
+
+test('P1P · account and WLAN show the local profile and remember disconnections', () => {
+  const p = new Printer(spec);
+  const panel = p.panel;
+  panel.tabAt(2);
+  for (const [i, name] of ['matvey', 'usefularts'].entries()) {
+    assert.equal(panel.content.rows[i].detail, name + ' ›');
+    panel.tap(50, 8 + 16 * i);
+    assert.ok(panel.content.ink.some(line => line.s?.endsWith(name)));
+    panel.press('OK');
+  }
+  const restored = new Printer(spec);
+  restored.restore(p.snapshot());
+  const settings = restored.panel;
+  settings.tabAt(2);
+  assert.equal(settings.content.rows[0].detail, 'Not logged in ›');
+  assert.equal(settings.content.rows[1].detail, 'Offline ›');
+  settings.tap(50, 8);
+  settings.press('OK');
+  assert.equal(settings.content.rows[0].detail, 'matvey ›');
+  assert.equal(settings.content.rows[1].detail, 'usefularts ›');
+});
+
+test('P1P · all ten setting rows open, sleep wakes, SD and factory actions stay local', () => {
+  const p = new Printer(spec),
+    panel = p.panel;
+  const pages = [
+    'pair',
+    'pair',
+    'card',
+    'device',
+    'firmware',
+    'accessories',
+    'confirm',
+    'sleep',
+    'language',
+    'confirm',
+  ];
+  for (const [i, page] of pages.entries()) {
+    panel.tabAt(2);
+    panel.press('Right');
+    for (let j = 0; j < i; j++) panel.press('Down');
+    panel.press('OK');
+    assert.equal(panel.page, page);
+    panel.press('Back');
+    assert.equal(panel.row, i);
+  }
+  panel.asleep = true;
+  panel.press('OK');
+  assert.equal(panel.asleep, false);
+  assert.equal(panel.page, 'settings');
+  p.mode = 3;
+  panel.press('OK');
+  panel.press('OK');
+  assert.equal(p.mode, 1);
+  panel.tabAt(2);
+  panel.tap(63, 39);
+  panel.tap(141, 53);
+  assert.equal(panel.inserted, false);
+  panel.tap(141, 53);
+  assert.equal(panel.inserted, true);
+  panel.cached = true;
+  panel.tap(65, 54);
+  panel.press('OK');
+  assert.equal(panel.cached, false);
 });

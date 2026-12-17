@@ -32,6 +32,7 @@ export const milling = ({ clearance, table, tableOrigin }) => ({
     tool('3 mm slot drill', 'flat', 1.5, flat),
     tool('6 mm ball nose', 'ball', 3, round),
     tool('90° V-bit', 'vee', 4, d => d),
+    ...[1, 2, 4, 5, 8].map(d => tool(d + ' mm end mill', 'flat', d/2, flat)),
   ],
   datum: b => ({ X: 0, Y: 0, Z: b.height - clearance }),
   home: b => ({ X: 0, Y: 0, Z: b.height - clearance + .508 }),
@@ -39,12 +40,15 @@ export const milling = ({ clearance, table, tableOrigin }) => ({
   // this tolerance an 8 µm skin can hold an otherwise complete cutout.
   point: (p, increment = 0) => ({ x: p.X, y: p.Z + clearance <= increment/2 + 1e-8 ? 0 : p.Z + clearance, z: -p.Y }),
   focus: b => ({ node: table, offset: [0, b.height, 0], span: Math.max(158, b.length + 78) }),
+  clampLimits(blank, cutter) {
+    // Without a bit, the collet is wider but sits 31.1 mm higher.
+    return { x: blank.length / 2 - (cutter ? 8.7 + cutter.radius : 20), y: cutter ? 12 - cutter.radius : .8,
+      z: blank.height + 16.6 - clearance - (cutter ? 0 : 31.1) };
+  },
   constrain(id, value, p, blank, cutter) {
     const proposed = { ...p, [id]: value };
-    const low = blank.height + 16.6 - clearance;
-    const x = blank.length / 2 - 8.7 - cutter.radius;
-    const y = 12 - cutter.radius;
-    if (proposed.Z < low && Math.abs(proposed.X) >= x && Math.abs(proposed.Y) >= y) {
+    const { x, y, z } = this.clampLimits(blank, cutter);
+    if (proposed.Z < z && Math.abs(proposed.X) >= x && Math.abs(proposed.Y) >= y) {
       return { value: p[id], message: 'Step clamp in the way. Raise Z first.' };
     }
     return { value: id === 'Z' ? Math.max(value, -clearance) : value };
@@ -55,7 +59,7 @@ export const milling = ({ clearance, table, tableOrigin }) => ({
     const feed = { ...plunge, X: -start.X };
     return [[0, start], [.5, start], [1.2, plunge], [3.7, feed], [4.3, { ...feed, Z: start.Z }]];
   },
-  guide: 'Start the spindle, jog Z − once to plunge, then feed with X or Y. Raise Z to retract.',
+  guide: 'Fit a cutter from Tools or Setup. Start the spindle, jog Z − once to plunge, then feed with X or Y. Raise Z to retract.',
 });
 
 // The lathe insert's leading edge is also its cut profile. Distance is
@@ -88,14 +92,18 @@ export const turning = ({ barOrigin, base, stockStart, chuckLimit }) => ({
   point: p => ({ x: barOrigin + p.Z, y: p.X, z: 0 }),
   focus: b => ({ node: base, offset: [stockStart[0] + b.length / 2, stockStart[1], stockStart[2]], span: b.length + 84 }),
   constrain(id, value, p, blank, cutter) {
-    if (id === 'X') return { value: Math.max(cutter.shape === 'groove' ? 0 : .2, value) };
+    if (id === 'X') return { value: Math.max((cutter.shape === 'groove' ? 0 : .2) - (cutter.lead?.[1] ?? 0), value) };
     if (id === 'Z') return { value: Math.max(value, chuckLimit) };
     return { value };
   },
   sample(b, cutter) {
     const start = this.home(b);
-    const plunge = { ...start, X: b.diameter / 2 - Math.min(2, b.diameter * .08) };
-    const feed = { ...plunge, Z: Math.max(chuckLimit, b.length * .46 - barOrigin) };
+    if (cutter.lead) {
+      start.X -= cutter.lead[1];
+      start.Z = Math.min(91, Math.max(chuckLimit, start.Z - cutter.lead[0]));
+    }
+    const plunge = { ...start, X: start.X - .5 - Math.min(2, b.diameter * .08) };
+    const feed = { ...plunge, Z: Math.max(chuckLimit, b.length * .46 - barOrigin - (cutter.lead?.[0] ?? 0)) };
     const path = [[0, start], [.5, start], [1.2, plunge]];
     if (cutter.shape === 'groove' || cutter.shape === 'bead') {
       const next = { ...start, Z: Math.max(chuckLimit, start.Z - 7) };

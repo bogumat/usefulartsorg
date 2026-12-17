@@ -1,0 +1,305 @@
+import { useMemo, useRef, useState } from 'react';
+import { maxBytes, planGcode, smiley } from './gcode.js';
+
+function duration(seconds) {
+  const s = Math.ceil(seconds);
+  return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+}
+
+// Top view in stock coordinates. Keep the drawn paths static while the
+// live marker and the physical table move. Draw air travel beneath the cut.
+function Toolpath({ plan, model, large = false }) {
+  const { length, width } = model.blank;
+  const paths = useMemo(() => {
+    const cuts = [],
+      travel = [];
+    let left = -length / 2,
+      right = length / 2,
+      bottom = -width / 2,
+      top = width / 2;
+    const surface = plan.stockZero ? plan.origin.Z : model.process.datum(model.blank).Z;
+    for (const { from, to, type, rpm } of plan.moves) {
+      if (type !== 'feed' && type !== 'rapid') continue;
+      for (const { X, Y } of [from, to]) {
+        left = Math.min(left, X);
+        right = Math.max(right, X);
+        bottom = Math.min(bottom, Y);
+        top = Math.max(top, Y);
+      }
+      const path = type === 'feed' && rpm && Math.min(from.Z, to.Z) < surface ? cuts : travel;
+      path.push(
+        'M' + from.X.toFixed(3) + ' ' + -from.Y.toFixed(3) + 'L' + to.X.toFixed(3) + ' ' + -to.Y.toFixed(3),
+      );
+    }
+    return {
+      cut: cuts.join(''),
+      travel: travel.join(''),
+      box: [left - 3, -top - 3, right - left + 6, top - bottom + 6].join(' '),
+    };
+  }, [plan, length, width]);
+  return (
+    <svg viewBox={paths.box} role="img" aria-label="Toolpath from above">
+      <rect
+        x={-length / 2}
+        y={-width / 2}
+        width={length}
+        height={width}
+        fill="#0e221c"
+        stroke="#477766"
+        strokeWidth={large ? 0.35 : 1}
+      />
+      {large && <path d={paths.travel} stroke="#b1845d" strokeWidth=".32" strokeDasharray="1.4 1" fill="none" />}
+      <path
+        d={paths.cut}
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeWidth={large ? 0.68 : 2.9}
+        fill="none"
+      />
+      {large && (
+        <path
+          d="M-1.8 0h3.6M0 -1.8v3.6"
+          transform={`translate(${plan.origin.X} ${-plan.origin.Y})`}
+          stroke="#ff942d"
+          strokeWidth=".45"
+        />
+      )}
+      {model.job && <circle cx={model.axes.X.position} cy={-model.axes.Y.position} r="3.5" fill="#ff942d" />}
+    </svg>
+  );
+}
+
+function ProgramPreview({ model, plan, error, Modal, close }) {
+  const { name, source } = model.program;
+  return (
+    <Modal title="G-code preview" close={close}>
+      <div className="program-preview">
+        <div className="row">
+          <b>{name}</b>
+          {plan && <span>{duration(plan.seconds)} at 1×</span>}
+        </div>
+        {plan && (
+          <>
+            <Toolpath plan={plan} model={model} large />
+            <div className="row path-key">
+              <span>Cut</span>
+              <span>Travel</span>
+              <span>+ Work zero</span>
+            </div>
+            {plan.notes.map(note => (
+              <div className="note" key={note}>
+                {note}
+              </div>
+            ))}
+          </>
+        )}
+        {error && <p className="program-error">{error}</p>}
+        {source && (
+          <pre tabIndex={0} aria-label="G-code source">
+            {source
+              .split(/\r\n?|\n/)
+              .map((line, i) => String(i + 1).padStart(4) + '  ' + line)
+              .join('\n')}
+          </pre>
+        )}
+        <div className="note">
+          Absolute moves use the axis readouts. The initial zero is at the centre of the top face. Files stay in
+          this tab.
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+export function CncProgram({ model, redraw, showWork, Modal }) {
+  const input = useRef();
+  const [reading, setReading] = useState(false);
+  const [preview, setPreview] = useState(false);
+  const { program, job, stock, tool, drive, playback } = model;
+  const moving = model.feeding || model.running;
+  const pose =
+    moving || job
+      ? null
+      : Object.values(model.axes)
+          .map(a => a.ticks + '/' + a.datum)
+          .join(',');
+  const { plan, error } = useMemo(() => {
+    if (job) return { plan: job.plan };
+    if (program.error || !pose) return { error: program.error };
+    try {
+      return { plan: planGcode(program.source, model) };
+    } catch (e) {
+      return { error: e.message };
+    }
+  }, [program, job, stock, tool, pose, job ? 0 : drive.target]);
+  const isDefault = program === smiley;
+  const ready = plan && tool && stock && model.secured && !moving && !reading;
+  const line = job?.current.line;
+  const blocks = useMemo(() => program.source?.split(/\r\n?|\n/), [program]);
+  const setProgram = file => {
+    model.program = file;
+    model.message = '';
+    redraw();
+  };
+  async function upload(event) {
+    const file = event.target.files[0];
+    event.target.value = '';
+    if (!file) return;
+    setReading(true);
+    try {
+      if (file.size > maxBytes) setProgram({ name: file.name, error: 'Maximum program size is 4 MB' });
+      else setProgram({ name: file.name, source: await file.text() });
+    } catch {
+      setProgram({ name: file.name, error: 'Could not read program' });
+    } finally {
+      setReading(false);
+    }
+  }
+  const run = () => {
+    if (job) {
+      if (job.paused) job.paused = false;
+      else job.pause(model);
+    } else {
+      model.runProgram();
+      if (model.job) showWork();
+    }
+    redraw();
+  };
+  const complete = model.message === 'Program complete';
+  const status =
+    model.message ||
+    error ||
+    (job
+      ? job.paused
+        ? 'Paused'
+        : 'Line ' + line
+      : moving
+        ? 'Stop motion first'
+        : !stock
+          ? 'Load a blank'
+          : !model.secured
+            ? 'Close step clamps'
+            : !tool
+              ? 'Fit a cutter'
+              : isDefault && tool.radius !== 1
+                ? 'Smiley · Ø2 mm suggested'
+                : plan?.notes.join(' · ') || 'Ready');
+  return (
+    <>
+      <section className="pass gcode">
+        <div className="row program-title">
+          <h2>G-code</h2>
+          <input
+            hidden
+            ref={input}
+            type="file"
+            aria-label="G-code file"
+            accept=".nc,.ngc,.tap,.gcode,.gco,.cnc,.gc,.txt,.ncc,.ncg"
+            disabled={!!job || moving || reading}
+            onChange={upload}
+          />
+          {!isDefault && !job && (
+            <button disabled={moving || reading} onClick={() => setProgram(smiley)}>
+              Smiley
+            </button>
+          )}
+          <button disabled={!!job || moving || reading} onClick={() => input.current.click()}>
+            {reading ? 'Reading…' : '↑ Upload G-code'}
+          </button>
+        </div>
+        <div className="row program-strip">
+          <button
+            className="program-file"
+            title={job ? blocks[line - 1] : 'Preview ' + program.name}
+            disabled={!!job || moving || reading}
+            aria-label={'Preview ' + program.name}
+            onClick={() => setPreview(true)}
+          >
+            {plan && <Toolpath plan={plan} model={model} />}
+            <span>
+              <b>{program.name}</b>
+              <small>{job ? blocks[line - 1].trim() : 'Preview ↗'}</small>
+            </span>
+          </button>
+          <div className="program-speed">
+            {plan && (
+              <small>{complete ? '0:00' : duration((plan.seconds - (job?.elapsed ?? 0)) / playback)}</small>
+            )}
+            <select
+              aria-label="Playback speed"
+              value={playback}
+              onChange={e => {
+                model.playback = +e.target.value;
+                redraw();
+              }}
+            >
+              {[1, 2, 5, 10, 20].map(n => (
+                <option key={n} value={n}>
+                  {n}×
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+        {job && <progress aria-label="Program progress" max={job.plan.seconds} value={job.elapsed} />}
+        <div className="row pass-status">
+          <div
+            role={error ? 'alert' : 'status'}
+            className="status"
+            data-ready={complete || (!model.message && (!!job || !!ready))}
+          >
+            {status}
+          </div>
+          {!tool && isDefault && (
+            <button
+              className="brush"
+              onClick={() => {
+                model.changeTool(model.process.tools.find(t => t.radius === 1 && t.shape === 'flat'));
+                redraw();
+              }}
+            >
+              Fit Ø2 mm
+            </button>
+          )}
+          {!!model.chips?.count && (
+            <button
+              className="brush"
+              onClick={() => {
+                model.chips.clear();
+                redraw();
+              }}
+            >
+              Clear chips
+            </button>
+          )}
+        </div>
+        <div className="row">
+          <button className="primary" disabled={!job && !ready} onClick={run}>
+            {job ? (job.paused ? '▶ Resume' : 'Pause') : '▶ Run G-code'}
+          </button>
+          {job ? (
+            <button
+              onClick={() => {
+                model.stop();
+                redraw();
+              }}
+            >
+              Stop
+            </button>
+          ) : (
+            <button
+              disabled={!stock?.history.length}
+              onClick={() => {
+                model.undo();
+                redraw();
+              }}
+            >
+              ↶ Undo
+            </button>
+          )}
+        </div>
+      </section>
+      {preview && <ProgramPreview {...{ model, plan, error, Modal }} close={() => setPreview(false)} />}
+    </>
+  );
+}

@@ -388,12 +388,51 @@ dialog::backdrop { background: #040203db; }
 }
 
 /* P1P */
-.printer-jog, .lid { margin-top: var(--gap); }
+.printer-jog { margin-top: var(--gap); }
 .printer-jog { justify-content: space-between; color: var(--eu-muted); text-transform: uppercase; }
 .printer-jog button { padding-inline: 9px; }
 .spools button { flex: 1; padding-inline: 4px; font: 17px var(--eva-mono); }
-.spools span { width: 18px; height: 15px; }
+.spools span { width: 22px; height: 16px; box-shadow: inset 0 0 0 1px #ffffff29; }
+.filament select { width: min(62%, 175px); }
+.filament-palette {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 9px;
+  align-items: center;
+  font: 15px/1.15 var(--eva-mono);
+  color: #dfd1c4;
+}
+.filament-colour {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--line);
+  background: #080806;
+}
+.filament-colour:is(:hover, :focus-within) { border-color: var(--eu-accent); }
+.filament-colour input { height: 30px; border: none; background: transparent; }
+.filament-colour input[type=color] { cursor: pointer; padding: 4px; width: 35px; flex: none; }
+.filament-colour input::-webkit-color-swatch-wrapper { padding: 0; }
+.filament-colour input::-webkit-color-swatch { border: 1px solid #fff3; }
+.filament-colour input::-moz-color-swatch { border: 1px solid #fff3; }
+.filament-colour input[type=text] { flex: 1; padding: 0 3px; font: 16px var(--eva-mono); text-align: center; }
+.filament-colour input[aria-invalid=true] { color: #ff875e; }
+.lid { margin-top: 9px; }
 .lid button { min-width: 68px; }
+@media (min-width: 741px) and (max-height: 815px) {
+  .workspace:has(.printer-job) section { padding-block: 9px; }
+  .workspace:has(.printer-job) .axis-track { height: clamp(70px, 12dvh, 94px); }
+  .workspace:has(.printer-job) .section-title { margin-bottom: 7px; }
+}
+@media (min-width: 741px) and (max-height: 770px) {
+  .workspace:has(.printer-job) aside { --gap: 6px; }
+  .workspace:has(.printer-job) section { padding-block: var(--gap); }
+  .workspace:has(.printer-job) .axis-track { height: clamp(60px, 10dvh, 77px); }
+  .filament-palette, .lid { margin-top: var(--gap); }
+  .printer-job .temperatures { margin-top: 6px; }
+  .printer-job.pass progress { margin: 8px 0; }
+  .printer-job .pass-status { margin-bottom: 7px; }
+}
 .pass progress {
   display: block;
   appearance: none;
@@ -407,3 +446,70 @@ dialog::backdrop { background: #040203db; }
 .pass progress::-webkit-progress-bar { background: transparent; }
 .pass progress::-webkit-progress-value { background: var(--eu-mint); }
 .pass progress::-moz-progress-bar { background: var(--eu-mint); }
+.time-scale input { min-width: 0; }
+.time-scale output { flex: 0 0 100px; white-space: nowrap; text-align: right; color: var(--eu-mint); font: 15px var(--eva-mono); }
+.temperatures { margin-top: 10px; font: 14px var(--eva-mono); color: var(--eu-muted); justify-content: space-between; }
+.printer-job .clear-waste { width: 100%; margin-top: 8px; min-height: 29px; }
+.lcd-keys { justify-content: center; padding: 6px var(--edge) var(--edge); }
+.lcd-keys button { min-width: 38px; min-height: 36px; font: 16px var(--eva-mono); }
+.scene:has(.lcd-keys) .world { margin-bottom: 0; }
+.viewbar { flex-wrap: wrap; }
+@media (max-width: 740px) {
+  .scene:has(.lcd-keys) .zoom { position: static; }
+  .lcd-keys { gap: 4px; }
+  .lcd-keys button { min-width: 34px; padding-inline: 6px; }
+}
+
+/* Sherline program and toolpath */
+.gcode { padding-block: 12px; }
+.gcode h2 { margin-right: auto; }
+.gcode .program-title button { flex: none; min-height: 28px; font-size: 14px; padding: 4px 8px; }
+.program-strip { margin: 9px 0; }
+.gcode .program-file {
+  min-width: 0;
+  justify-content: flex-start;
+  font: 15px/1.1 var(--eva-mono);
+  text-transform: none;
+  letter-spacing: 0;
+  text-align: left;
+  padding: 4px 7px;
+  height: 52px;
+}
+.program-file:disabled { opacity: 1; }
+.program-file span { min-width: 0; }
+.program-file :is(b,small) { display: block; overflow: hidden; text-overflow: ellipsis; font-weight: 400; }
+.program-file small { margin-top: 4px; font-size: 13px; color: var(--eu-accent); }
+.program-file svg { flex: none; width: 61px; height: 42px; color: var(--eu-mint); }
+.program-speed { text-align: right; }
+.program-speed select { display: block; width: 60px; min-height: 28px; margin-top: 4px; padding: 2px 4px; }
+.program-speed small { display: block; color: var(--eu-ink); }
+.gcode .status { font-size: 13px; overflow-wrap: anywhere; }
+.gcode .pass-status { min-height: 22px; margin-bottom: 7px; }
+.gcode progress { margin: -6px 0 2px; }
+.program-preview .row { justify-content: space-between; }
+.program-preview b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.program-preview span { flex: none; }
+.program-preview svg { display: block; width: 100%; height: clamp(100px, 25dvh, 240px); margin: 12px 0 6px; background: #030b08; color: var(--eu-mint); }
+.path-key { font-size: 14px; text-transform: uppercase; color: var(--eu-accent); margin-bottom: 12px; }
+.path-key span:first-child { color: var(--eu-mint); }
+.path-key span:nth-child(2) { color: #d0a07a; }
+.path-key span:first-child::before, .path-key span:nth-child(2)::before {
+  content: ''; display: inline-block; width: 19px; margin: 0 7px 4px 0; border-top: 2px solid;
+}
+.path-key span:nth-child(2)::before { border-top-style: dashed; }
+.program-preview pre { font: 15px/1.4 var(--eva-mono); background: #080605; padding: 8px; border: 1px solid var(--line); max-height: 25dvh; overflow: auto; }
+.program-error { color: var(--eu-accent); }
+@media (min-width: 741px) {
+  .workspace:has(.gcode) section { padding-block: clamp(7px, 1.15dvh, 14px); }
+  .workspace:has(.gcode) .section-title { margin-bottom: 7px; }
+  .workspace:has(.gcode) .axis-track { height: clamp(65px, 12dvh, 146px); }
+}
+@media (min-width: 741px) and (max-height: 790px) {
+  .workspace:has(.gcode) section { padding-block: 5px; }
+  .workspace:has(.gcode) .section-title { margin-bottom: 4px; }
+  .workspace:has(.gcode) .pitch { margin-top: 5px; }
+  .workspace:has(.gcode) .axis .jog { min-height: 28px; }
+  .program-strip { margin-block: 6px; }
+  .workspace:has(.gcode) .setting + .setting { margin-top: 4px; }
+  .workspace:has(.gcode) .axis-track { height: 9dvh; }
+}

@@ -14,6 +14,7 @@ function finish(name, color, metalness = 0, roughness = .5, opacity = 1) {
   return new T.MeshStandardMaterial({ name, color, metalness, roughness, opacity,
     transparent: opacity < 1, side: opacity < 1 ? T.DoubleSide : T.FrontSide });
 }
+const bezel = finish('LCD bezel',0x1b1c20,.12,.33);
 const frame = finish('Powder coat', 0x303238, .55, .37);
 const fascia = finish('Graphite', 0x46494e, .28, .38);
 const dark = finish('ABS', 0x202225, .1);
@@ -94,65 +95,86 @@ function warning(g, x,y,z, scale) {
 
 const printer = group(null, 'P1P');
 const chassis = group(printer, 'Chassis');
-// Rolled steel base, corner feet, stamped side members and upright brackets.
-box(chassis, frame, 0,18,0, 386,25,389, 9);
-box(chassis, dark, 0,12,0, 382,12,386, 5);
-box(chassis, fascia, 0,22,186.5, 380,22,17, 5);
-box(chassis, frame, 0,32,183, 336,22,6, 2);
-box(chassis, rubber, 0,30,0, 358,4,355, 2);
-for (let i=-8; i<=8; i++) box(chassis, dark, i*19,32.1,-8, 6,.8,255,.4);
+// Manufacturer STEP reference, in its original assembly coordinates.
+// The second chassis in the STEP is the optional printable enclosure.
+const cad = JSON.parse(readFileSync(process.argv[3], 'utf8'));
+function reference({positions, indices}, x, y, z) {
+  const geo = new T.BufferGeometry();
+  geo.setAttribute('position', new T.Float32BufferAttribute(positions,3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo.translate(x,y,z);
+}
+const chassisPart = part => reference(part,-27.82,225.6,-382.76);
+for (const [i,part] of cad.frame.entries()) {
+  put(chassis, [0,2,9].includes(i) ? dark : frame, chassisPart(part), 0,0,0);
+}
+// CoreXY idlers, stepper mounts, belt returns and linear guides.
 for (const s of [-1,1]) {
-  for (const end of [-1,1]) {
-    const z = 178*end;
-    cyl(chassis, rubber, 170*s,4,z*.95,16,8);
-    box(chassis, frame, 179*s,223,z, 26,398,30, 3);
-    box(chassis, dark, 169*s,219,z, 8,389,34, 2);
-    box(chassis, fascia, 190*s,218,z, 4,391,32,1);
-    box(chassis, frame, 179*s,381,z, 27,70,32, 3);
-    for (const y of [43,57,283,307,340,391]) {
-      screw(chassis, 192*s,y,z, s);
-      if (end > 0) screw(chassis, s*178,y,193);
-    }
-    for (const y of [69,163,255,332,378]) box(chassis, black, s*192.1,y,z-6, .4,9,3);
-  }
-  for (const [y,h] of [[306,21],[435,45]]) {
-    box(chassis, frame, 184*s,y,0, 15,h,344,2);
-    box(chassis, fascia, 192*s,y,-5, 1.5,h-12,318,.7);
-    for (const z of [-144,-15,144]) screw(chassis, 193*s,y,z,s);
-    box(chassis, rubber, 193*s,y,0, .5,9,6);
-  }
   box(chassis, dark, 169*s,361,0, 10,14,335,2);
   cyl(chassis, steel, 163*s,365,0, 4,348,'z');
-  for (const y of [371,389]) box(chassis, rubber, 157*s,y,0, 2,6,340);
-  for (const z of [151,-151]) {
-    box(chassis, dark, 154*s,379,z, 23,48,29,3);
-    for (const y of [372,390]) cyl(chassis, alloy, 152*s,y,z,9,8);
+  for (const y of [371,389]) {
+    for (const x of [151,168]) box(chassis, rubber, x*s,y,0, 1.6,6,323);
+    box(chassis, rubber, 0,y,-166,316,6,1.6);
   }
+  for (const z of [151,-151]) {
+    box(chassis, dark, 157*s,379,z, 24,48,27,3);
+    for (const y of [371,389]) {
+      cyl(chassis, alloy, 159*s,y,z,9,8);
+      cyl(chassis, rubber, 159*s,y,z,9.4,6);
+    }
+  }
+  box(chassis, dark, s*138,369,-169, 44,77,44,3);
+  box(chassis, fascia, s*138,371,-193, 43,61,4,1);
+  for (const y of [350,389]) {
+    box(chassis, black, s*138,y,-195.2, 34,7,1,1);
+    for(const k of [-1,1]) cyl(chassis, alloy, s*138+k*11,y,-196,3.2,2,'z',10);
+  }
+  for(const y of [47,65,278,328,390]) screw(chassis, s*183,y,191);
 }
-// Back panel, belt tensioners, purge chute, cooling vents and IEC inlet.
-box(chassis, dark, 0,167,-173, 361,282,38,5);
-box(chassis, fascia, 0,174,-193, 345,240,2,1);
-box(chassis, dark, 84,353,-182, 75,120,19,3);
-box(chassis, frame, 32,350,-182, 47,112,19,3);
-box(chassis, dark, 0,171,-152, 43,280,6,2);
-box(chassis, frame, 0,432,-184, 386,51,21,4);
-for (const s of [-1,1]) {
-  box(chassis, dark, s*136,373,-168, 52,78,47,4);
-  box(chassis, fascia, s*136,376,-192, 42,55,4,2);
-  for (const y of [359,392]) cyl(chassis, alloy, s*136,y,-195,4,3,'z',12);
-  for (const y of [65,175,282]) cyl(chassis, dark, s*159,y,-194,2.6,1,'z');
+// Electronics cover, recessed IEC plug and illuminated power rocker.
+box(chassis,dark, 63,155,-173, 179,259,34,3);
+box(chassis,frame,-123,162,-174,56,249,30,3);
+box(chassis,dark, -11,172,-158, 38,275,6,2);
+box(chassis, rubber, 123,52,-194, 31,52,4,2);
+box(chassis, black, 123,39,-196, 25,20,3,1);
+box(chassis, finish('Power switch',0xb32916), 123,66,-197, 17,12,6,1,.18);
+for (const x of [116,123,130]) cyl(chassis, steel, x,x===123?43:36,-198, 1.15,6,'z',6);
+for(const x of [-62,-55,-48,-41,-34,-27,-20,-13,-6,1,8,15,22]) {
+  for(const y of [328,334,340,346,352,358]) cyl(chassis,black,x,y,-177,1.25,2,'z',8);
 }
-box(chassis, dark, -63,263,-147, 52,103,18,4);
-box(chassis, carbon, -54,208,-147, 31,28,17,4);
-box(chassis, dark, -61,284,-194, 65,69,5,3);
-box(chassis, black, -61,287,-197, 52,52,2,1);
-box(chassis, carbon, -61,257,-201, 60,6,18,2);
-for (let i=0; i<21; i++) box(chassis, black, 65+i*4,122,-194.2, 2,71,.6);
-box(chassis, rubber, -133,76,-195, 52,28,4,2);
-box(chassis, black, -124,76,-197, 29,20,3,1);
-box(chassis, dark, -148,76,-198, 12,18,4,1,.18);
-for (const x of [-131,-124,-117]) box(chassis, steel, x,x===-124?81:73,-200, 2,4,7);
-label(chassis, silver, 'Bambu Lab   P1P', 100,244,-194.3,83,7,0,pi);
+box(chassis,frame,-20,353,-170,88,85,12,2);
+for(let i=0;i<14;i++) box(chassis,frame,-59+i*6,353,-176.5,1.4,65,1);
+box(chassis, black,-66,312,-195,13,9,5,1);
+box(chassis,rubber,-59,439,-189,17,8,10,1);
+wire(chassis,rubber,[[-59,439,-189],[-79,428,-183],[-115,417,-179],[-118,352,-185],[-117,302,-182]],2.5);
+for(const y of [373,397])box(chassis,dark,-117,y,-183,9,6,9,1);
+box(chassis,dark,-133,440,-193,20,13,7,2);
+box(chassis,black,0,405,168,286,5,10,2);
+box(chassis,silver,0,402.5,168,276,1,7);
+
+// Open purge funnel and inclined stainless deflector. Keep the rear face
+// clear of the outlet cut into the reference backplate.
+const chute = group(printer, 'PurgeChute');
+const smoke = finish('Chute',0x7b8181,.16,.44,.51);
+function wall(x, points) {
+  const side = new T.Shape(points.map(([z,y]) => new T.Vector2(-z,y)));
+  const geo = new T.ExtrudeGeometry(side,{depth:2,bevelEnabled:false});
+  put(chute,smoke,geo,x,0,0,0,pi/2);
+}
+for(const x of [-91,-46]) {
+  wall(x,[[-120,313],[-154,313],[-172,248],[-191,239],[-191,144],[-120,214]]);
+}
+box(chute,smoke,-68,264,-120,46,99,2);
+box(chute,smoke,-68,280,-162,46,68,2,0,.27);
+box(chute,alloy,-68,179,-156,46,2,104,0,-pi/4);
+box(chute,frame,-68,310,-119,48,4,4,1);
+box(chute,frame,-68,310,-155,48,4,4,1);
+for (const x of [-91,-45]) box(chute,dark,x,311,-137,4,5,39,1);
+box(chute,dark,-46,310,-134,14,8,17,2);
+cyl(chute,steel,-49,315,-134,1.2,18,'z');
+cyl(chute,white,-49,315,-134,2.4,13,'z');
+box(chute,dark,-59,299,-137,6,23,24,1);
 for (const [x,z] of [[-151,149],[151,149],[0,-140]]) {
   box(chassis, dark, x,302,z, 31,21,30,2);
   cyl(chassis, alloy, x,168,z, 3.55,275);
@@ -163,42 +185,42 @@ for (const [x,z] of [[-151,149],[151,149],[0,-140]]) {
   wire(chassis, steel, helix, .83, 820);
 }
 
-// Front fascia and the P-series monochrome LCD with five-way keypad.
-box(chassis, frame, 0,432,181, 386,51,27,6);
-box(chassis, fascia, 0,432,193.4, 330,50,3,1.5);
-badge(chassis, 91,442,195.1,9);
-label(chassis, silver, 'Bambu Lab', 121,444,195.1,48,4.4);
-label(chassis, silver, 'P1P', 105,438.5,195.1,15,4);
-box(chassis, dark, -84,442,199, 116,23,11,2);
-const display = group(printer, 'Display', -84,443,209);
-display.rotation.x = -.24;
-box(display, dark, 0,0,0, 134,37,14,5);
-box(display, fascia, 0,0,6, 132,35,3,1.5);
-box(display, black, -25,0,7.7, 80,32,1,.5);
-box(display, lcd, -25,0,8.3, 67,22,.4);
-label(display, light, '25/0 C      25/0 C', -29,6,8.6,43,3);
-label(display, light, '100%      00:00', -31,0,8.6,39,3);
-label(display, light, 'Ready to print', -31,-6,8.6,39,3);
-for (let i=0; i<3; i++) {
-  box(display, light, -55,6-i*6,8.65,3,3,.1);
-  box(display, light, i*2,5+i,8.65,1.1,2+i*2,.1);
+// The display is pitched 25 degrees. Retain the STEP rocker and key caps
+// as separate objects, including their dished surfaces and mounting bezel.
+badge(chassis, 91,442,195.25,9);
+label(chassis, silver, 'Bambu Lab', 121,444,195.4,48,4.4);
+label(chassis, silver, 'P1P', 105,438.5,195.4,15,4);
+const display = group(printer,'Display',-81.87,441.095,209.5);
+display.rotation.x = -25*pi/180;
+const keys = {4:'OK',6:'Pause',7:'Pad',8:'Back'};
+const caps = {};
+for (const [i,part] of cad.display.entries()) {
+  const geo = chassisPart(part).translate(81.87,-441.095,-209.5).rotateX(25*pi/180);
+  const key=keys[i];
+  const parent = key ? caps[key] = group(display,'Key'+key) : display;
+  put(parent,i===5 ? black : key ? dark : bezel,geo,0,0,0);
 }
-cyl(display, dark, 35,0,8, 15,1,'z',40);
-cyl(display, frame, 35,0,9, 13,2,'z',40);
-cyl(display, fascia, 35,0,10, 6,3,'z');
-label(display, white, 'OK', 35,0,11.55,5,2);
-for (const s of [-1,1]) {
-  cyl(display, silver, 35+s*10,0,10, .75,.3,'z',8);
-  cyl(display, silver, 35,s*10,10, .75,.3,'z',8);
-  cyl(display, frame, 59,s*10,8.8, 4.6,3,'z');
+label(caps.OK,white,'OK',36.4,0,5.13,4.8,1.95);
+label(caps.Pause,white,'II',58.5,11.5,5.02,2,3);
+wire(caps.Back,silver,[[57,-12.8,5.06],[60,-12.6,5.06],[60,-11,5.06],[57,-10.8,5.06]],.24,10);
+for(let i=0;i<4;i++){
+  const a = pi*i/2;
+  const arrow=new T.Shape();
+  arrow.moveTo(1,0).lineTo(-.8,1).lineTo(-.8,-1).closePath();
+  put(caps.Pad,white,new T.ShapeGeometry(arrow),36.4+10*Math.cos(a),10*Math.sin(a),5.8,0,0,a);
 }
-label(display, silver, 'II',59,10,10.35,2,3);
-label(display, silver, '<',59,-10,10.35,3,3);
+const still = group(display,'StillLCD');
+box(still,lcd,-24.45,0,4.12,66,22,.12);
+label(still,light,'25/0 C       25/0 C',-29,7,4.25,43,3);
+label(still,light,'100%',-45,1,4.25,11,3);
+label(still,light,'Ready to print',-34,-5,4.25,34,3);
+for(let i=0;i<4;i++)box(still,light,-55,8-i*5,4.25,2.8,2.8,.08);
+box(still,light,-27,-9,4.25,42,.5,.06);
 
 // The bed's local zero is the top of the spring steel sheet at its centre.
 const bed = group(printer, 'Bed', 0,125,15);
 box(bed, dark, 0,-14,0, 250,11,250,5);
-box(bed, alloy, 0,-8,0, 262,13,262,5);
+box(bed, silver, 0,-8,0, 262,13,262,5);
 box(bed, dark, 0,-1.8,0, 258,2,258,1);
 box(bed, pei, 0,-.45,0, 257,.9,257,.45);
 box(bed, pei, 0,-.5,132, 60,.9,10,.4);
@@ -235,61 +257,117 @@ for (const y of [370,388]) {
 const head = group(gantry, 'Toolhead', 0,316);
 box(head, dark, 0,57,-9, 59,98,39,5);
 box(head, carbon, 0,56,13, 57,88,26,6);
-box(head, silver, 0,63,21, 59,78,25,7);
+box(head, white, 0,62,21, 57,77,25,7);
+box(head, dark, 0,99,12, 38,5,15,2);
+box(head, carbon,0,54,-27,55,87,11,3);
+for(const x of [-22,22]) for(const y of [17,89]) cyl(head,black,x,y,-32.7,2,.8,'z',8);
+for(let i=0;i<6;i++) for(let j=0;j<3;j++) cyl(head,black,-6+j*4,20+i*4,-32.7,1.3,.7,'z',10);
+box(head, rubber,-13,100,-23,10,17,10,2);
+for (const s of [-1,1]) {
+  box(head,dark,s*16,13,8,10,16,22,2,0,0,-s*.32);
+  box(head,black,s*11,7,5,8,4,12,1,0,0,-s*.32);
+}
 box(head, frame, 0,18,12, 48,17,20,3);
 box(head, dark, 0,10,0, 15,14,13,2);
 cyl(head, brass, 0,3,0, 4,6,'y',12,.55);
-cyl(head, carbon, 0,54,33, 19,2,'z',48);
-cyl(head, black, 0,54,34, 16.6,1.5,'z',48);
+cyl(head, carbon, 0,54,33, 17,2,'z',48);
+cyl(head, black, 0,54,34, 15.2,1.5,'z',48);
+const fan = group(head,'Blower',0,54,35);
 for (let i=0; i<24; i++) {
   const a = i*tau/24;
-  box(head, frame, 14*Math.cos(a),54+14*Math.sin(a),34.9,5,.8,.6,0,0,0,a+.45);
+  box(fan, frame, 14*Math.cos(a),14*Math.sin(a),-.1,5,.8,.6,0,0,0,a+.45);
 }
-cyl(head, frame, 0,54,35, 12.5,2,'z',40);
+cyl(fan, frame, 0,0,0, 12.5,2,'z',40);
+cyl(fan, dark, 0,0,1, 11.6,.25,'z',40);
+cyl(fan, carbon, 6,0,1.2, .45,.2,'z',8);
 label(head, dark, 'Bambu Lab', 0,85,33.6,34,4.6);
 box(head, alloy, -33,67,8, 7,32,8,2);
 for (let i=0; i<7; i++) box(head, black, 29.6,41+i*5,3,1,2,18);
 cyl(head, dark, 0,106,0, 6,11);
 cyl(head, steel, 0,112,0, 4.5,3);
 const loom = group(printer,'FeedLoop');
-wire(loom, white, [[0,428,70],[0,440,70],[16,449,49],[53,451,-57],[23,449,-126],[-34,431,-174]],2.2);
-wire(loom, rubber, [[-13,416,54],[-12,437,59],[9,441,48],[44,444,-57],[20,442,-128],[-21,425,-175]],3.3);
+wire(loom,white,[[0,428,70],[0,455,70],[30,491,22],[41,496,-67],[-15,493,-147],[-111,470,-190],[-138,440,-199]],2);
+wire(loom,rubber,[[-13,423,47],[-13,450,49],[25,484,22],[36,489,-67],[-17,485,-147],[-56,456,-186],[-59,439,-189]],2.55);
+const anchor=group(printer,'PTFEAnchor',-138,440,-199);
+box(anchor,frame,0,0,0,35,19,10,1,0,0,.72);
+for (const s of [-1,1]) cyl(anchor,steel,9*s,-9*s,-6,2,2,'z',8);
+wire(anchor,white,[[0,0,0],[-10,-12,-5],[-25,-30,-16]],2);
+wire(anchor,black,[[-2,-3,-1],[-8,-10,-4]],3.7);
 
-// The two support bars and all external connections come off with the AMS.
-const ams = group(printer,'AMS', 0,466,-7);
-for (const z of [-108,108]) {
-  box(ams, frame, 0,-4,z, 381,8,22,2);
-  for (const s of [-1,1]) box(ams,rubber, s*146,3,z, 42,6,21,2);
-}
-box(ams, dark, 0,10,0, 362,10,278,5);
-box(ams, frame, 0,15,0, 368,8,283,4);
-box(ams, dark, 0,66,-137, 368,102,9,4);
-box(ams, tinted, 0,66,139, 351,96,3);
+// P1P stand bridges the steel rails, leaving room for the clipped toolhead loom.
+const ams = group(printer,'AMS', 0,525,-7);
 for (const s of [-1,1]) {
-  box(ams, carbon, 0,113,137*s, 368,6,9,3);
-  box(ams, carbon, 180*s,113,0, 8,6,276,2);
+  for (const z of [-100,100]) {
+    box(ams,frame,s*177,-70,z,27,11,82,2);
+    box(ams,frame,s*170,-5,z,27,10,79,2);
+    for (const k of [-1,1]) box(ams,frame,s*173,-37,z+k*26,17,65,12,2,k*.23);
+    box(ams,dark,s*173,-37,z,20,9,50,1);
+  }
 }
-for (const s of [-1,1]) {
-  box(ams, frame, s*178,64,0, 12,104,282,6);
-  box(ams, fascia, s*183.3,64,0, 2,93,239,1);
-  for (let i=-4; i<=4; i++) box(ams, frame, 184.35*s,63,i*25, .8,85,1);
-  box(ams, dark, s*175,65,136, 15,105,10,4);
-  cyl(ams, carbon, s*167,118,132, 7,6);
+const amsPart = part => reference(part,566.9,225.8,-373.88);
+// The supplied exterior envelope is solid. Split the front viewing window
+// from its opaque moulding so the feeder gears remain visible.
+const shell = amsPart(cad.ams[0]);
+const windowFaces=[], housing=[];
+const pos = shell.attributes.position, idx = shell.index.array;
+for(let i=0;i<idx.length;i+=3){
+  const tri=idx.slice(i,i+3);
+  const front=tri.every(v=>pos.getZ(v)>124 && pos.getY(v)>8 && Math.abs(pos.getX(v))<177);
+  if (tri.every(v=>pos.getY(v)>109) && Math.max(...tri.map(v=>Math.abs(pos.getX(v))))<179 && tri.some(v=>Math.abs(pos.getZ(v))<120)) continue;
+  (front ? windowFaces : housing).push(...tri);
 }
-label(ams, white, 'AMS', 139,105,141,34,8);
-label(ams, white, 'Bambu', 110,107,141,17,3);
-label(ams, white, 'Lab', 106,103,141,9,3);
-wire(ams, white, [[0,43,-141],[0,42,-180],[17,-2,-219],[46,-75,-210],[68,-106,-196]],2.4);
-wire(ams, rubber, [[32,38,-141],[37,33,-164],[85,-46,-205],[101,-109,-201],[84,-123,-190]],3);
-box(ams, alloy, 54,-109,-192, 91,26,15,3);
-box(ams, dark, 53,-109,-199, 67,17,8,2);
-wire(ams, white, [[11,-109,-195],[-32,-109,-209],[-45,-70,-205],[-34,-35,-167]],2.3);
+put(ams,tinted,shell.clone().setIndex(windowFaces),0,0,0);
+put(ams,frame,shell.setIndex(housing),0,0,0);
+for(const s of [-1,1]) {
+  for(let i=-4;i<=4;i++) box(ams,fascia,s*184.1,64,i*24,.55,86,1);
+  cyl(ams,carbon,s*168,119,131,7,6);
+}
+label(ams,white,'AMS',139,105,141.7,34,8);
+label(ams,white,'Bambu',110,107,141.7,17,3);
+label(ams,white,'Lab',106,103,141.7,9,3);
+const buffer = group(ams, 'FilamentBuffer',0, -251,-196);
+const body = new T.Shape();
+body.moveTo(-51,22).lineTo(51,22).lineTo(51,-24).lineTo(-4,-24).lineTo(-29,-6).lineTo(-51,-6).closePath();
+put(buffer, silver,new T.ExtrudeGeometry(body,{depth:13,bevelSize:1,bevelThickness:1}),0,0,-10);
+box(buffer,black,0,7,-11,78,11,3,1);
+cyl(buffer,steel,0,7,-13,1,65,'x');
+wire(buffer,steel,Array.from({length:139},(_,i)=>[-28+i*.22,7+3*Math.sin(i*.64),-13+3*Math.cos(i*.64)]),.45,160);
+for(const x of [-44,44])cyl(buffer,carbon,x,16,-11,2.7,2,'z',8);
+box(buffer,dark,47,-10,-2,20,9,11,2);
+box(buffer,dark,21,-23,-2,12,9,11,2);
+// Separate bus cables and PTFE paths. Coordinates below are relative to the rear buffer.
+wire(buffer,white,[[0,293,62],[3,285,10],[58,230,-33],[153,120,-47],[159,48,-36],[113,15,-22],[51,7,-4]],2);
+wire(buffer,rubber,[[26,284,62],[38,271,4],[108,210,-14],[163,110,-20],[132,18,-9],[57,-10,-2]],2.7);
+wire(buffer,rubber,[[21,-25,-3],[19,-49,-14],[-12,-54,-24],[-55,-25,-21],[-66,20,-13],[-66,38,4]],2.3);
+wire(buffer,white,[[-51,7,-4],[-111,-10,-19],[-181,-9,-27],[-205,48,-29],[-194,98,-25],[-163,136,-12]],2);
+box(buffer,black,-122,-12,-21,20,7,7,2,0,0,.14);
 
 // Reusable reels with a hollow core, perforated flanges and wound filament.
 function revolve(g, mat, profile, x=0, slices=64) {
   const points = profile.map(([r,t]) => new T.Vector2(r,t));
   put(g,mat,new T.LatheGeometry(points,slices),x,0,0,0,0,-pi/2);
 }
+// Cut the hub and ventilation pattern through the actual spool face.
+const plate = new T.Shape();
+plate.absarc(0,0,99,0,tau,false);
+function punch(x,y,r,sides){
+  const hole = new T.Path();
+  for(let i=0;i<sides;i++){
+    const a=-tau*i/sides, u=x+r*Math.cos(a), v=y+r*Math.sin(a);
+    if(!i) hole.moveTo(u,v); else hole.lineTo(u,v);
+  }
+  hole.closePath();
+  plate.holes.push(hole);
+}
+punch(0,0,36,64);
+for(let row=0;row<7;row++){
+  const r=48+6.5*row,count=45+row*5;
+  for(let k=0;k<count;k++){
+    const a=tau*(k+.5)/count;
+    punch(r*Math.cos(a),r*Math.sin(a),1.58,6);
+  }
+}
+const flange = new T.ExtrudeGeometry(plate,{depth:3,bevelEnabled:false,curveSegments:48}).translate(0,0,-1.5);
 for (const [i,colour] of [0xeee3d2,0x07a451,0x134acf,0xf3370d].entries()) {
   const x = (i-1.5)*85;
   const spool = group(ams,'Spool'+(i+1),x,114,-13);
@@ -310,16 +388,8 @@ for (const [i,colour] of [0xeee3d2,0x07a451,0x134acf,0xf3370d].entries()) {
   put(spool,wound,winding,0,0,0,0,0,-pi/2);
   revolve(spool,silver,[[27,-34],[39,-34],[39,34],[27,34],[27,-34]]);
   for (const side of [-1,1]) {
-    revolve(spool,white,[[36,-1.5],[99,-1.5],[100,0],[99,1.5],[36,1.5],[36,-1.5]],side*32);
+    put(spool,white,flange.clone(),side*32,0,0,0,pi/2);
     for (const r of [32,42,93,98]) ring(spool, silver, side*33.6,0,0,r,.7);
-    for (let row=0; row<7; row++) {
-      const r = 48+6.5*row, count = 48+row*5;
-      for (let k=0; k<count; k++) {
-        const a = tau*k/count;
-        // Small flat inset discs suggest the ventilation holes without booleans.
-        put(spool, alloy, new T.CircleGeometry(1.42,6),side*33.55,r*Math.cos(a),r*Math.sin(a),0,side*pi/2);
-      }
-    }
     for (let k=0; k<5; k++) {
       const a = tau*k/5;
       box(spool,white,side*33.7,65*Math.cos(a),65*Math.sin(a),.5,49,4,0,a);
@@ -330,6 +400,7 @@ for (const [i,colour] of [0xeee3d2,0x07a451,0x134acf,0xf3370d].entries()) {
     cyl(ams, steel, x,32,z, 4,82,'x');
   }
   // First-stage feeder, brass reduction wheels and coloured feed to its inlet.
+  wire(ams,white,[[x,33,97],[x,17,67],[x,11,15],[x*.72,10,-61],[x*.18,20,-111]],2,22);
   box(ams, dark, x,43,103, 59,63,43,6,-.17);
   box(ams, fascia, x,41,122, 56,47,9,4,-.17);
   box(ams, carbon, x,77,101, 48,31,33,5);
@@ -345,23 +416,30 @@ for (const [i,colour] of [0xeee3d2,0x07a451,0x134acf,0xf3370d].entries()) {
   box(ams, light, x,91,127, 14,2.8,2,1);
   label(ams, silver, String(i+1),x,50,126.1,6,8,-.17);
 }
-// Pivot just behind the drum. The smoked lid is a single thin surface so
-// the reels read cleanly through it, even with the gallery's shared lighting.
-const hood = group(ams,'AMSLid', 0,115,-137);
-box(hood, tinted, 0,2,252, 358,3,42,1.5);
-box(hood, tinted, 0,2,8, 358,3,16,1.5);
-box(hood, carbon, 0,2,276, 357,5,6,2);
-box(hood, silver, 0,6,269, 32,5,16,2);
-const arc = new T.CylinderGeometry(109,109,356,64,1,true,-pi,pi);
-put(hood,lidGlass,arc,0,0,124,0,0,-pi/2);
-for (const side of [-1,1]) {
-  const cover = new T.CircleGeometry(109,64,0,pi);
-  put(hood,lidGlass,cover,side*178,0,124,0,side*pi/2);
-  const rim = Array.from({length:41}, (_,i) => [178*side,109*Math.sin(i*pi/40),124+109*Math.cos(i*pi/40)]);
-  wire(hood, carbon, rim,1.35,48);
-  box(hood, carbon, side*178,2,136, 4,5,273,2);
-  cyl(hood,dark,side*128,0,0,6,52,'x');
+box(ams,dark,0,23,-117,71,26,34,3);
+for(const [x,y,r] of [[0,42,3.1],[26,33,4.1]]) cyl(ams,rubber,x,y,-140,r,10,'z',12);
+// Hinge axis lies on the rear flange of the measured lid.
+const hood = group(ams,'AMSLid',0,117,-129);
+for (let i=1;i<4;i++) put(hood,i===2 ? lidGlass : i===3 ? silver : tinted,amsPart(cad.ams[i]),0,-117,129);
+for (const s of [-1,1]) cyl(hood,dark,s*128,0,0,5,52,'x');
+
+// External feed hangs by the inside of the spool bore on a slotted bracket.
+const rear = group(printer,'RearHolder',-133,301,-194);
+box(rear,frame,0,0,0,54,13,3,2);
+for(const s of [-1,1]) {
+  cyl(rear,steel,s*21,0,-2,2.2,1,'z',8);
+  box(rear,frame,s*10,0,-49,4,4,98,1);
 }
+for (const z of [-9,-45,-94]) box(rear,frame,0,0,z,23,4,5,1);
+box(rear,frame,0,-3,-98,31,6,4,1);
+box(rear,frame,0,4,-98,31,4,4,1);
+for(const s of [-1,1]) box(rear,frame,14*s,1,-98,4,10,4,1);
+const rearReel=group(rear,'RearReel',0,-25,-53);
+rearReel.rotation.y=-pi/2;
+const external=group(rearReel,'ExternalSpool');
+batches.set(external,batches.get(ams.getObjectByName('Spool1')));
+wire(rear,white,[[-30,109,-21],[-51,85,-34],[-76,45,-51],[-88,-6,-53]],.875,22);
+
 for (const [g, materials] of batches) {
   for (const [mat, pieces] of materials) g.add(new T.Mesh(mergeGeometries(pieces),mat));
 }

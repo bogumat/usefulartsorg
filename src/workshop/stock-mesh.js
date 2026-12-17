@@ -85,7 +85,18 @@ function blockMesh(stock) {
         normal.setXYZ(i, a*k, k, b*k);
         const h = side ? spec.height - position.getY(i) : position.getY(i);
         const row = side ? nz - z : z;
-        tint(color, i, h < spec.height - .0001 ? 1.06 + .06 * Math.cos(h * 41 + row * .87 + x * .13) : .7 + .02 * Math.sin(row * 2.3));
+        let shade = .7 + .02 * Math.sin(row * 2.3);
+        if (h < spec.height - .0001) {
+          // Approximate occlusion from opposing walls of a narrow groove.
+          // Broad, freshly milled faces still catch the full light.
+          const span = 6; // ~1.5 mm on the block grid
+          const walls = step => Math.max(0, sign * (position.getY(i-step) - position.getY(i)) +
+            sign * (position.getY(i+step) - position.getY(i)));
+          const cavity = Math.max(x >= span && x <= nx-span ? walls(span) : 0,
+            z >= span && z <= nz-span ? walls(span*stride) : 0);
+          shade = (1.06 + .06 * Math.cos(h * 41 + row * .87 + x * .13)) / (1 + 1.9*cavity);
+        }
+        tint(color, i, shade);
       }
     }
     edge.forEach((i, j) => {

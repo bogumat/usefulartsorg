@@ -63,36 +63,71 @@ spindle({ initial: 900, speeds: [450, 900, 1800],
 
 ### Bambu Lab P1P
 
-The [P1P specifications](https://public-cdn.bambulab.com/store/bambulab-P1P-tech-specs.pdf)
-and [original AMS dimensions](https://www.memoryexpress.com/Products/MX00132717)
-set the overall proportions. This is an illustrative reconstruction. The
-frame, feeder internals, support bars and cable routes are approximations.
+Bambu Lab’s [P1P frame STEP](https://public-cdn.bambulab.com/wiki/p1p/p1pframe.stp)
+supplies the columns, beams, base, front and rear panels, physical keypad,
+display housing and original AMS shell. The [specifications](https://public-cdn.bambulab.com/store/bambulab-P1P-tech-specs.pdf)
+give the build volume and LCD resolution. The gantry, toolhead, feeder
+internals, stand and cables are reconstructions. Their reference images
+come from the [P1P introduction](https://wiki.bambulab.com/en/p1/manual/intro-p1p),
+[toolhead cable guide](https://wiki.bambulab.com/en/p1/maintenance/toolhead-cable)
+and [AMS connection instructions](https://wiki.bambulab.com/en/p1/manual/connect-ams).
 
-The gallery and workshop share `bambu-p1p.glb`. The `AMS` group includes
-the supports, rear buffer, external connections, four reels and hinged lid.
-The toolbar removes it as a unit, pauses the sample print and selects an
-external ivory feed. Refitting it restores the selected slot. Click the lid
-to open it and pick a reel, or use the numbered buttons at any time.
+The **AMS** toggle swaps the four-reel unit, supports, buffer and bus cables
+for the [rear spool holder](https://wiki.bambulab.com/en/p1/manual/unboxing-p1p).
+The external strand enters the same [PTFE anchor](https://wiki.bambulab.com/en/p1/manual/loading-filament).
+The gallery shows the AMS configuration. **Rear** shows the connections and
+the [purge chute](https://wiki.bambulab.com/en/p1/maintenance/excess-chute).
+At the start of each job, a coil forms at the nozzle. [Waste motion](../src/workshop/purge.js)
+uses gravity with a 5 mm collision radius, a sloped deflector and a damped
+bounce on the bench. Clear plate preserves these curls. Clear waste removes them.
 
-X travels along the gantry, Y moves the gantry away from the front and Z
-lowers the bed. [The printer](../src/workshop/printer.js) drives both
-the nozzle and the [printed surface](../src/workshop/printer-mesh.js) from
-the same spiral. Each turn represents a band of layers in a time-lapse.
-Colour changes affect subsequent material only. The tab saves the print
-and setup, and always resumes paused. The demo omits slicing, purging,
-thermal behaviour and full collision detection.
+Each AMS reel and the rear spool have independent [filament settings](../src/workshop/filament.js).
+Select the reel, choose PLA, PETG or multi-colour silk, then use the swatch
+or enter a three- or six-digit hex colour. The silk preview blends four
+pigments according to the wall direction, approximating a co-extruded strand.
+The printer saves each deposited colour and finish with the job so editing a
+reel only affects new plastic. Heater targets are simulation presets.
 
-To edit the geometry, run these commands from the project root after
-editing [the generator](../scripts/bambu-p1p.mjs). The normal site build
-uses the checked-in GLB and does not require gltfpack.
+The [screen and keys](../src/workshop/printer-panel.js) follow the
+[P1 series operation guide](https://wiki.bambulab.com/en/p1/manual/screen-operation).
+Use **Display** for a close-up. The arrow keys, Enter, Backspace and P
+operate the pad, OK, Back and Pause. Direct taps on LCD items also work.
+Account linking, WLAN, calibration, firmware information and SD storage
+are local simulations. The SD card has one example file. The language
+option translates menu labels and job states. Some prompts remain in English.
+
+[The printer](../src/workshop/printer.js) integrates the length of a spiral
+with 432 turns at 0.2 mm each. The model assumes 40 mm/s on the first lap,
+100 mm/s thereafter and linear warm-up from 25 °C. Standard mode takes
+about 20 minutes including preparation. The time slider scales the whole
+simulation from 1× to 600×. Printer speed mode independently scales the
+print feed. The sidebar estimates wall time at the slider setting and the
+LCD shows time on the printer clock. Colours change instantly. Switching
+tabs pauses printing and reloading restores the work paused.
+
+The regular site build uses the checked-in GLB. To regenerate the model,
+install `cadquery-ocp-novtk==8.0.1.1.0` in a Python environment. Run these
+commands from the project root.
 
 ```sh
-node scripts/bambu-p1p.mjs /tmp/bambu-p1p.glb
+curl -fL https://public-cdn.bambulab.com/wiki/p1p/p1pframe.stp -o /tmp/p1pframe.stp
+python3 scripts/p1p-step.py /tmp/p1pframe.stp /tmp/p1p-parts.json
+node scripts/bambu-p1p.mjs /tmp/bambu-p1p.glb /tmp/p1p-parts.json
 npx gltfpack@1.3.0 -i /tmp/bambu-p1p.glb -o machines/bambu-p1p.glb -kn -km -cc -ce ext -vp 16
 ```
 
 Render the WebP from the gallery turntable at the catalogue angles
 on a 1200 × 900 canvas with a transparent background.
+
+### Sherline 5400 tools
+
+Click the wooden block or **Tools** to see the six sockets. The Ø1, 2, 3,
+4, 5 and 8 mm cutters share a 64 mm tip offset from the spindle nose. The
+collet starts empty. Clicking a cutter stops the drive and feed, retracts Z
+and swaps the same mesh between the rack and the collet. Click the fitted
+tool or its socket to put it back. Setup also offers a Ø6 mm end mill,
+a ball nose and a V-bit. Reset empties the collet and preserves cuts.
+Manual and CNC modes use the same rack.
 
 ### Sherline 5400 CNC variant
 
@@ -109,7 +144,39 @@ Y and Z stay on the base. Cable paths and feed rates are illustrative.
 Each 1.27 mm revolution spans 200 full steps or 50 manual divisions. The same
 integer position drives the slide and wheel in both variants. Use `jog` for
 increments, `command` for a destination in machine coordinates, and `move`
-for direct drags. The sample pass uses its own demonstration timing.
+for direct drags. Manual mode retains the short sample pass.
+
+#### CNC programs
+
+Choose **CNC**, then **Fit Ø2 mm** and **Run G-code** to engrave the smiley.
+The tool follows a 36 mm circle, two short slots and a circular smile,
+1 mm deep. Click the filename to preview the numbered source and the
+path from above. Green shows cutting moves, dashed lines show travel
+and a cross marks work zero. **Clear chips** reveals the engraving.
+
+**Upload G-code** reads a local text file up to 4 MiB. It stays in memory
+until replaced or the page is reloaded. **Smiley** restores the built-in file.
+Both use the [same interpreter](../src/workshop/gcode.js) and the fitted
+cutter. The initial origin is the centre of the upper face. **Zero all**
+changes the work origin for subsequent runs. G-code units default to mm
+independently of the readout. Playback scales simulated time from 1× to 20×.
+
+| Commands | Behaviour in this simulator |
+| --- | --- |
+| G0, G1, F | Coordinated rapid or linear feed. Defaults are 360 and 120 mm/min. |
+| G2, G3, G17 | XY arcs with I/J or signed R and optional helical Z. Full circles use I/J. |
+| G20, G21, G90, G91, G90.1, G91.1 | Inch or metric distances, absolute or relative endpoints, absolute or incremental arc centres. |
+| G4 P, M0, M1, M2, M30 | Dwell in seconds, pause or end. |
+| S, M3, M5 | Set RPM, start and stop. Files without spindle commands run with automatic spindle start. |
+| G40, G49, G54, G80, G94 | Compensation off, current work zero, motion cancellation and feed per minute. |
+| T, M6, M7–M9 | One fitted tool per job. Coolant commands have no effect. |
+
+Unknown commands, invalid arcs, travel and clamp violations report the
+source line before running. Rapid and unpowered moves stop on contact
+with remaining material. The model samples the workpiece and simplifies
+clamp geometry. It cannot validate a file for use on physical hardware.
+Pause keeps the current segment. Stop cancels the job. Undo reverses a
+program's material removal in one pass.
 
 The custom [controller](../src/workshop/controller.js) uses the
 [Pi 5 mechanical drawing](https://pip-assets.raspberrypi.com/categories/892-raspberry-pi-5/documents/RP-008347-DS-1-raspberry-pi-5-mechanical-drawing.pdf)
@@ -132,6 +199,14 @@ the speed plate in the original workshop. Its rocker uses the local hit point
 to select I (Slow), 0 (Off) or II (Fast). The panel and model both call
 `Machine.setPower`. Switching speeds keeps the current pass intact. Space
 restarts the last speed. Belt changes are available at rest.
+
+The tool post swivels about its inboard screw. Unbolt it, drag the holder
+or set **Tool post °** in Setup and tighten it again. The simulator allows
+±30° and withdraws X for clearance before rotation. The two screws on the
+other side turn with the block. [Tool post geometry](../src/workshop/tool-post.js)
+transforms the actual insert outline about this pivot. The lowest edge at
+each axial station determines both stopped contact and powered removal.
+The angle changes the tip position relative to the original X and Z datums.
 
 The Unimat tailstock uses `ClampedSlide`. Its position measures from the chuck
 face to the retracted quill in mm. Q extends the quill independently, so the

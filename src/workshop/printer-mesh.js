@@ -1,86 +1,266 @@
 import {
-  BufferGeometry, CatmullRomCurve3, DoubleSide, Float32BufferAttribute,
-  Mesh, MeshStandardMaterial, TubeGeometry, Vector3,
+  BufferGeometry,
+  CatmullRomCurve3,
+  DoubleSide,
+  Float32BufferAttribute,
+  DirectionalLight,
+  Mesh,
+  MeshStandardMaterial,
+  TubeGeometry,
+  Vector2,
+  Vector3,
 } from '../three.js';
 import { around, printPoint, segments } from './printer.js';
+import { filamentLabel, filamentTypes } from './filament.js';
 import { mm } from './mechanics.js';
-import { mesh, mount } from './tooling.js';
+import { box, mesh, mount } from './tooling.js';
+import { purge } from './purge.js';
+import { bindDisplay } from './printer-lcd.js';
 import { bend } from './wiring.js';
+
+function plastic({ material, colours }, winding) {
+  const { roughness, metalness } = filamentTypes[material];
+  const finish = new MeshStandardMaterial({
+    color: colours[0], roughness, metalness, vertexColors: !!winding, side: DoubleSide,
+  });
+  if (material !== 'silk') return finish;
+
+  // Four longitudinal pigments share the nozzle. Approximate their exposure
+  // by the direction of the deposited wall in the printer's XY plane. Keep
+  // the colour fixed to the work as the camera moves around its flutes.
+  const pigments = colours.map(c => finish.color.clone().set(c));
+  const width = new Vector2();
+  if (winding) {
+    winding.computeBoundingBox();
+    const { min, max } = winding.boundingBox;
+    width.set(min.x, 1 / (max.x - min.x));
+  }
+  finish.color.set(0xffffff);
+  finish.onBeforeCompile = shader => {
+    shader.uniforms.pigments = { value: pigments };
+    shader.uniforms.winding = { value: width };
+    shader.vertexShader = 'uniform vec2 winding; varying vec2 strandDir;\n' +
+      shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        strandDir = vec2(normal.z + normal.x, normal.x - normal.z);
+        if (winding.y > 0.0) {
+          float a = (position.x - winding.x) * winding.y * 5.5 - 0.4 + 0.25 * normal.y;
+          strandDir = vec2(cos(a), sin(a));
+        }`);
+    shader.fragmentShader = 'uniform vec3 pigments[4]; varying vec2 strandDir;\n' +
+      shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+        vec4 weights = max(vec4(strandDir, -strandDir), vec4(0.0));
+        weights *= weights;
+        weights /= max(dot(weights, vec4(1.0)), 0.00001);
+        diffuseColor.rgb *= pigments[0] * weights.x + pigments[1] * weights.y
+                          + pigments[2] * weights.z + pigments[3] * weights.w;`);
+  };
+  return finish;
+}
+
+// The GLB shares the ivory winding between the rear holder and slot 1.
+// Give each its own finish, keeping the shaded ridges and the flanges intact.
+function bindFilament(printer, index, reel, holder) {
+  const meshes = [];
+  reel.traverse(part => {
+    if (part.isMesh && part.material.name.endsWith(' winding')) meshes.push(part);
+  });
+  // The external feed is the ivory line on the bracket. Exclude the
+  // ivory flanges inside RearReel, which use the same GLB material.
+  const lead = index === printer.spec.ams.slots.length ? 'Ivory' : 'PLA' + (index + 1);
+  for (const child of holder.children) {
+    if (child.name === 'RearReel' || child.name.startsWith('Spool')) continue;
+    child.traverse(part => {
+      if (part.isMesh && part.material.name === lead) meshes.push(part);
+    });
+  }
+  let last;
+  return () => {
+    reel.rotation.x = printer.reelTravel[index] / 90;
+    const filament = printer.filaments[index];
+    if (last === filament) return;
+    for (const part of meshes) {
+      const previous = part.material;
+      part.material = plastic(filament, previous.vertexColors && part.geometry);
+      part.material.name = previous.name;
+      if (last) previous.dispose();
+    }
+    last = filament;
+  };
+}
 
 // Connect successive turns, revealing only the portion already laid down.
 // Material groups are runs of one colour, so changing slots never recolours
 // the part on the plate or creates a new draw call for every layer.
 function samplePrint(bed, printer) {
-  const positions = [], indices = [];
+  const positions = [],
+    indices = [];
   for (let i = 0; i <= segments; i++) {
-    const top = printPoint(i), bottom = printPoint(i - around);
+    const top = printPoint(i),
+      bottom = printPoint(i - around);
     positions.push(bottom.x, bottom.z, -bottom.y, top.x, top.z, -top.y);
-    const a = 2*i;
-    if (i < segments) indices.push(a,a+2,a+3, a,a+3,a+1);
+    const a = 2 * i;
+    if (i < segments) indices.push(a, a + 2, a + 3, a, a + 3, a + 1);
   }
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
-  const materials = printer.spec.ams.slots.map(slot => new MeshStandardMaterial({
-    color: slot.colour, roughness: .43, side: DoubleSide,
-  }));
+  const materials = [];
   const part = new Mesh(geometry, materials);
   part.name = 'Vase';
   mount(bed, 'Print').add(part);
-  let count = 0;
+  // Only the live end of the strip is fractional. Restore it to its
+  // precomputed coordinates before revealing the next segment.
+  const position = geometry.attributes.position;
+  function endpoint(i, step) {
+    const p = printPoint(step);
+    position.setXYZ(2 * i + 1, p.x, p.z, -p.y);
+    const q = printPoint(step - around);
+    position.setXYZ(2 * i, q.x, q.z, -q.y);
+    position.addUpdateRange(6 * i, 6);
+    position.needsUpdate = true;
+  }
+  let count = 0,
+    partial,
+    previous;
   return () => {
     const { layers } = printer;
-    part.visible = layers.length > 0;
-    if (count > layers.length) {
+    if (previous === layers && partial === layers.length + printer.fraction) return;
+    if (partial % 1) {
+      endpoint(Math.ceil(partial), Math.ceil(partial));
+      const last = geometry.groups.at(-1);
+      last.count -= 6;
+      if (!last.count) geometry.groups.pop();
+    }
+    partial = layers.length + printer.fraction;
+    part.visible = partial > 0;
+    if (previous !== layers || count > layers.length) {
+      previous = layers;
       geometry.clearGroups();
+      for (const material of materials) material.dispose();
+      materials.length = 0;
       count = 0;
     }
+    while (materials.length < printer.palette.length) materials.push(plastic(printer.palette[materials.length]));
     while (count < layers.length) {
       const last = geometry.groups.at(-1);
       if (last?.materialIndex === layers[count]) last.count += 6;
       else geometry.addGroup(6 * count, 6, layers[count]);
       count++;
     }
-    geometry.setDrawRange(0, 6 * count);
+    if (printer.fraction > 0 && count < segments) {
+      endpoint(count + 1, partial);
+      const last = geometry.groups.at(-1);
+      if (last?.materialIndex === printer.partialIndex) last.count += 6;
+      else geometry.addGroup(6 * count, 6, printer.partialIndex);
+    }
+    geometry.setDrawRange(0, 6 * Math.ceil(partial));
   };
 }
 
-// The poster has static lines. Bend the two workshop lines in place as
-// the toolhead moves, keeping the rear bulkhead connectors stationary.
+// A common loop with three retaining clips; the two tails separate at
+// the motor cable slot and the diagonal rear PTFE anchor.
 function feedLoop(base, printer) {
   const cables = mount(base, 'Moving feed');
-  function line(color, radius, offset, end) {
-    const curve = new CatmullRomCurve3([new Vector3(), new Vector3(), new Vector3(), new Vector3(), end]);
-    const tube = new TubeGeometry(curve, 32, radius, 8);
-    mesh(cables, new MeshStandardMaterial({ color }), tube, 0,0,0);
-    return (x,z) => {
-      const points = curve.points;
-      points[0].set(x + offset, 428 + offset, z + offset);
-      points[1].set(x + offset + 2, 441 + offset*.5, z + offset - 2);
-      points[2].set(.64*x + 48 + offset, 451 + offset*.5, .58*z - 64);
-      points[3].set(.26*x + 24 + offset, 446 + offset*.5, -131);
+  const clipMat = new MeshStandardMaterial({ color: 0x22242b, roughness: 0.48 });
+  function line(color, radius) {
+    const curve = new CatmullRomCurve3([new Vector3(), new Vector3(0, 1, 1)]);
+    const tube = new TubeGeometry(curve, 56, radius, 8);
+    mesh(cables, new MeshStandardMaterial({ color }), tube, 0, 0, 0);
+    return points => {
+      curve.points = points;
       curve.updateArcLengths();
       bend(tube, curve);
     };
   }
-  const filament = line(0xeae5db, 2.2, 0, new Vector3(-34,431,-174));
-  const power = line(0x101114, 3.3, -12, new Vector3(-21,425,-175));
+  const filament = line(0xf1eadc, 2),
+    cable = line(0x111114, 2.5);
+  const clips = [0, 1, 2].map(() => box(cables, clipMat, 0, 0, 0, 8, 13, 7, 1.8));
   let lastX, lastZ;
   return () => {
-    const x = printer.axes.X.position - 128, z = 143 - printer.axes.Y.position;
-    if (lastX === x && lastZ === z) return;
-    filament(x,z);
-    power(x,z);
+    const x = printer.axes.X.position - 128,
+      z = 143 - printer.axes.Y.position - printer.overtravel;
+    if (x === lastX && z === lastZ) return;
     lastX = x;
     lastZ = z;
+    const v = (...a) => new Vector3(...a);
+    const start = v(x, 428, z),
+      end = v(-138, 440, -199);
+    // Take up slack with an outward bow as the carriage nears the back.
+    const loop = bow => [
+      start,
+      v(x, 459, z - 2),
+      v(0.88 * x + bow * 0.47, 490, z * 0.88 - 19 + bow * 0.23),
+      v(0.54 * x + bow, 501, z * 0.48 - 93 + bow * 0.45),
+      v(0.2 * x - 26 + bow * 0.45, 491, -155 + z * 0.13),
+      v(-110, 469, -190),
+      end,
+    ];
+    let lo = 0,
+      hi = 160 - 0.76 * x;
+    for (let i = 0; i < 8; i++) {
+      const mid = (lo + hi) / 2,
+        a = loop(mid);
+      const length = a.slice(1).reduce((sum, p, j) => sum + p.distanceTo(a[j]), 0);
+      if (length < 505) lo = mid;
+      else hi = mid;
+    }
+    const guide = loop((lo + hi) / 2);
+    filament(guide);
+    const paired = guide.slice(2, 5).map(p => p.clone().add(v(0, -6, 0)));
+    cable([v(x - 13, 423, z - 23), v(x - 12, 457, z - 21), ...paired, v(-44, 466, -180), v(-59, 439, -189)]);
+    clips.forEach((clip, i) => {
+      clip.position.copy(guide[i + 2]);
+      clip.position.y -= 3;
+      const tangent = guide[i + 3].clone().sub(guide[i + 1]);
+      clip.rotation.y = Math.atan2(tangent.x, tangent.z);
+    });
+  };
+}
+
+function purgeMesh(base, printer) {
+  const group = mount(base, 'Purge waste');
+  const path = Array.from({ length: 161 }, (_, i) => {
+    const a = i * 0.58,
+      r = (3.5 + 1.05 * Math.sin(2.6 * a)) * Math.min(i / 11, 1);
+    return new Vector3(r * Math.sin(a), i / 18 - 4.5 + Math.sin(3.2 * a) * 0.65, r * Math.cos(a));
+  });
+  const strand = new TubeGeometry(new CatmullRomCurve3(path), 250, 0.39, 6);
+  const growing = mesh(group, plastic(printer.filament), strand.clone(), purge.x, purge.tip - 5, purge.z);
+  const pieces = new Map();
+  let last;
+  return () => {
+    growing.visible = printer.prime > 0 && printer.prime < purge.duration && printer.overtravel > 0;
+    if (growing.visible) {
+      if (last !== printer.purgeFilament) {
+        last = printer.purgeFilament;
+        growing.material.dispose();
+        growing.material = plastic(last);
+      }
+      growing.geometry.setDrawRange(0, 36 * Math.ceil((250 * printer.prime) / purge.duration));
+      growing.position.y = purge.tip - 4.5;
+      growing.rotation.z = Math.PI;
+    }
+    for (const [p, object] of pieces)
+      if (!printer.waste.includes(p)) {
+        object.removeFromParent();
+        object.material.dispose();
+        pieces.delete(p);
+      }
+    for (const p of printer.waste) {
+      if (!pieces.has(p)) pieces.set(p, mesh(group, plastic(p.filament ?? printer.palette[p.slot]), strand, 0, 0, 0));
+      const object = pieces.get(p);
+      object.position.set(p.x, p.y, p.z);
+      object.rotation.set(p.spin, p.spin * 0.38, Math.PI);
+    }
   };
 }
 
 export function bindPrinter(model, printer) {
   const { spec, lid } = printer;
   const node = name => model.getObjectByName(name);
-  const base = node(spec.base), ams = node(spec.ams.node);
+  const base = node(spec.base),
+    ams = node(spec.ams.node);
   const targets = new Map();
   function control(object, kind, component) {
     targets.set(object, { object, kind, component });
@@ -94,27 +274,40 @@ export function bindPrinter(model, printer) {
       object.position[slide.axis] = origin + (axis.position - initial) * slide.sign * mm;
     };
   });
-  const [link] = lid.spec.links, hood = node(link.node);
+  const [link] = lid.spec.links,
+    hood = node(link.node);
   control(hood, 'panel', lid);
-  const spools = spec.ams.slots.map((slot, index) => {
+  const spools = spec.ams.slots.map((_, index) => {
     const spool = node('Spool' + (index + 1));
-    control(spool, 'spool', { spec: slot, index });
-    return spool;
+    control(spool, 'spool', { index, get label() { return filamentLabel(printer.filaments[index]); } });
+    return bindFilament(printer, index, spool, ams);
   });
+  const rear = node('RearHolder');
+  spools.push(bindFilament(printer, spools.length, node('ExternalSpool'), rear));
   node('FeedLoop').visible = false;
   const cables = feedLoop(base, printer);
   const deposit = samplePrint(node('Bed'), printer);
-  let laid = 0;
+  const waste = purgeMesh(base, printer);
+  const display = bindDisplay(printer, node, control);
+  const fan = node('Blower'),
+    gantry = node('Gantry');
+  const lamp = new DirectionalLight(0xf0faff, 2.6);
+  lamp.position.set(-0.08, 0.404, 0.155);
+  lamp.target = node('Bed');
+  base.add(lamp);
   function update(opening = lid.value) {
     ams.visible = printer.ams;
     hood.rotation[link.axis] = link.angle(opening);
+    rear.visible = !printer.ams;
+    lamp.visible = printer.lamp;
     for (const move of moves) move();
+    gantry.position.z -= printer.overtravel * mm;
+    fan.rotation.z = printer.fanAngle;
     cables();
     deposit();
-    if (printer.ams && laid < printer.layers.length) {
-      spools[printer.slot].rotation.x += (printer.layers.length - laid) * .007;
-    }
-    laid = printer.layers.length;
+    display();
+    waste();
+    for (const updateReel of spools) updateReel();
     model.updateMatrixWorld(true);
   }
   update();

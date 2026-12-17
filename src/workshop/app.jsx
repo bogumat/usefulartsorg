@@ -7,8 +7,10 @@ import { definitions } from './definitions.js';
 import { restoreSession, saveSession } from './session.js';
 import { createViewer } from './viewer.js';
 import { MotorSound } from './audio.js';
-import { segments } from './printer.js';
+import { around, clock, segments, timeScales, turns } from './printer.js';
+import { filamentLabel, filamentTypes, hexColour } from './filament.js';
 import { materials } from './processes.js';
+import { CncProgram } from './cnc-program.jsx';
 
 const selected = new URLSearchParams(location.search).get('id');
 const entry = machines.find(machine => machine.id === selected);
@@ -84,25 +86,25 @@ function CncControls({ model, redraw }) {
         <button key={steps} aria-pressed={model.jogSteps === steps}
           onClick={() => { model.jogSteps = steps; redraw(); }}>{label}</button>)}
     </div>
-    <button disabled={!model.feeding && !model.running} onClick={() => { model.stop(); redraw(); }}>Stop</button>
+    <button disabled={!model.job && !model.feeding && !model.running} onClick={() => { model.stop(); redraw(); }}>Stop</button>
   </div>;
 }
 
 function SlideControl({ model, slide, redraw, show }) {
   const [min, max] = model.slideLimits(slide);
-  const { name } = slide.spec;
+  const { name, angular } = slide.spec;
   const bits = slide.spec.socket?.tools.find(tool => tool.bits)?.bits;
   const label = slide.released ? 'Tighten' : 'Unbolt';
   const move = value => { model.moveSlide(slide, value); redraw(); };
   return <>
     <div className="row setting slide-control">
-      <span>{name}</span>
-      <input type="range" min={min} max={max} step="0.1" aria-label={name + ' travel'} disabled={!slide.released}
-        value={slide.position} aria-valuetext={slide.position.toFixed(1) + ' mm'} onChange={e => move(+e.target.value)}/>
-      <NumberField label={name + ' position in mm'} value={slide.position.toFixed(1)} apply={move} disabled={!slide.released}/>
+      <span>{name}{angular && ' °'}</span>
+      <input type="range" min={min} max={max} step="0.1" aria-label={name + (angular ? ' angle' : ' travel')} disabled={!slide.released}
+        value={slide.position} aria-valuetext={slide.position.toFixed(1) + (angular ? '°' : ' mm')} onChange={e => move(+e.target.value)}/>
+      <NumberField label={name + (angular ? ' angle in degrees' : ' position in mm')} value={slide.position.toFixed(1)} apply={move} disabled={!slide.released}/>
       <button aria-label={label + ' ' + name.toLowerCase()} data-released={slide.released} onClick={() => {
         model.toggleClamp(slide);
-        if (slide.released) show();
+        if (slide.released && !angular) show();
         redraw();
       }}>{label}</button>
     </div>
@@ -272,15 +274,23 @@ function BlankForm({ model, finish }) {
 function Guide({ model }) {
   if (model.spec.ams) return <>
     <p>Drag the print head along X, the rails along Y or the bed along Z. You can also type a position or choose a jog distance and press − or +. Increasing Z lowers the bed.</p>
-    <p>AMS pauses printing and fits or removes the four-spool unit. Click its lid to open it, then click a reel to select it. The numbered buttons also work with the lid closed. Without the AMS, the printer uses ivory PLA.</p>
+    <p>AMS pauses printing and swaps the four-spool unit for the rear holder. Select a reel by number or open the lid and click it. Each reel remembers its own material and colours.</p>
+    <p>Click a swatch or type a hex colour. Multi-colour silk uses four colours in one strand. Orbit the print to see how they follow the flutes. Changes only affect new plastic.</p>
     <p>Start a sample print and switch colours to add stripes. Pause to move the axes. Resume returns the nozzle to the end of the last pass. Reset parks the head and keeps the part. Clear plate removes it.</p>
     <p>Drag the background to orbit, right-drag to pan and scroll or pinch to zoom.</p>
     <p><b>F</b> Fit · <b>C</b> Print view · <b>H</b> Highlights · <b>Space</b> Print or pause</p>
-    <p className="note">Illustrative time-lapse. Each turn shows a band of layers. Filament changes are instant.</p>
+    <p>Display zooms in on the P1P. Use the physical keys, the screen itself or the arrow keys, Enter and Backspace. The four tabs show the job, controls, settings and files. Back returns to the tab strip. Pause stops a running job.</p>
+    <p>Rear shows the spool holder or the AMS connections. The nozzle heats, purges into the chute and wipes before printing. Clear waste removes the curls behind the printer.</p>
+    <p>At 1× each turn adds 0.2 mm. The simulation clock speeds up heating, motion and gravity. The printer’s Silent, Standard, Sport and Ludicrous modes affect the print feed independently.</p>
+    <p className="note">Simulated temperatures and calibration. The SD card and pairing screens are local. The only print file is the spiral vase. Slot changes are instant.</p>
   </>;
   return <>
     <p>{model.process.guide}</p>
+    {model.spec.toolRack?.type === 'mill' && <p>Click the wooden block or Tools to inspect the six end mills. Select a cutter to stop the spindle, retract and swap tools. Click the fitted cutter or its empty socket to return it. The collet starts empty.</p>}
+    {model.slides.post && <p>Unbolt the tool post using its top screw. Drag the holder or enter an angle from −30° to 30°, then tighten. Swivelling withdraws X for clearance. The cutting edge moves with the post, so check your datum before feeding.</p>}
     {model.spec.cnc && <p>CNC fits a dual-shaft stepper to each leadscrew. Select a jog increment below the model, then press − or + on an axis. Type a position for a motorised move. Stop halts the feed and spindle. The level bars and rear handwheels still allow direct positioning. Switching variants stops motion and keeps the workpiece.</p>}
+    {model.spec.cnc && <p>In CNC mode, fit the Ø2 mm end mill for Smiley.nc, or upload a single-tool G-code file. Click its name for a top view and the source. Run uses the current work zero, initially the centre of the top face. Pause holds the job. Stop cancels it and Undo restores the preceding cut.</p>}
+    {model.spec.cnc && <p>Files run locally. The simulator supports G0–G3 in XY with Z travel, G4 P in seconds, G20/21, G90/91, F, S and M3/M5. A file without spindle commands uses the selected RPM. Unsupported commands and travel limits report the source line.</p>}
     {model.spec.cnc?.controller && <p>Click the controller to inspect its readout. Drag a dial clockwise to increase that axis, or scroll over it to jog by the selected increment. The screen follows the panel units and zeroes. Click the case again to see the mill.</p>}
     {model.slides.tailstock && <p>Click Unbolt or the socket screw at the base of the tailstock. Drag the body along the bed, use the slider or type its position in mm. The reading is the distance from the chuck to the retracted quill. Tighten the bolt before starting the spindle. Q moves the quill independently.</p>}
     {model.slides.tailstock && <p>Click either tool on the left of the cabinet to fit it. Click the fitted tool or its empty peg to put it back. The Quill buttons do the same. Fitting stops the spindle and slides the base back if needed for clearance. The live centre turns on contact.</p>}
@@ -314,11 +324,12 @@ function Camera({ view, select, highlights, toggleHighlights, zoom, cnc, toggleC
   return <div className="viewbar">
     {spec?.ams && <>
       <button aria-pressed={view === 'Print view'} onClick={() => select(view === 'Print view' ? 'Fit' : 'Print view')}>Print view</button>
+      {['Display','Rear'].map(name=><button key={name} aria-pressed={view===name} onClick={()=>select(view===name?'Fit':name)}>{name}</button>)}
       <button aria-pressed={ams} title="Fit or remove the original four-spool AMS" onClick={toggleAms}>AMS</button>
     </>}
     {spec?.process && <button onClick={() => select(view === 'Cut view' ? 'Fit' : 'Cut view')} aria-pressed={view === 'Cut view'}>Cut view</button>}
     {spec?.enclosure && <button aria-pressed={view === 'Cabinet'} onClick={() => select(view === 'Cabinet' ? 'Machine' : 'Cabinet')}>Cabinet</button>}
-    {spec?.toolRack && <button aria-pressed={view === 'Tools'} title="Inspect the cabinet tools"
+    {spec?.toolRack && <button aria-pressed={view === 'Tools'} title={spec.enclosure ? 'Inspect the cabinet tools' : 'Inspect the end mills'}
       onClick={() => select(view === 'Tools' ? 'Fit' : 'Tools')}>Tools</button>}
     {spec?.gauge && <button aria-pressed={view === 'Gauge'} title="Inspect the dial indicator"
       onClick={() => select(view === 'Gauge' ? 'Park' : 'Gauge')}>Gauge</button>}
@@ -380,8 +391,9 @@ function CuttingControls({ model, redraw, inspect, power, showWork, openDialog, 
     ? 'Tip gap · ' + gap.toFixed(2) + ' mm'
     : tail.bit ? 'Drill depth · ' + Math.max(0, -gap).toFixed(2) + ' mm' : tail.tool.name + ' seated');
   const status = model.message || (model.feeding ? 'CNC feed · ' + (model.drive.enabled ? spec.cnc.feedRate : spec.cnc.jogRate) + ' mm/min'
-    : loose ? (loose.released ? contact || 'Drag ' + loose.spec.name.toLowerCase() + ' along bed' : 'Tightening clamp')
+    : loose ? (loose.released ? loose.spec.angular ? 'Drag to swivel the tool post' : contact || 'Drag ' + loose.spec.name.toLowerCase() + ' along bed' : 'Tightening clamp')
     : !stock ? 'No blank loaded' : !model.secured ? 'Work released'
+    : !model.tool ? 'Fit a cutter from Tools'
     : model.sample ? 'Sample pass'
     : contact ? contact
     : stock.volume > 0 ? stock.volume.toFixed(1) + ' mm³ removed'
@@ -405,9 +417,9 @@ function CuttingControls({ model, redraw, inspect, power, showWork, openDialog, 
         {!!model.parts.items.length && <button className="parts-button"
           onClick={() => inspect(model.parts.items.at(-1))}>Parts · {model.parts.items.length}</button>}
         <small>{stock ? stock.spec.material + ' · mm' : 'Empty'}</small></div>
-      <div className="row setting"><label htmlFor="tool">Tool</label><select id="tool" value={model.tool.name} onChange={e => {
-        model.changeTool(process.tools.find(tool => tool.name === e.target.value)); showWork(); redraw();
-      }}>{process.tools.map(tool => <option key={tool.name}>{tool.name}</option>)}</select></div>
+      <div className="row setting"><label htmlFor="tool">Tool</label><select id="tool" value={model.tool?.name ?? ''} onChange={e => {
+        model.changeTool(process.tools.find(tool => tool.name === e.target.value) ?? null); showWork(); redraw();
+      }}>{model.initialTool === null && <option value="">Empty collet</option>}{process.tools.map(tool => <option key={tool.name}>{tool.name}</option>)}</select></div>
       <div className="row setting"><span>Blank</span><button className="blank" onClick={() => openDialog('Blank')}>{summary} <span>↗</span></button></div>
       <div className="row setting stock-actions">
         <span>{orientation.label} <b>{stock ? stock.flipped ? 'B' : 'A' : '—'}</b></span>
@@ -428,30 +440,90 @@ function CuttingControls({ model, redraw, inspect, power, showWork, openDialog, 
       {Object.values(model.slides).map(slide => <SlideControl key={slide.spec.id} {...{ model, slide, redraw }}
         show={() => { if (view === 'Cut view' || view === 'Detail') select('Fit'); }}/>)}
     </section>
-    <section className="pass">
+    {model.cnc ? <CncProgram {...{ model, redraw, showWork, Modal }}/> : <section className="pass">
       <div className="row pass-status">
         <div className="status" data-ready={!loose && !model.message && model.secured && !!stock}>{status}</div>
         {!!model.chips?.count && <button className="brush" onClick={() => { model.chips.clear(); redraw(); }}>Clear chips</button>}
       </div>
       <div className="row">
-        <button className="primary" disabled={!stock || !model.secured || !!loose || (model.running && !model.sample)}
+        <button className="primary" disabled={!model.tool || !stock || !model.secured || !!loose || (model.running && !model.sample)}
           onClick={() => { model.sampleCut(); if (model.sample) showWork(); redraw(); }}>
           {model.sample ? 'Stop pass' : '▶ Sample cut'}</button>
         <button disabled={!stock?.history.length} onClick={() => { model.undo(); redraw(); }}>↶ Undo</button>
       </div>
-    </section>
+    </section>}
   </>;
 }
 
+function FilamentColour({ label, colour, change }) {
+  const [draft, setDraft] = useState(null);
+  const invalid = draft !== null && !hexColour(draft);
+  return <div className="filament-colour">
+    <input type="color" value={colour} aria-label={label + ' colour picker'} title="Choose colour"
+      onChange={e => change(e.target.value)}/>
+    <input type="text" spellCheck={false} autoComplete="off" aria-label={label + ' hex colour'}
+      aria-invalid={invalid} title="Enter a hex colour, e.g. #FF6600"
+      value={draft ?? colour.toUpperCase()} onFocus={e => e.target.select()}
+      onChange={e => setDraft(e.target.value)}
+      onBlur={() => {
+        if (draft !== null && !invalid) change(draft);
+        setDraft(null);
+      }}
+      onKeyDown={e => {
+        if (e.key === 'Enter' && !invalid) e.currentTarget.blur();
+        if (e.key === 'Escape') { setDraft(null); e.currentTarget.select(); }
+      }}/>
+  </div>;
+}
+
+function FilamentControls({ model, redraw }) {
+  const { ams, lid, filament, reel } = model;
+  const source = ams ? 'Slot ' + (reel + 1) : 'External spool';
+  const silk = filament.material === 'silk';
+  return <section className="filament">
+    <div className="row section-title">
+      <h2>Filament</h2>
+      <select value={filament.material} aria-label={source + ' material'}
+        onChange={e => { model.setMaterial(e.target.value); redraw(); }}>
+        {Object.entries(filamentTypes).map(([id, type]) => <option key={id} value={id}>{type.name}</option>)}
+      </select>
+    </div>
+    {ams && <div className="row spools" role="group" aria-label="AMS filament">
+      {model.spec.ams.slots.map((_, i) => {
+        const f = model.filaments[i], label = 'Slot ' + (i + 1) + ' · ' + filamentLabel(f);
+        const background = f.material === 'silk' ? 'linear-gradient(115deg,' + f.colours.join(',') + ')' : f.colours[0];
+        return <button key={i} aria-label={label} title={label}
+          aria-pressed={reel === i} onClick={() => { model.slot = i; redraw(); }}>
+          <span style={{ background }}/>{i+1}
+        </button>;
+      })}
+    </div>}
+    <div className="filament-palette" key={reel} role="group" aria-label={source + ' colours'}>
+      {!silk && <span>{ams ? source + ' colour' : 'Rear spool'}</span>}
+      {filament.colours.slice(0, silk ? 4 : 1).map((colour, i) =>
+        <FilamentColour key={i} label={silk ? source + ' strand ' + (i+1) : source}
+          colour={colour} change={value => { model.setColour(i, value); redraw(); }}/>)}
+    </div>
+    {ams && <div className="row setting lid">
+      <span>AMS lid</span>
+      <input type="range" min="0" max="100" aria-label="AMS lid opening" value={Math.round(lid.value * 100)}
+        onChange={e => { lid.set(+e.target.value / 100); redraw(); }}/>
+      <button onClick={() => { lid.set(lid.target > .5 ? 0 : 1, true); redraw(); }}>
+        {lid.target > .5 ? 'Close' : 'Open'}
+      </button>
+    </div>}
+  </section>;
+}
+
 function PrinterControls({ model, redraw }) {
-  const { ams, lid, axes, printing, done, layers } = model;
-  const { slots } = model.spec.ams;
+  const { axes, printing, done, layers } = model;
   const percent = Math.floor(layers.length * 100 / segments);
-  const status = done ? 'Complete' : printing ? 'Printing' : layers.length ? 'Paused' : 'Ready';
+  const { status, timeScale, started, calibration } = model;
+  const temperature = (value,target) => Math.round(value) + '/' + target + '°C';
   return <>
     <section>
       <div className="row section-title"><h2>Axes</h2><small>256 × 256 × 256 mm</small></div>
-      <fieldset disabled={printing}>
+      <fieldset disabled={printing || !!calibration}>
         <div className="axis-columns">
           {Object.values(axes).map(axis => <AxisColumn key={axis.spec.id} {...{ axis, model, redraw }} inches={false}/>)}
         </div>
@@ -464,41 +536,31 @@ function PrinterControls({ model, redraw }) {
         </div>
       </fieldset>
     </section>
-    <section>
-      <div className="row section-title">
-        <h2>Filament</h2><small>PLA · {slots[model.feed].name}</small>
+    <FilamentControls {...{model, redraw}}/>
+    <section className="pass printer-job">
+      <div className="row section-title"><h2>Spiral vase</h2><small>{Math.min(turns, Math.ceil(layers.length / around))} / {turns} layers</small></div>
+      <div className="row setting time-scale">
+        <label htmlFor="time-scale">Time-lapse</label>
+        <input id="time-scale" type="range" aria-label="Simulation speed" min="0" max={timeScales.length-1}
+          value={timeScales.indexOf(timeScale)} aria-valuetext={timeScale+'×'}
+          onChange={e=>{model.timeScale=timeScales[e.target.value]; redraw();}}/>
+        <output htmlFor="time-scale">{timeScale===1?'1× Real time':timeScale+'×'}</output>
       </div>
-      {ams ? <>
-        <div className="row spools" role="group" aria-label="AMS filament">
-          {slots.map(({ name, colour }, i) =>
-            <button key={name} aria-label={'Slot ' + (i + 1) + ' · ' + name} title={name}
-              aria-pressed={model.slot === i} onClick={() => { model.slot = i; redraw(); }}>
-              <span style={{ background: colour }}/>{i+1}
-            </button>)}
-        </div>
-        <div className="row setting lid">
-          <span>AMS lid</span>
-          <input type="range" min="0" max="100" aria-label="AMS lid opening" value={Math.round(lid.value * 100)}
-            onChange={e => { lid.set(+e.target.value / 100); redraw(); }}/>
-          <button onClick={() => { lid.set(lid.target > .5 ? 0 : 1, true); redraw(); }}>
-            {lid.target > .5 ? 'Close' : 'Open'}
-          </button>
-        </div>
-      </> : <div className="row setting">External spool</div>}
-    </section>
-    <section className="pass">
-      <div className="row section-title"><h2>Spiral vase</h2><small>Time-lapse</small></div>
+      <div className="row temperatures">
+        <span>Nozzle {temperature(model.nozzle,model.hotend)}</span><span>Bed {temperature(model.bed,model.heatbed)}</span>
+      </div>
       <progress aria-label="Print progress" value={layers.length} max={segments}/>
       <div className="row pass-status">
-        <div className="status" data-ready={!layers.length || done}>{status}</div>
-        <small>{percent}%</small>
+        <div className="status" data-ready={!started || done}>{!model.loaded ? 'Load filament' : status}</div>
+        <small title="Time left at the current simulation speed">{percent}% · {clock((calibration || model.remaining) / timeScale)} left</small>
       </div>
       <div className="row">
-        <button className="primary" disabled={done} onClick={() => { model.toggle(); redraw(); }}>
-          {printing ? 'Pause' : layers.length && !done ? '▶ Resume' : '▶ Sample print'}
+        <button className="primary" disabled={done || !!calibration || !model.loaded} onClick={() => { model.toggle(); redraw(); }}>
+          {printing ? 'Pause' : started && !done ? '▶ Resume' : '▶ Sample print'}
         </button>
-        <button disabled={printing || !layers.length} onClick={() => { model.clear(); redraw(); }}>Clear plate</button>
+        <button disabled={printing || !started} onClick={() => { model.clear(); redraw(); }}>Clear plate</button>
       </div>
+      {!!model.waste.length && <button className="clear-waste" onClick={()=>{model.waste=[]; redraw();}}>Clear waste · {model.waste.length}</button>}
     </section>
   </>;
 }
@@ -535,7 +597,8 @@ function Workshop() {
     let last, frame, uiTime = 0, dirty = true;
     function tick(now) {
       frame = null;
-      const dt = last ? Math.min(.08, (now - last) / 1000) : 1/60;
+      const delta = last ? (now - last) / 1000 : 0;
+      const dt = spec.ams ? delta : Math.min(.08, delta || 1/60);
       last = now;
       model.advance(dt);
       viewer.current?.render();
@@ -561,7 +624,9 @@ function Workshop() {
     });
     function pause() {
       if (document.hidden) {
-        model.stop(); audio?.update(0);
+        if (model.job) model.job.pause(model);
+        else model.stop();
+        audio?.update(0);
       }
       redraw();
     }
@@ -570,9 +635,17 @@ function Workshop() {
       audio?.update(0);
       saveSession(selected, model);
     }
+    const sleepTimer = model.panel && setInterval(()=>{
+      const panel = model.panel;
+      if (!panel.asleep && panel.sleep && Date.now()-panel.lastKey>=panel.sleep*60000) {
+        panel.asleep=true;
+        redraw();
+      }
+    },1000);
     document.addEventListener('visibilitychange', pause);
     window.addEventListener('pagehide', leave);
     return () => {
+      clearInterval(sleepTimer);
       cancelAnimationFrame(frame);
       document.removeEventListener('visibilitychange', pause);
       window.removeEventListener('pagehide', leave);
@@ -580,7 +653,7 @@ function Workshop() {
   }, []);
   useEffect(() => {
     function shortcut(e) {
-      if (dialog || !ready || e.altKey || e.repeat) return;
+      if (dialog || e.target.closest('dialog') || !ready || e.altKey || (e.repeat && !(view==='Display' && e.code.startsWith('Arrow')))) return;
       if (part) {
         if (e.code === 'Escape') inspect(null);
         return;
@@ -591,6 +664,10 @@ function Workshop() {
           e.preventDefault(); model.undo(); redraw();
         }
         return;
+      }
+      if (view==='Display') {
+        const key={ArrowUp:'Up',ArrowLeft:'Left',ArrowRight:'Right',ArrowDown:'Down',Enter:'OK',Backspace:'Back',KeyP:'Pause'}[e.code];
+        if(key) {e.preventDefault();model.panel.press(key);redraw();return;}
       }
       if (e.code === 'Space' && !e.target.matches('button')) { e.preventDefault(); power(model.drive); }
       if (e.code === 'KeyF' || e.code === 'Escape') select('Fit');
@@ -632,7 +709,7 @@ function Workshop() {
       <div className="scene">
         <Terrain/>
         <Camera view={view} select={select} highlights={highlights} toggleHighlights={toggleHighlights} zoom={by => viewer.current?.zoom(by)}
-          ams={model.ams} toggleAms={() => { model.setAms(!model.ams); select('Machine'); redraw(); }}
+          ams={model.ams} toggleAms={() => { model.setAms(!model.ams); select(view === 'Rear' || view === 'Display' ? view : 'Machine'); redraw(); }}
           cnc={model.cnc} toggleCnc={() => { model.setCnc(!model.cnc); select('Machine'); redraw(); }}/>
         <div ref={stage} className="world">
           <canvas aria-label={part ? 'Part ' + part.id + ' · Drag to rotate, scroll to zoom, click to return' : 'Interactive ' + entry.model} tabIndex={0}/>
@@ -640,7 +717,10 @@ function Workshop() {
         </div>
         {part && <PartControls key={part.id} {...{ part, inspect, viewer }} parts={model.parts.items} remove={deletePart}/>}
         {!ready && <div className="loading">{error || 'Loading model…'}</div>}
-        {view === 'Gauge' ? <GaugeControls {...{ model, select, redraw }}/> :
+        {view === 'Display' ? <div className="row lcd-keys" role="group" aria-label="Display keys">
+          {Object.entries({Back:'↩',Left:'◀',Up:'▲',Down:'▼',Right:'▶',OK:'OK',Pause:'Ⅱ'}).map(([key,label])=>
+            <button key={key} aria-label={'Display '+key} title={key} onClick={()=>{model.panel.press(key);redraw();}}>{label}</button>)}
+        </div> : view === 'Gauge' ? <GaugeControls {...{ model, select, redraw }}/> :
           model.cnc ? <CncControls model={model} redraw={redraw}/> : view === 'Cabinet' ? <Enclosure panels={Object.values(model.panels)} redraw={redraw}/> :
           <div className="footnote"><span>Drag to orbit</span><span>Scroll to zoom</span><span>Hover for actions</span></div>}
       </div>

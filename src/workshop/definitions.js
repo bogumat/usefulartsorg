@@ -40,6 +40,7 @@ const sherline = {
   })],
   fixture: { name: 'Step clamps', type: 'clamps', node: 'Table', removable: true, duration: .5, initial: 0 },
   toolMount: 'Spindle',
+  toolRack: { type: 'mill', node: 'Base', focus: [-151, 32, 166], camera: [12, 26], frame: [167, 101] },
   process: milling({ clearance: 93.48, table: 'Table', tableOrigin: [0,77.7,28.81] }),
 };
 
@@ -98,7 +99,10 @@ const unimat = {
   asset: 'unimat-3-cabinet',
   base: 'Unimat',
   camera: [-22, 34],
-  slides: [tailstock],
+  slides: [tailstock, {
+    id: 'post', name: 'Tool post', angular: true, initial: 0, limits: [-30, 30],
+    pivot: [-7, 0, 31], bolt: { duration: .25, turns: 1.5, lift: 1.9 },
+  }],
   gauge: {
     name: 'Dial indicator', node: 'StandIndicator',
     // Gauge pose and dimensions relative to Unimat, in mm.
@@ -150,12 +154,13 @@ const unimat = {
 // in Z. All three coordinates measure from the front left of the plate.
 const p1p = {
   asset: 'bambu-p1p', base: 'P1P', camera: [24, 10],
+  external: { name: 'Ivory', colour: '#eee3d2' },
   axes: [
     { id: 'X', name: 'Head', initial: 128, slide: travel('Toolhead','x') },
     { id: 'Y', name: 'Gantry', initial: 73, slide: travel('Gantry','z',-1) },
-    // Each sample path segment advances Z by exactly 0.025 mm.
-    { id: 'Z', name: 'Bed', initial: 191, slide: travel('Bed','y',-1), divisions: 40 },
-  ].map(axis => ({ limits: [0,256], pitch: 1, divisions: 10, ...axis })),
+    // Preserve sub-layer motion during continuous spiral printing.
+    { id: 'Z', name: 'Bed', initial: 191, slide: travel('Bed','y',-1), divisions: 1000 },
+  ].map(axis => ({ limits: [0,256], pitch: 1, divisions: 100, ...axis })),
   ams: {
     node: 'AMS',
     lid: { ...hinge('lid', 'AMS lid', [leaf('AMSLid','x',-85)]), initial: 0 },

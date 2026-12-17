@@ -1,7 +1,9 @@
+import { angledTool } from './tool-post.js';
 import { DialIndicator } from './indicator.js';
 import { Axis, Motor, Stepper, Actuator, ClampedSlide, clamp } from './mechanics.js';
 import { ChipCloud } from './chips.js';
 import { LooseParts } from './parts.js';
+import { planGcode, ProgramRun, smiley } from './gcode.js';
 
 function parts(specs, Component) {
   const result = Object.fromEntries(specs.map(spec => [spec.id, new Component(spec)]));
@@ -19,6 +21,8 @@ export class Machine {
     this.cnc = false;
     this.steppers = {};
     if (definition.cnc) {
+      this.program = smiley;
+      this.playback = 1;
       for (const id of Object.keys(definition.cnc.axes)) {
         this.steppers[id] = new Stepper(this.axes[id], definition.cnc.stepsPerTurn);
       }
@@ -34,15 +38,24 @@ export class Machine {
     if (this.process.chips) this.chips = new ChipCloud(this.process.chips);
     this.drive = this.motors[this.process.drive];
     if (!this.drive || !this.axes[this.process.depth]) throw Error('Missing cutting drive or depth axis');
-    this.tool = this.process.tools[0];
+    this.tool = this.initialTool;
     this.load(this.process.blank);
   }
+  get initialTool() { return this.spec.toolRack?.type === 'mill' ? null : this.process.tools[0]; }
   get position() {
     return Object.fromEntries(Object.entries(this.axes).map(([id, axis]) => [id, axis.position]));
   }
+  get edge() {
+    const post = this.slides.post;
+    if (!post?.position) return this.tool;
+    if (this.cached?.angle !== post.position || this.cached.tool !== this.tool) {
+      this.cached = { angle: post.position, tool: this.tool, edge: angledTool(this.tool, post, this.spec.toolRack) };
+    }
+    return this.cached.edge;
+  }
   get workpiece() { return this.stock?.dimensions; }
   get secured() { return !this.fixture.value && !this.fixture.moving; }
-  get canCut() { return this.secured && this.drive.enabled && this.drive.rpm > 0; }
+  get canCut() { return !!this.tool && this.secured && this.drive.enabled && this.drive.rpm > 0; }
   get fixturePresent() { return !!this.stock || !this.spec.fixture.removable; }
   get running() { return Object.values(this.motors).some(m => m.enabled || m.rpm > 0); }
   get looseSlide() { return Object.values(this.slides).find(slide => !slide.secured); }
@@ -50,7 +63,7 @@ export class Machine {
     return this.running || this.feeding || this.parts.active || !!this.chips?.airborne || this.fixture.moving || Object.values(this.panels).some(p => p.moving)
       || Object.values(this.slides).some(s => s.clamp.moving);
   }
-  get feeding() { return Object.values(this.steppers).some(m => m.moving); }
+  get feeding() { return this.job ? !this.job.paused : Object.values(this.steppers).some(m => m.moving); }
   haltFeed() { for (const stepper of Object.values(this.steppers)) stepper.stop(); }
   setCnc(enabled) {
     if (!this.spec.cnc || this.cnc === enabled) return;
@@ -67,7 +80,7 @@ export class Machine {
   }
   command(id, position, jogDirection = 0) {
     if (!this.cnc || !this.steppers[id]) return this.move(id, position);
-    if (this.sample) this.stop();
+    if (this.sample || this.job) this.stop();
     this.message = '';
     this.steppers[id].command(position, jogDirection);
   }
@@ -111,7 +124,7 @@ export class Machine {
     if (chuck) this.fitAttachment(slide, chuck, slide.bit === bit ? null : bit);
   }
   selectCutter(tool) {
-    this.changeTool(this.tool === tool ? this.process.tools[0] : tool);
+    this.changeTool(this.tool === tool ? this.initialTool : tool);
   }
   toggleAttachment(slide, tool) {
     this.fitAttachment(slide, slide.tool === tool ? null : tool);
@@ -126,6 +139,12 @@ export class Machine {
       return;
     }
     this.message = '';
+    if (slide.spec.angular && this.stock) {
+      // Withdraw before swinging the insert, including across the centre of
+      // a previously cut groove. No stock is removed while the post is loose.
+      const clearance = this.workpiece.diameter / 2 + 2;
+      if (this.axes.X.position < clearance) this.axes.X.moveTo(clearance);
+    }
     slide.moveTo(position, this.position, this.workpiece);
   }
   // Use the same clearance in both directions, including when the slide
@@ -150,10 +169,14 @@ export class Machine {
     }
     return value;
   }
-  zero() { Object.values(this.axes).forEach(axis => axis.zero()); }
+  zero() {
+    if (this.job) this.stop();
+    Object.values(this.axes).forEach(axis => axis.zero());
+  }
   home() {
     const datum = this.stock ? this.process.datum(this.workpiece) : {};
     const start = this.stock ? this.process.home(this.workpiece) : Object.fromEntries(Object.keys(this.axes).map(id => [id, 0]));
+    if (this.stock && this.edge?.lead) start.X -= Math.min(0, this.edge.lead[1]);
     for (const [id, axis] of Object.entries(this.axes)) {
       axis.moveTo(0, 1);
       axis.moveTo(datum[id] ?? 0);
@@ -166,6 +189,7 @@ export class Machine {
     this.haltFeed();
     for (const motor of Object.values(this.motors)) motor.stop();
     this.sample = null;
+    this.job = null;
     this.stock?.endPass();
     this.message = '';
     if (cutting) this.clearToolOverlap();
@@ -173,6 +197,7 @@ export class Machine {
   reset() {
     this.stop();
     this.chips?.clear();
+    if (this.initialTool === null) this.tool = null;
     this.gauge?.reset();
     for (const slide of Object.values(this.slides)) slide.reset();
     this.home();
@@ -205,7 +230,7 @@ export class Machine {
   retract() {
     if (!this.stock) return;
     const id = this.process.depth;
-    this.axes[id].moveTo(this.process.home(this.workpiece)[id]);
+    this.axes[id].moveTo(this.process.home(this.workpiece)[id] - Math.min(0, this.edge?.lead?.[1] ?? 0));
   }
   flipStock() { this.remount(false); }
   resetStock() { this.remount(true); }
@@ -222,6 +247,7 @@ export class Machine {
     this.fixture.set(open, true);
   }
   changeTool(tool) {
+    if (tool !== null ? !this.process.tools.includes(tool) : this.initialTool !== null) return;
     this.stop();
     this.tool = tool;
     this.retract();
@@ -265,6 +291,7 @@ export class Machine {
     this.setPower(motor, motor.enabled ? 'off' : 'on');
   }
   setPower(motor, mode) {
+    if (this.job) this.stop();
     this.message = '';
     if (mode !== 'off' && this.looseSlide) {
       this.message = 'Tighten the ' + this.looseSlide.spec.name.toLowerCase() + ' first';
@@ -286,24 +313,24 @@ export class Machine {
   }
   move(id, position) {
     this.steppers[id]?.stop();
-    if (this.sample) this.stop();
+    if (this.sample || this.job) this.stop();
     this.moveAxis(id, position);
   }
   moveAxis(id, position) {
     const axes = this.position;
-    const result = this.stock ? this.process.constrain(id, position, axes, this.workpiece, this.tool) : { value: position };
+    const result = this.stock ? this.process.constrain(id, position, axes, this.workpiece, this.edge) : { value: position };
     this.message = result.message || '';
     const axis = this.axes[id];
     const target = axis.ticksAt(this.limitAxis(id, result.value, axes, this.workpiece));
-    axis.ticks = this.stock && !this.canCut ? this.limitTool(axis, target, axes) : target;
+    axis.ticks = this.stock && this.tool && !this.canCut ? this.limitTool(axis, target, axes) : target;
   }
   // A saved pose from an older version, or power cut between a move and
   // the next simulation frame, can leave the cutter inside intact stock.
   clearToolOverlap() {
-    if (!this.stock) return;
+    if (!this.stock || !this.tool) return;
     const axis = this.axes[this.process.depth];
     const tip = this.process.point(this.position, axis.increment);
-    if (!this.stock.blocks(tip, tip, this.tool)) return;
+    if (!this.stock.blocks(tip, tip, this.edge)) return;
     const target = axis.ticks;
     this.retract();
     axis.ticks = this.limitTool(axis, target, this.position);
@@ -318,7 +345,7 @@ export class Machine {
     const to = at(target);
     // Independent axes such as the quill have their own stops in limitAxis.
     if (from.x === to.x && from.y === to.y && from.z === to.z) return target;
-    if (!this.stock.blocks(from, to, this.tool)) return target;
+    if (!this.stock.blocks(from, to, this.edge)) return target;
 
     // A long move can end in free space beyond a wall. Bisect swept prefixes
     // in whole screw divisions so rounding never advances past first contact.
@@ -326,17 +353,17 @@ export class Machine {
     let clear = 0, blocked = Math.ceil(Math.abs(target - ticks) / stride);
     while (blocked - clear > 1) {
       const mid = Math.floor((clear + blocked) / 2);
-      if (this.stock.blocks(from, at(ticks + mid * step), this.tool)) blocked = mid;
+      if (this.stock.blocks(from, at(ticks + mid * step), this.edge)) blocked = mid;
       else clear = mid;
     }
     this.haltFeed();
     this.message = this.drive.enabled ? 'Tool contact' : 'Tool contact · Spindle off';
     return ticks + clear * step;
   }
-  cut() {
+  cut(point) {
     if (!this.stock || !this.canCut) return;
     const step = this.axes[this.process.depth].increment;
-    const hit = this.stock.cut(this.process.point(this.position, step), this.tool);
+    const hit = this.stock.cut(point ?? this.process.point(this.position, step), this.edge);
     if (hit) this.chips?.emit(hit, this);
     if (hit?.released?.length) {
       const pass = this.stock.history.at(-1);
@@ -353,11 +380,20 @@ export class Machine {
       if (chips) this.chips?.emit(chips, this);
     }
   }
+  runProgram() {
+    if (!this.cnc || this.job || !this.tool || !this.stock || !this.secured || this.running || this.feeding) return;
+    this.stop();
+    try {
+      this.job = new ProgramRun(planGcode(this.program.source, this));
+    } catch (error) {
+      this.message = error.message;
+    }
+  }
   sampleCut() {
     if (this.sample) { this.stop(); return; }
-    if (!this.stock || !this.secured || this.looseSlide) return;
+    if (!this.tool || !this.stock || !this.secured || this.looseSlide) return;
     this.stop();
-    const path = this.process.sample(this.workpiece, this.tool);
+    const path = this.process.sample(this.workpiece, this.edge);
     for (const slide of Object.values(this.slides)) {
       if (path.some(([, axes]) => slide.position < slide.minimum(axes, this.workpiece))) {
         this.message = 'Move ' + slide.spec.name.toLowerCase() + ' back for sample cut';
@@ -369,11 +405,13 @@ export class Machine {
     this.sample = { elapsed: 0, path };
   }
   advance(dt) {
-    for (const motor of Object.values(this.motors)) motor.advance(dt);
+    if (!this.job) for (const motor of Object.values(this.motors)) motor.advance(dt);
     for (const panel of Object.values(this.panels)) panel.advance(dt);
     for (const slide of Object.values(this.slides)) slide.clamp.advance(dt);
     this.fixture.advance(dt);
-    if (this.feeding) {
+    if (this.job) {
+      this.job.advance(this, dt * this.playback);
+    } else if (this.feeding) {
       const { feedRate, jogRate } = this.spec.cnc;
       for (const [id, motor] of Object.entries(this.steppers)) {
         motor.advance(dt, this.drive.enabled ? feedRate : jogRate, position => this.moveAxis(id, position));
@@ -388,7 +426,7 @@ export class Machine {
       for (const id in a) this.axes[id].moveTo(a[id] + fraction * (b[id] - a[id]));
       this.cut();
       if (time >= path.at(-1)[0] && this.sample) this.toggle();
-    } else this.cut();
+    } else if (!this.job) this.cut();
     this.chips?.advance(this, dt);
     this.parts.advance(this, dt);
   }

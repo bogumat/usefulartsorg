@@ -1,3 +1,4 @@
+import { angledEnvelope } from './tool-post.js';
 import { clamp } from './mechanics.js';
 
 // A pass is a continuous period of powered cutting. Copy on the first
@@ -82,6 +83,7 @@ class Stock {
 // Sweep a radially symmetric cutter along a 3D segment. For ramps, evaluate
 // the minimum of the tool profile over the part of the path inside its radius.
 function envelope(dx, dz, vx, vz, a, b, tool) {
+  if (tool.edges) return angledEnvelope(dx, vx, a, b, tool.edges);
   const length2 = vx * vx + vz * vz;
   const t = length2 ? (dx * vx + dz * vz) / length2 : 0;
   const near = clamp(t, 0, 1);
@@ -342,10 +344,11 @@ export class Bar extends Stock {
     const nx = this.end;
     // Between samples on the original cylinder, check the insert's leading
     // point explicitly. A bead tool leads with both corners, not its centre.
-    if (probe && b.y < this.spec.diameter / 2 - 1e-8) {
+    if (probe && b.y + (tool.lead?.[1] ?? 0) < this.spec.diameter / 2 - 1e-8) {
       const full = Math.fround(this.spec.diameter / 2);
       const intact = x => field[Math.floor(x / dx)] === full && field[Math.ceil(x / dx)] === full;
-      if (tool.shape === 'bead' ? intact(b.x - tool.radius) || intact(b.x + tool.radius) : intact(b.x)) return true;
+      if (tool.edges ? intact(b.x + tool.lead[0])
+        : tool.shape === 'bead' ? intact(b.x - tool.radius) || intact(b.x + tool.radius) : intact(b.x)) return true;
     }
     let first = -1, last;
     const lo = Math.max(0, Math.ceil((Math.min(a.x, b.x) - tool.radius) / dx - 1e-8));

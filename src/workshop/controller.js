@@ -185,8 +185,12 @@ function readout(face, machine, axes) {
   mesh(surface, new MeshBasicMaterial({ map, toneMapped: false }), new PlaneGeometry(102,54), 0,0,0);
   let previous;
   return () => {
+    const moving = id => {
+      const job = machine.job;
+      return job ? !job.paused && job.current.from[id] !== job.current.to[id] : machine.steppers[id].moving;
+    };
     const key = [machine.inches, Math.round(machine.drive.rpm), ...axes.flatMap(a =>
-      [a.ticks - a.datum, machine.steppers[a.spec.id].moving])].join('/');
+      [a.ticks - a.datum, moving(a.spec.id)])].join('/');
     if (key === previous) return;
     previous = key;
     ctx.fillStyle = '#071613'; ctx.fillRect(0,0,82,54);
@@ -203,7 +207,7 @@ function readout(face, machine, axes) {
       ctx.fillText(axis.spec.id,10,y);
       ctx.fillStyle = '#97ffbc';
       ctx.fillText(axis.display(machine.inches), 73,y);
-      ctx.fillStyle = machine.steppers[axis.spec.id].moving ? '#ff9a3a' : '#37614b';
+      ctx.fillStyle = moving(axis.spec.id) ? '#ff9a3a' : '#37614b';
       ctx.fillRect(76,y-8,2,8);
     });
     map.needsUpdate = true;

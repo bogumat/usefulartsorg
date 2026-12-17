@@ -40,7 +40,8 @@ export function saveSession(id, model) {
   }
   const { stock, gauge } = model;
   const snapshot = {
-    blank: model.blank, loaded: !!stock, tool: model.tool.name, cnc: model.cnc,
+    blank: model.blank, loaded: !!stock, tool: model.tool?.name ?? null, cnc: model.cnc,
+    removableCutter: model.initialTool === null,
     gauge: gauge?.active ? [gauge.station, gauge.height, gauge.collar, gauge.reference, gauge.returnHeight] : null,
     axes: mapParts(model.axes, axis => [axis.position, axis.datum * axis.quantum]),
     motors: mapParts(model.motors, motor => motor.target),
@@ -91,7 +92,10 @@ export function restoreSession(id, spec) {
       model.gauge.reference = reference;
       if (Number.isFinite(returnHeight)) model.gauge.returnHeight = returnHeight;
     }
-    model.tool = model.process.tools.find(tool => tool.name === saved.tool) ?? model.tool;
+    // Earlier mill sessions always included the pre-fitted 6 mm cutter.
+    const implicit = model.initialTool === null && !saved.removableCutter &&
+      saved.tool === model.process.tools[0].name && !saved.surface;
+    if (!implicit) model.tool = model.process.tools.find(tool => tool.name === saved.tool) ?? model.initialTool;
     for (const [id, axis] of Object.entries(model.axes)) {
       const [position, datum] = saved.axes[id];
       axis.moveTo(datum, 1);
@@ -108,7 +112,7 @@ export function restoreSession(id, spec) {
       const extension = feed?.position;
       if (feed) feed.moveTo(0);
       slide.clamp.set(1);
-      model.moveSlide(slide, position);
+      slide.moveTo(position, model.position, model.workpiece);
       // Early snapshots stored only a boolean for the original Ø3 drill.
       const bit = bitId === true ? tool?.bit : tool?.bits?.find(b => b.id === bitId);
       if (tool) model.fitAttachment(slide, tool, bit);

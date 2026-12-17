@@ -40,7 +40,8 @@ function makeShadow() {
 const shadowMaterial = makeShadow();
 
 export async function loadMachine(id) {
-  const { scene: model } = await loader.loadAsync('./machines/' + id + '.glb');
+  const { scene: model } = await loader.loadAsync('./machines/' + id + '.glb' + new URL(import.meta.url).search);
+  model.getObjectByName('RearHolder')?.removeFromParent(); // gallery shows the AMS configuration
   const bounds = new Box3().setFromObject(model, true);
   const size = bounds.getSize(new Vector3());
   const centre = bounds.getCenter(new Vector3());

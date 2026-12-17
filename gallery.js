@@ -49,7 +49,7 @@ const preload = new IntersectionObserver(entries => {
     preload.unobserve(entry.target);
     const card = cards.get(entry.target);
     observeTerrain(entry.target.querySelector('.terrain'), card.machine.id);
-    import('./turntable.js')
+    import('./turntable.js' + new URL(import.meta.url).search)
       .then(module => module.loadMachine(card.machine.id))
       .then(draw => {
         card.draw = draw;
@@ -75,7 +75,7 @@ machines.forEach((definition, index) => {
   const machine = { azimuth: 30, elevation: 18, ...definition };
   const element = template.content.firstElementChild.cloneNode(true);
   const canvas = element.querySelector('.stage canvas');
-  const poster = './machines/' + machine.id + '.webp';
+  const poster = './machines/' + machine.id + '.webp' + new URL(import.meta.url).search;
   const number = String(index + 1).padStart(2, '0');
   const card = { machine, canvas, poster, number, angle: machine.azimuth };
   element.querySelector('img').src = poster;

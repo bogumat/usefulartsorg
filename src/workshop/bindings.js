@@ -1,5 +1,6 @@
 import { bindIndicator } from './indicator-mesh.js';
-import { bindCutters } from './tool-rack.js';
+import { bindMillRack } from './mill-rack.js';
+import { bindCutters, bindPost } from './tool-rack.js';
 import { mm, tau } from './mechanics.js';
 import { clampBolt, discard, fixtures, makeTool, mount } from './tooling.js';
 import { makeStock } from './stock-mesh.js';
@@ -63,6 +64,7 @@ export function bindMachine(model, machine) {
     });
   }
   for (const slide of Object.values(machine.slides)) {
+    if (slide.spec.angular) continue;
     const { travel, bolt } = slide.spec;
     const body = node(travel.node);
     const head = clampBolt(body, node, slide);
@@ -103,7 +105,11 @@ export function bindMachine(model, machine) {
   const work = mount(node(spec.fixture.node), 'Workholding');
   if (machine.chips) animations.push(bindChips(base, machine));
   const tools = mount(node(spec.toolMount), 'Tooling');
-  if (spec.toolRack) animations.push(bindCutters(machine, tools, node, control));
+  if (spec.toolRack?.type === 'mill') animations.push(bindMillRack(machine, tools, node, control));
+  else if (spec.toolRack) {
+    animations.push(bindPost(machine, tools, node, control));
+    animations.push(bindCutters(machine, tools, node, control));
+  }
   for (const name of spec.fixture.jaws ?? []) control(node(name), 'grip', machine.fixture);
   const boreSteps = Object.values(machine.slides).reduce((sum, slide) =>
     sum + (slide.spec.socket?.tools.reduce((n, t) => n + (t.bits?.length ?? 0), 0) ?? 0), 0);

@@ -13,6 +13,11 @@ import { saveSession, restoreSession } from '../src/workshop/session.js';
 const cuttingMachines = Object.entries(definitions).filter(([, spec]) => spec.process);
 const mill = definitions['sherline-5400'], lathe = definitions['unimat-3'];
 const near = (a, b, tolerance = 1e-6) => assert.ok(Math.abs(a-b) <= tolerance, a + ' vs ' + b);
+function withCutter(spec) {
+  const model = new Machine(spec);
+  if (!model.tool) model.changeTool(spec.process.tools[0]);
+  return model;
+}
 function sample(model) {
   model.sampleCut();
   for (let i = 0; i < 360; i++) model.advance(1/60);
@@ -63,7 +68,7 @@ test('CNC jogs in full steps and preserves the fractional dial position in manua
 });
 
 test('CNC moves stop at clamps, on interruption and when removing the motors', () => {
-  const model = new Machine(mill);
+  const model = withCutter(mill);
   model.setCnc(true);
   model.command('X', 40);
   model.advance(.1);
@@ -88,7 +93,7 @@ test('CNC moves stop at clamps, on interruption and when removing the motors', (
 });
 
 test('CNC feeds cut the same workpiece and manual mode retains the pass and undo', () => {
-  const model = new Machine(mill);
+  const model = withCutter(mill);
   model.setCnc(true);
   model.toggle();
   model.jog('Z', -1);
@@ -171,7 +176,7 @@ for (const spec of [mill, lathe]) {
 test('long moves cannot pass through either side of a block or the end of a bar', () => {
   for (const [id, half] of [['X',42], ['Y',26]]) {
     for (const sign of [-1, 1]) {
-      const model = new Machine(mill), axis = model.axes[id];
+      const model = withCutter(mill), axis = model.axes[id];
       model.move(id, sign * 60);
       model.move('Z', -85);
       model.move(id, -sign * 60);
@@ -193,7 +198,7 @@ test('long moves cannot pass through either side of a block or the end of a bar'
 });
 
 test('an unpowered CNC feed stops on the last safe step and never resumes on power-up', () => {
-  const model = new Machine(mill), { Z } = model.axes;
+  const model = withCutter(mill), { Z } = model.axes;
   model.setCnc(true);
   model.command('Z', -95);
   model.advance(4);
@@ -210,7 +215,7 @@ test('an unpowered CNC feed stops on the last safe step and never resumes on pow
 });
 
 test('a stopped cutter fits through a milled opening from either face, and cannot cross its wall', () => {
-  const model = new Machine(mill);
+  const model = withCutter(mill);
   model.toggle();
   model.advance(.1);
   model.move('Z', -95);
@@ -230,7 +235,7 @@ test('a stopped cutter fits through a milled opening from either face, and canno
 
 test('older sessions and a power cut before the next frame cannot leave an embedded tool', () => {
   for (const spec of [lathe, mill]) {
-    const model = new Machine(spec), depth = model.axes[spec.process.depth];
+    const model = withCutter(spec), depth = model.axes[spec.process.depth];
     depth.moveTo(depth.position - 3);
     const copy = reloadStock(model);
     near(copy.axes[spec.process.depth].reading, 0);
@@ -285,7 +290,7 @@ for (const [id, spec] of cuttingMachines) {
     });
   }
   test(id + ' · spinning in air and retracing a cleared pass produce no chips', () => {
-    const model = new Machine(spec);
+    const model = withCutter(spec);
     model.toggle();
     model.advance(.4);
     assert.equal(model.chips.count, 0);
@@ -306,7 +311,7 @@ for (const [id, spec] of cuttingMachines) {
   });
 
   test(id + ' · chips fall after power stops and follow the supporting slide', () => {
-    const model = new Machine(spec);
+    const model = withCutter(spec);
     const depth = model.axes[spec.process.depth];
     model.advance(.02);
     assert.equal(model.chips.count, 0);
@@ -343,7 +348,7 @@ for (const [id, spec] of cuttingMachines) {
   });
 
   test(id + ' · only secured, powered motion cuts. Releasing work stops the drive', () => {
-    const model = new Machine(spec);
+    const model = withCutter(spec);
     const depth = model.axes[spec.process.depth];
     const target = depth.position - 2;
     model.move(depth.spec.id, target);
@@ -441,7 +446,7 @@ const bounds = object => new Box3().setFromObject(object, true);
 
 test('CNC, cabinet and open views share bounded, material-specific chip batches', async () => {
   for (const spec of [mill, lathe]) {
-    const model = new Machine(spec), rig = await bind(model);
+    const model = withCutter(spec), rig = await bind(model);
     if (spec.cnc) model.setCnc(true);
     else rig.showCabinet(true);
     let previous;
@@ -1476,7 +1481,7 @@ for (const spec of [lathe, mill]) {
 }
 
 test('turning over a block mirrors an off-centre pocket and the opposing cutter breaks through only once', async () => {
-  const model = new Machine(mill), { stock } = model, rig = await bind(model);
+  const model = withCutter(mill), { stock } = model, rig = await bind(model);
   const at = (x,z) => [Math.round((x+42)/stock.dx), Math.round((z+26)/stock.dz)];
   const i = (x,z) => z*(stock.nx+1) + x;
   const slot = { x: 5, y: 9, z: 8 };
@@ -1604,7 +1609,7 @@ test('opposing drill points intersect without counting an overlapping bore twice
 });
 
 test('flipping a milled block brushes off the workface and leaves table chips in place', () => {
-  const model = new Machine(mill);
+  const model = withCutter(mill);
   sample(model);
   const { chips } = model;
   const table = chips.particles.filter(p => p.support === 1);
@@ -1761,7 +1766,7 @@ test('successive offcuts settle, can be deleted separately, and undo only remove
 
 test('a closed through-cut releases a mill island while a pocket and the clamped rim stay held', async () => {
   for (const cnc of [false, true]) {
-    const model = new Machine(mill);
+    const model = withCutter(mill);
     model.setCnc(cnc);
     const { stock } = model;
     const path = [['X',14], ['Y',-10], ['X',-14], ['Y',10]];
@@ -1789,4 +1794,96 @@ test('a closed through-cut releases a mill island while a pocket and the clamped
     assert.equal(model.parts.items.length, 0);
     assert.ok(stock.field.every(h => h === 14));
   }
+});
+
+test('Sherline · six pickable end mills swap between the drilled block and the collet', async () => {
+  const model=new Machine(mill), rig=await bind(model);
+  const block=rig.node('End mill block');
+  const sockets=block.children.filter(p=>p.name.endsWith(' socket'));
+  assert.equal(sockets.length,6);
+  const sizes = new Set();
+  for(const slot of sockets) {
+    const {spec}=rig.targets.get(slot).component;
+    sizes.add(spec.radius);
+    const part=rig.node(spec.name);
+    assert.equal(part.parent,slot);
+    model.toggle();
+    model.selectCutter(spec);
+    rig.update();
+    assert.equal(model.running,false);
+    assert.equal(part.parent,rig.node('Tooling'));
+    assert.equal(model.tool,spec);
+    model.selectCutter(spec);rig.update();
+    assert.equal(part.parent,slot);
+    assert.equal(model.tool,null);
+  }
+  assert.equal(sizes.size,6);
+});
+
+test('Unimat · swivelling rotates both holder and cutting profile about the screw and preserves cuts', async () => {
+  const model=new Machine(lathe), rig=await bind(model);
+  const post=model.slides.post, tool=rig.node('Turning tool');
+  const pivot=rig.node('Tool post bolt');
+  const initial=pivot.getWorldPosition(new Vector3());
+  model.moveSlide(post,25);
+  near(post.position,0);
+  model.toggleClamp(post,false);
+  model.moveSlide(post,25);
+  model.toggle();
+  assert.equal(model.running,false);
+  rig.update();
+  const turned=pivot.getWorldPosition(new Vector3());
+  near(turned.x,initial.x);
+  const tip=tool.getWorldPosition(new Vector3()).sub(rig.base.getWorldPosition(new Vector3())).multiplyScalar(1000);
+  const [dx,dr]=model.edge.lead;
+  near(tip.x,-81+46+model.position.Z+dx,.02);
+  near(tip.z,30+model.position.X+dr,.02);
+  assert.ok(dx < -10 && dr > 3);
+  model.toggleClamp(post,false);
+  model.move('X',0);
+  near(model.position.X+dr,11,.025);
+  model.toggle();model.advance(.3);
+  model.move('X',model.position.X-1.5);model.advance(.1);
+  const {stock}=model;
+  const minimum = stock.field.indexOf(Math.min(...stock.field))*stock.dx;
+  near(minimum,46+model.position.Z+dx,stock.dx*2);
+  const volume=stock.volume;
+  assert.ok(volume>0);
+  model.toggleClamp(post,false);
+  model.moveSlide(post,-60);
+  near(post.position,-30);
+  near(stock.volume,volume);
+  model.reset();
+  near(post.position,0);
+  assert.ok(post.secured);
+});
+
+test('Sherline · empty collet cannot cut or block on a missing bit, including after reload and reset', async () => {
+  const model = new Machine(mill);
+  const rig = await bind(model);
+  const tools = rig.node('Tooling');
+  assert.equal(model.tool, null);
+  assert.deepEqual(tools.children.map(o => o.name), ['Collet']);
+  model.sampleCut();
+  assert.ok(!model.running && !model.sample);
+  model.move('Z', -85);
+  near(model.position.Z, -85, .03);
+  model.toggle();
+  model.advance(.2);
+  assert.ok(model.running && !model.canCut);
+  model.move('X', 4);
+  model.advance(.2);
+  assert.equal(model.stock.volume, 0);
+  assert.equal(reloadStock(model).tool, null);
+  model.changeTool(mill.process.tools[0]);
+  rig.update();
+  assert.equal(tools.children.length, 2);
+  assert.equal(reloadStock(model).tool, mill.process.tools[0]);
+  sample(model);
+  const cut = model.stock.volume;
+  model.reset();
+  rig.update();
+  assert.equal(model.tool, null);
+  assert.equal(tools.children.length, 1);
+  near(model.stock.volume, cut);
 });

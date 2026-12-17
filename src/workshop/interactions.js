@@ -19,8 +19,11 @@ export function actionHint({ kind, component, mode }, view) {
     return [spec.name, component.active ? 'Click to inspect · Drag to adjust' : 'Click to measure the bar'];
   }
   switch (kind) {
+    case 'display': return ['P1P display','Click to toggle close-up'];
+    case 'lcd': return ['P1P display',view==='Display' ? 'Select a menu or control' : 'Click to inspect'];
+    case 'printerKey': return [component.key==='Pad' ? 'Direction pad' : component.key, 'Press button'];
     case 'travel': return [spec.id + ' · ' + spec.name, 'Drag to move · Click to toggle print view'];
-    case 'spool': return ['Slot ' + (component.index + 1) + ' · ' + spec.name, 'Click to feed this colour'];
+    case 'spool': return ['Slot ' + (component.index + 1) + ' · ' + component.label, 'Click to feed this filament'];
     case 'part': return [component.stock.spec.material + ' · Part ' + component.id, 'Click to inspect or delete'];
     case 'indicator': return [spec.name, 'Drag across or up · Click to zero'];
     case 'collar': return ['Stand collar', 'Drag up or down along the post'];
@@ -28,6 +31,9 @@ export function actionHint({ kind, component, mode }, view) {
     case 'probe': return ['Contact tip', 'Drag vertically · Click to lift or seat'];
     case 'bit': return [spec.name, component.slide.bit === spec ? 'Click to return to rack'
       : component.slide.tool?.bits ? 'Click to fit in drill chuck' : 'Click to fit chuck and drill'];
+    case 'millRack': return ['End mills', 'Click to toggle close-up'];
+    case 'millBit': return [spec.name, component.machine.tool === spec
+      ? component.socket === false ? 'Click to remove cutter' : 'Click to return to block' : 'Click to fit in collet'];
     case 'cutter': return [spec.name, component.machine.tool === spec
       ? 'Click to restore turning tool' : 'Click to fit on cross slide'];
     case 'attachment': return [spec.name, component.slide.tool === spec
@@ -45,7 +51,8 @@ export function actionHint({ kind, component, mode }, view) {
     }
     case 'grip': return [spec.name, (component.target > 0 ? 'Click to clamp' : 'Click to release') + ' · Drag to adjust'];
     case 'panel': return [spec.name, (component.target > .5 ? 'Click to close' : 'Click to open') + ' · Drag to adjust'];
-    case 'slide': return [spec.name, component.released ? 'Drag along the bed' : 'Unbolt the base to slide'];
-    case 'bolt': return [spec.name + ' clamp', component.released ? 'Click to tighten · Drag to slide' : 'Click to unbolt'];
+    case 'slide': if (spec.angular) return [spec.name, component.released ? 'Drag to swivel' : 'Unbolt to change angle'];
+      return [spec.name, component.released ? 'Drag along the bed' : 'Unbolt the base to slide'];
+    case 'bolt': return [spec.name + ' clamp', component.released ? (spec.angular ? 'Click to tighten · Drag to swivel' : 'Click to tighten · Drag to slide') : 'Click to unbolt'];
   }
 }
