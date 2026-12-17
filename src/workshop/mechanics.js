@@ -21,13 +21,16 @@ export class Axis {
   display(inches) { return (this.reading / (inches ? 25.4 : 1)).toFixed(inches ? 4 : 3); }
   get angle() { return this.ticks / this.resolution * tau; }
   get increment() { return this.stride * this.quantum; }
-  moveTo(position, stride = this.stride) {
-    if (!Number.isFinite(position)) return;
+  ticksAt(position, stride = this.stride) {
+    if (!Number.isFinite(position)) return this.ticks;
     // After removing a motor, the dial can sit between two graduations.
     // Preserve that offset when turning it by hand.
     const offset = this.ticks % stride;
     const next = offset + Math.round((position / this.quantum - offset) / stride) * stride;
-    this.ticks = clamp(next, this.minTicks, this.maxTicks);
+    return clamp(next, this.minTicks, this.maxTicks);
+  }
+  moveTo(position, stride = this.stride) {
+    this.ticks = this.ticksAt(position, stride);
   }
   zero() { this.datum = this.ticks; }
 }

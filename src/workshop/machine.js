@@ -42,6 +42,7 @@ export class Machine {
   }
   get workpiece() { return this.stock?.dimensions; }
   get secured() { return !this.fixture.value && !this.fixture.moving; }
+  get canCut() { return this.secured && this.drive.enabled && this.drive.rpm > 0; }
   get fixturePresent() { return !!this.stock || !this.spec.fixture.removable; }
   get running() { return Object.values(this.motors).some(m => m.enabled || m.rpm > 0); }
   get looseSlide() { return Object.values(this.slides).find(slide => !slide.secured); }
@@ -133,7 +134,7 @@ export class Machine {
     for (const slide of Object.values(this.slides)) {
       const limit = slide.spec.axisMax?.[id];
       if (!limit) continue;
-      const drilling = this.drive.enabled && this.drive.rpm && this.secured && slide.secured;
+      const drilling = this.canCut && slide.secured;
       const depth = slide.bit && blank && !this.stock.parted && id === slide.spec.socket.feed
         ? (drilling ? this.stock.drillLimit(slide.bit) : this.stock.clearDepth(slide.bit)) : this.seatDepth(slide);
       const max = limit(slide.position, axes, blank, slide, depth);
@@ -161,11 +162,13 @@ export class Machine {
     }
   }
   stop() {
+    const cutting = this.canCut;
     this.haltFeed();
     for (const motor of Object.values(this.motors)) motor.stop();
     this.sample = null;
     this.stock?.endPass();
     this.message = '';
+    if (cutting) this.clearToolOverlap();
   }
   reset() {
     this.stop();
@@ -278,6 +281,7 @@ export class Machine {
       this.haltFeed();
       this.sample = null;
       this.stock?.endPass();
+      if (!motor.enabled) this.clearToolOverlap();
     }
   }
   move(id, position) {
@@ -289,10 +293,48 @@ export class Machine {
     const axes = this.position;
     const result = this.stock ? this.process.constrain(id, position, axes, this.workpiece, this.tool) : { value: position };
     this.message = result.message || '';
-    this.axes[id].moveTo(this.limitAxis(id, result.value, axes, this.workpiece));
+    const axis = this.axes[id];
+    const target = axis.ticksAt(this.limitAxis(id, result.value, axes, this.workpiece));
+    axis.ticks = this.stock && !this.canCut ? this.limitTool(axis, target, axes) : target;
+  }
+  // A saved pose from an older version, or power cut between a move and
+  // the next simulation frame, can leave the cutter inside intact stock.
+  clearToolOverlap() {
+    if (!this.stock) return;
+    const axis = this.axes[this.process.depth];
+    const tip = this.process.point(this.position, axis.increment);
+    if (!this.stock.blocks(tip, tip, this.tool)) return;
+    const target = axis.ticks;
+    this.retract();
+    axis.ticks = this.limitTool(axis, target, this.position);
+  }
+  limitTool(axis, target, axes) {
+    const { ticks, stride, quantum, spec: { id } } = axis;
+    const { point, depth } = this.process;
+    if (target === ticks || (id === depth && target > ticks)) return target;
+    const increment = this.axes[depth].increment;
+    const from = point(axes, increment);
+    const at = tick => point({ ...axes, [id]: tick * quantum }, increment);
+    const to = at(target);
+    // Independent axes such as the quill have their own stops in limitAxis.
+    if (from.x === to.x && from.y === to.y && from.z === to.z) return target;
+    if (!this.stock.blocks(from, to, this.tool)) return target;
+
+    // A long move can end in free space beyond a wall. Bisect swept prefixes
+    // in whole screw divisions so rounding never advances past first contact.
+    const step = Math.sign(target - ticks) * stride;
+    let clear = 0, blocked = Math.ceil(Math.abs(target - ticks) / stride);
+    while (blocked - clear > 1) {
+      const mid = Math.floor((clear + blocked) / 2);
+      if (this.stock.blocks(from, at(ticks + mid * step), this.tool)) blocked = mid;
+      else clear = mid;
+    }
+    this.haltFeed();
+    this.message = this.drive.enabled ? 'Tool contact' : 'Tool contact · Spindle off';
+    return ticks + clear * step;
   }
   cut() {
-    if (!this.stock || !this.secured || !this.drive.enabled || !this.drive.rpm) return;
+    if (!this.stock || !this.canCut) return;
     const step = this.axes[this.process.depth].increment;
     const hit = this.stock.cut(this.process.point(this.position, step), this.tool);
     if (hit) this.chips?.emit(hit, this);

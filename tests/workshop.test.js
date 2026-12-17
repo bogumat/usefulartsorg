@@ -107,6 +107,144 @@ test('CNC feeds cut the same workpiece and manual mode retains the pass and undo
   assert.equal(model.stock.volume, 0);
 });
 
+for (const spec of [mill, lathe]) {
+  test(spec.asset + ' · stopped cutters touch the blank between samples without recording a cut', () => {
+    for (const tool of spec.process.tools) {
+      const model = new Machine(spec), { stock } = model;
+      const depth = model.axes[spec.process.depth];
+      model.changeTool(tool);
+      if (spec === mill) {
+        model.move('X', .12);
+        model.move('Y', .14);
+      } else model.move('Z', .14);
+      const field = stock.field.slice();
+      model.jog(depth.spec.id, -1);
+      near(depth.reading, 0);
+      model.zero();
+      model.move(depth.spec.id, depth.spec.limits[0]);
+      model.advance(.1);
+      near(depth.reading, 0);
+      assert.match(model.message, /Tool contact/);
+      model.jog(depth.spec.id, 1);
+      near(depth.reading, depth.spec.pitch);
+      assert.equal(model.message, '');
+      assert.deepEqual(stock.field, field);
+      assert.equal(stock.revision, 0);
+      assert.equal(stock.previous, null);
+      assert.equal(stock.history.length, 0);
+      assert.equal(model.chips.count, 0);
+      assert.equal(model.parts.items.length, 0);
+    }
+  });
+
+  test(spec.asset + ' · stopped tools can re-enter a cut but hit its floor and walls, even during coast', () => {
+    for (const tool of spec.process.tools) {
+      const model = new Machine(spec), { stock } = model;
+      const depth = model.axes[spec.process.depth], feed = model.axes[spec === mill ? 'X' : 'Z'];
+      model.changeTool(tool);
+      model.toggle();
+      model.advance(.3);
+      model.move(depth.spec.id, depth.position - 2.5);
+      model.advance(.05);
+      const floor = depth.position, centre = feed.position;
+      const field = stock.field.slice(), volume = stock.volume, revision = stock.revision;
+      model.toggle();
+      assert.ok(model.drive.rpm > 0 && !model.drive.enabled);
+      model.move(depth.spec.id, floor - 2);
+      near(depth.position, floor);
+      model.retract();
+      model.advance(3);
+      model.move(depth.spec.id, floor - 2);
+      near(depth.position, floor);
+      model.move(feed.spec.id, centre + 10);
+      near(feed.position, centre, stock.dx + 1e-6);
+      assert.match(model.message, /Tool contact/);
+      assert.deepEqual(stock.field, field);
+      assert.equal(stock.volume, volume);
+      assert.equal(stock.revision, revision);
+      assert.equal(stock.history.length, 1);
+    }
+  });
+}
+
+test('long moves cannot pass through either side of a block or the end of a bar', () => {
+  for (const [id, half] of [['X',42], ['Y',26]]) {
+    for (const sign of [-1, 1]) {
+      const model = new Machine(mill), axis = model.axes[id];
+      model.move(id, sign * 60);
+      model.move('Z', -85);
+      model.move(id, -sign * 60);
+      const gap = sign * axis.position - half - model.tool.radius;
+      assert.ok(gap >= 0 && gap < axis.increment);
+      assert.equal(model.stock.volume, 0);
+      model.move(id, sign * 60);
+      near(axis.position, sign * 60, axis.increment);
+    }
+  }
+  const model = new Machine(lathe);
+  model.move('Z', 60);
+  model.move('X', 8);
+  model.move('Z', -20);
+  const gap = model.process.point(model.position).x - model.stock.length;
+  near(gap, 3 * Math.tan(40 * Math.PI/180), model.axes.Z.increment);
+  assert.ok(model.tool.profile(gap) >= 3);
+  assert.equal(model.stock.volume, 0);
+});
+
+test('an unpowered CNC feed stops on the last safe step and never resumes on power-up', () => {
+  const model = new Machine(mill), { Z } = model.axes;
+  model.setCnc(true);
+  model.command('Z', -95);
+  model.advance(4);
+  const gap = model.process.point(model.position).y - model.stock.spec.height;
+  assert.ok(gap >= 0 && gap < Z.increment);
+  assert.equal(model.feeding, false);
+  assert.match(model.message, /Tool contact/);
+  model.toggle();
+  model.advance(.3);
+  assert.equal(model.stock.volume, 0);
+  model.command('Z', -81);
+  model.advance(1);
+  assert.ok(model.stock.volume > 0);
+});
+
+test('a stopped cutter fits through a milled opening from either face, and cannot cross its wall', () => {
+  const model = new Machine(mill);
+  model.toggle();
+  model.advance(.1);
+  model.move('Z', -95);
+  model.advance(.1);
+  model.stop();
+  const volume = model.stock.volume;
+  for (let i = 0; i < 2; i++) {
+    model.flipStock();
+    model.advance(1);
+    model.move('Z', -95);
+    near(model.process.point(model.position, model.axes.Z.increment).y, 0);
+    model.move('X', 20);
+    near(model.position.X, 0, model.stock.dx);
+    assert.equal(model.stock.volume, volume);
+  }
+});
+
+test('older sessions and a power cut before the next frame cannot leave an embedded tool', () => {
+  for (const spec of [lathe, mill]) {
+    const model = new Machine(spec), depth = model.axes[spec.process.depth];
+    depth.moveTo(depth.position - 3);
+    const copy = reloadStock(model);
+    near(copy.axes[spec.process.depth].reading, 0);
+    assert.equal(copy.stock.volume, 0);
+    copy.toggle();
+    copy.advance(.1);
+    copy.move(spec.process.depth, depth.position);
+    copy.stop();
+    near(copy.axes[spec.process.depth].reading, 0);
+    copy.load(null);
+    copy.move(spec.process.depth, depth.position);
+    near(copy.position[spec.process.depth], depth.position);
+  }
+});
+
 test('variable and stepped drives have separate speed constraints and inertial response', () => {
   const variable = new Motor(mill.motors[0]), stepped = new Motor(lathe.motors[0]);
   variable.setSpeed(3000);
@@ -169,10 +307,11 @@ for (const [id, spec] of Object.entries(definitions)) {
   test(id + ' · chips fall after power stops and follow the supporting slide', () => {
     const model = new Machine(spec);
     const depth = model.axes[spec.process.depth];
-    model.move(depth.spec.id, depth.position - 2);
     model.advance(.02);
     assert.equal(model.chips.count, 0);
     model.toggle();
+    model.advance(.05);
+    model.move(depth.spec.id, depth.position - 2);
     model.advance(1/120);
     model.stop();
     assert.ok(model.chips.airborne && model.busy);
@@ -185,11 +324,15 @@ for (const [id, spec] of Object.entries(definitions)) {
     assert.ok(landed);
     const x = landed.x;
     const feed = model.axes[spec === mill ? 'X' : 'Z'];
+    const cutDepth = depth.position;
+    model.retract();
     model.jog(feed.spec.id, 1);
     model.advance(.02);
     near(landed.x - x, feed.spec.pitch * feed.spec.slide.sign);
     const oldChips = model.chips.count;
     model.toggle();
+    model.advance(.05);
+    model.move(depth.spec.id, cutDepth);
     model.advance(.05);
     assert.ok(model.chips.count > oldChips);
     model.undo();
@@ -201,10 +344,16 @@ for (const [id, spec] of Object.entries(definitions)) {
   test(id + ' · only secured, powered motion cuts. Releasing work stops the drive', () => {
     const model = new Machine(spec);
     const depth = model.axes[spec.process.depth];
-    model.move(depth.spec.id, depth.position - 2);
+    const target = depth.position - 2;
+    model.move(depth.spec.id, target);
     model.advance(.1);
+    near(depth.reading, 0);
+    assert.match(model.message, /contact/i);
     assert.equal(model.stock.volume, 0);
     model.toggle();
+    model.advance(.1);
+    assert.equal(model.stock.volume, 0);
+    model.move(depth.spec.id, target);
     model.advance(.1);
     assert.ok(model.stock.volume > 0);
     model.setFixture(1, true);
@@ -689,6 +838,7 @@ test('the groover can part a bar, stop the lathe and undo separation', () => {
   const model = new Machine(lathe);
   model.changeTool(model.process.tools.find(t => t.shape === 'groove'));
   model.toggle();
+  model.advance(.05);
   model.move('X', 0);
   model.advance(.05);
   assert.ok(model.stock.parted);
@@ -1053,8 +1203,9 @@ test('identical radial plunges leave six distinct geometries matching the edge d
     const model = new Machine(lathe);
     model.selectCutter(tool);
     model.move('Z', 0);
-    model.move('X', 7);
     model.toggle();
+    model.advance(.05);
+    model.move('X', 7);
     model.advance(.1);
     const radius = offset => model.stock.field[Math.round((46 + offset) / model.stock.dx)];
     profiles.add(Array.from({length: 36}, (_, i) => radius(i/10)).join(','));
@@ -1617,6 +1768,7 @@ test('a closed through-cut releases a mill island while a pocket and the clamped
     model.move('X',-14);
     model.move('Y',10);
     model.toggle();
+    model.advance(.05);
     feed('Z',-92);
     for (const [axis,value] of path) feed(axis,value);
     assert.equal(model.parts.items.length, 0);

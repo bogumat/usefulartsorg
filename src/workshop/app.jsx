@@ -281,6 +281,7 @@ function Guide({ model }) {
     {model.gauge && <p>Click the dial or Zero at a reference surface. ΔR is the change in plunger travel. Keep the height fixed to compare radii. One division is 0.01 mm. The small hand shows travel over 10 mm. Ø estimates diameter from the tip height. The rounded tip may bridge a narrow groove. The model assumes concentric stock.</p>}
     <p>Drag the background to orbit. Right-drag to pan. Scroll or pinch to zoom. Amber outlines mark controls. Hover to see the action or press and hold on a touchscreen. Click a wheel to inspect it.</p>
     <p>Trace a circle on the handwheel rim, or drag its hub right or up to turn clockwise. Shift gives 10× travel. Scroll on a wheel for one {model.cnc ? 'motor step' : 'graduation'}. The − and + buttons jog {model.cnc ? 'by the selected increment' : 'one turn'}. Edit the numbers for precise positions.</p>
+    <p>With the spindle off, the tool stops at the first solid surface. You can retract or move through a cleared cut. To cut deeper, start the spindle and feed again.</p>
     {model.drive.spec.belts
       ? <p>Press I for Slow, 0 for Off or II for Fast on the rocker. You can also use the spindle controls in the sidebar. Space stops the spindle or resumes the last speed. At rest, choose a belt position. The two RPM values are Slow and Fast.</p>
       : <p>Click the switch on the machine or press Space for power.</p>}

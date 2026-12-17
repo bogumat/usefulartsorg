@@ -107,6 +107,7 @@ export function restoreSession(id, spec) {
     }
     for (const [id, panel] of Object.entries(model.panels)) panel.set(saved.panels[id]);
     model.fixture.set(saved.fixture);
+    model.clearToolOverlap();
     model.parts.nextId = saved.nextId ?? 1;
     for (const { id, spec, nx, nz, shape, position, rotation, velocity, spin } of saved.parts ?? []) {
       const piece = new model.process.stock(spec, nx, nz);

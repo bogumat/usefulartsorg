@@ -60,6 +60,11 @@ class Stock {
     Object.assign(this, snapshot);
     this.revision++;
   }
+  // Test the entire path against the same samples and edge profile as a cut.
+  // Probing stops before the first removal, leaving the current pass untouched.
+  blocks(a, b, cutter) {
+    return this.sweep(a, b, cutter, true) === true;
+  }
   cut(point, cutter) {
     const a = this.previous || point;
     this.previous = point;
@@ -124,7 +129,7 @@ export class Block extends Stock {
     if (!this.back) return 0;
     return Math.fround(this.spec.height) - this.back[(this.nz - z) * (this.nx + 1) + x];
   }
-  sweep(a, b, tool) {
+  sweep(a, b, tool, probe = false) {
     const { nx, nz, dx, dz, field, spec } = this;
     const floor = Math.min(a.y, b.y);
     let breakthrough = false;
@@ -133,6 +138,23 @@ export class Block extends Stock {
     const x1 = Math.min(nx, Math.floor((Math.max(a.x, b.x) + tool.radius + spec.length / 2) / dx));
     const z0 = Math.max(0, Math.ceil((Math.min(a.z, b.z) - tool.radius + spec.width / 2) / dz));
     const z1 = Math.min(nz, Math.floor((Math.max(a.z, b.z) + tool.radius + spec.width / 2) / dz));
+    // A sharp tip can sit between samples. On an intact planar cell the
+    // nearest point to the start is also nearest to an axis-aligned sweep.
+    // Cut cells and through holes use the sampled cutting test below.
+    if (probe) {
+      const top = Math.fround(spec.height);
+      for (let z = Math.max(0,z0-1); z <= z1 && z < nz; z++) {
+        const pz = z * dz - spec.width / 2 - a.z;
+        for (let x = Math.max(0,x0-1); x <= x1 && x < nx; x++) {
+          const i = z * (nx+1) + x;
+          if (field[i] !== top || field[i+1] !== top || field[i+nx+1] !== top || field[i+nx+2] !== top) continue;
+          if (this.back && (this.bottom(x,z) >= top || this.bottom(x+1,z) >= top ||
+            this.bottom(x,z+1) >= top || this.bottom(x+1,z+1) >= top)) continue;
+          const px = x * dx - spec.length / 2 - a.x;
+          if (envelope(clamp(0,px,px+dx), clamp(0,pz,pz+dz), b.x-a.x, b.z-a.z, a.y, b.y, tool) < spec.height - 1e-8) return true;
+        }
+      }
+    }
     for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
       const i = z * (nx + 1) + x;
       if (field[i] <= floor) continue;
@@ -140,6 +162,7 @@ export class Block extends Stock {
       const depth = Math.fround(Math.max(bottom, envelope(x * dx - spec.length / 2 - a.x, z * dz - spec.width / 2 - a.z,
         b.x - a.x, b.z - a.z, a.y, b.y, tool)));
       if (depth < field[i]) {
+        if (probe) return true;
         if (depth - bottom < 1e-6) breakthrough = true;
         const area = dx * dz * (x === 0 || x === nx ? .5 : 1) * (z === 0 || z === nz ? .5 : 1);
         this.remove(i, depth, (field[i] - depth) * area, x * dx - spec.length / 2, z * dz - spec.width / 2);
@@ -314,16 +337,24 @@ export class Bar extends Stock {
   innerRadius(x) {
     return Math.max(boreRadius(this.steps, this.length - x), boreRadius(stepsOf(this.backBore), x));
   }
-  sweep(a, b, tool) {
+  sweep(a, b, tool, probe = false) {
     const { dx, field } = this;
     const nx = this.end;
+    // Between samples on the original cylinder, check the insert's leading
+    // point explicitly. A bead tool leads with both corners, not its centre.
+    if (probe && b.y < this.spec.diameter / 2 - 1e-8) {
+      const full = Math.fround(this.spec.diameter / 2);
+      const intact = x => field[Math.floor(x / dx)] === full && field[Math.ceil(x / dx)] === full;
+      if (tool.shape === 'bead' ? intact(b.x - tool.radius) || intact(b.x + tool.radius) : intact(b.x)) return true;
+    }
     let first = -1, last;
-    const lo = Math.max(0, Math.ceil((Math.min(a.x, b.x) - tool.radius) / dx));
-    const hi = Math.min(nx, Math.floor((Math.max(a.x, b.x) + tool.radius) / dx));
+    const lo = Math.max(0, Math.ceil((Math.min(a.x, b.x) - tool.radius) / dx - 1e-8));
+    const hi = Math.min(nx, Math.floor((Math.max(a.x, b.x) + tool.radius) / dx + 1e-8));
     for (let i = lo; i <= hi; i++) {
       const inner = this.innerRadius(i * dx);
       const radius = Math.max(inner, Math.fround(envelope(i * dx - a.x, 0, b.x - a.x, 0, a.y, b.y, tool)));
       if (radius >= field[i]) continue;
+      if (probe) return true;
       this.remove(i, radius, Math.PI * (field[i] ** 2 - radius ** 2) * dx * (i === 0 || i === nx ? .5 : 1), i * dx);
       if (radius <= inner) {
         if (first < 0) first = i;

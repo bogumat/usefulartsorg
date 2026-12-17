@@ -145,6 +145,20 @@ For other slides, define `minimum` for the slide's closest approach and
 both directions. `blankMinimum` checks clearance before a new blank replaces
 the current one. The Unimat clearances are estimates from the 3D model.
 
+### Tool contact
+
+With the spindle off, including while it coasts, handwheels, sliders, typed
+positions and CNC feeds stop at the last reachable graduation before contact.
+Starting the spindle requires a fresh feed to cut deeper. A blocked move
+cancels queued CNC motion.
+
+`Stock.blocks` tests the entire proposed path with the cutter profile used
+for material removal. It leaves the surface, chips and undo history untouched.
+`Machine.limitTool` searches for the first obstruction in whole axis steps,
+so a long move cannot skip a wall even if the destination is clear. Cut
+surfaces use the stock's sampling resolution. The check covers the cutting
+edge against mounted stock, excluding holders and loose parts.
+
 ### Reversing and resetting stock
 
 In **Setup**, **Reverse** swaps the ends of the Unimat bar. A and B identify
