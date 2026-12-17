@@ -1,4 +1,5 @@
 import { Machine } from './machine.js';
+import { Printer } from './printer.js';
 import { materials } from './processes.js';
 
 // Per-tab snapshots. Store the sampled surface, not a replay of frame-dependent
@@ -33,6 +34,10 @@ function decode({ data, back, volume, bore, backBore, flipped, parted, released 
 }
 
 export function saveSession(id, model) {
+  if (model instanceof Printer) {
+    try { sessionStorage.setItem(key(id), JSON.stringify(model.snapshot())); } catch {}
+    return;
+  }
   const { stock, gauge } = model;
   const snapshot = {
     blank: model.blank, loaded: !!stock, tool: model.tool.name, cnc: model.cnc,
@@ -60,6 +65,11 @@ export function saveSession(id, model) {
 }
 
 export function restoreSession(id, spec) {
+  if (spec.ams) {
+    const printer = new Printer(spec);
+    try { printer.restore(JSON.parse(sessionStorage.getItem(key(id)))); } catch {}
+    return printer;
+  }
   const model = new Machine(spec);
   try {
     const saved = JSON.parse(sessionStorage.getItem(key(id)));

@@ -5,6 +5,7 @@ import {
 } from '../three.js';
 import { createPartInspection } from './part-inspection.js';
 import { bindMachine } from './bindings.js';
+import { bindPrinter } from './printer-mesh.js';
 import { createHighlights } from './highlights.js';
 import { actionHint, controlFor, shouldActivate } from './interactions.js';
 import { clamp, mm, tau } from './mechanics.js';
@@ -49,8 +50,8 @@ export async function createViewer(container, machine, actions) {
   const scene = new Scene();
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const { scene: model } = await loader.loadAsync('./machines/' + spec.asset + '.glb');
-  const rig = spec.process ? bindMachine(model, machine)
-    : { base: model, targets: new Map(), update() { model.updateMatrixWorld(true); }, showCabinet() {} };
+  const rig = spec.ams ? bindPrinter(model, machine) : spec.process ? bindMachine(model, machine)
+    : { base: model, targets: new Map(), update() { model.updateMatrixWorld(true); } };
   const { renderer } = workshopLighting(canvas, scene);
   const shadow = floorShadow(rig.base);
   scene.add(model, shadow);
@@ -58,11 +59,11 @@ export async function createViewer(container, machine, actions) {
   const controls = new OrbitControls(camera, canvas);
   controls.minZoom = .28; controls.maxZoom = 18;
   controls.zoomToCursor = true;
-  const highlight = spec.process && createHighlights(renderer, model, rig.targets);
+  const highlight = rig.targets.size ? createHighlights(renderer, model, rig.targets) : null;
   const tooltip = container.querySelector('.part-tip');
   let hover, held, pointer, focused, inspection, tap;
   controls.addEventListener('change', () => { clearHover(); actions.redraw(); });
-  let width, height, framing, current = 'Machine', overview = 'Machine', highlights = true;
+  let width, height, framing, current = 'Machine', overview = 'Machine', highlights = !spec.ams;
 
   // Compute the tight bounds in view space once per preset, not per frame.
   function projectedBounds(cabinet) {
@@ -83,18 +84,33 @@ export async function createViewer(container, machine, actions) {
       rig.update(.5);
       for (const panel of spec.enclosure.panels) rig.node(panel.links[0].node).traverseVisible(expand);
       rig.update();
-    } else rig.base.traverseVisible(expand);
+    } else {
+      if (machine.ams) rig.update(0);
+      rig.base.traverseVisible(expand);
+      if (machine.ams) rig.update();
+    }
     return { centre: bounds.getCenter(vector()).applyQuaternion(camera.quaternion), size: bounds.getSize(vector()) };
+  }
+  // Extend the top edge as the AMS opens, leaving the feet in frame.
+  const lidLift = () => current === 'Machine' && machine.ams ? .185 * machine.lid.value : 0;
+  const printGap = () => current === 'Print view' ? machine.axes.Z.position * mm : 0;
+  let lidHeight, gap;
+  function project() {
+    lidHeight = lidLift();
+    gap = printGap();
+    // Track the midpoint between nozzle and plate in the close-up.
+    const offset = (lidHeight - gap) / 2;
+    const aspect = width / height;
+    const h = Math.max(framing.y + lidHeight, framing.x / aspect, gap ? gap + .145 : 0);
+    camera.left = -h * aspect / 2; camera.right = -camera.left;
+    camera.top = offset + h / 2; camera.bottom = offset - h / 2;
+    camera.updateProjectionMatrix();
   }
   function resize() {
     width = Math.max(1, container.clientWidth);
     height = Math.max(1, container.clientHeight);
     renderer.setSize(width, height, false);
-    const aspect = width / height;
-    const h = Math.max(framing.y, framing.x / aspect);
-    camera.left = -h * aspect / 2; camera.right = -camera.left;
-    camera.top = h / 2; camera.bottom = -camera.top;
-    camera.updateProjectionMatrix();
+    project();
     actions.redraw();
   }
   function view(name, focusObject) {
@@ -106,11 +122,11 @@ export async function createViewer(container, machine, actions) {
     if (name === 'Cabinet' || name === 'Machine') overview = name;
     current = name;
     const cabinet = name === 'Cabinet' || name === 'Tools';
-    rig.showCabinet(cabinet, name === 'Tools');
+    rig.showCabinet?.(cabinet, name === 'Tools');
     shadow.visible = !cabinet;
     rig.update();
     const cut = name === 'Cut view';
-    const angles = { Gauge: spec.gauge?.camera, Tools: spec.toolRack?.camera, Front: [0, 0], Right: [90, 0], Top: [0, 89.95], Cabinet: spec.enclosure?.camera, 'Cut view': spec.process?.cutAngles };
+    const angles = { Gauge: spec.gauge?.camera, Tools: spec.toolRack?.camera, Front: [0, 0], Right: [90, 0], Top: [0, 89.95], Cabinet: spec.enclosure?.camera, 'Cut view': spec.process?.cutAngles, 'Print view': [9, 8] };
     if (machine.cnc && spec.cnc.controller) {
       angles.Controller = [spec.cnc.controller.yaw + 7, 47];
       angles.Machine = spec.cnc.controller.overview;
@@ -127,7 +143,10 @@ export async function createViewer(container, machine, actions) {
     }
     camera.position.copy(direction);
     camera.lookAt(0, 0, 0);
-    if (name === 'Gauge') {
+    if (name === 'Print view') {
+      controls.target.set(0, .334, .015);
+      framing = vector(.204, .185);
+    } else if (name === 'Gauge') {
       controls.target.copy(rig.base.localToWorld(vector(...spec.gauge.focus).multiplyScalar(mm)));
       framing = vector(...spec.gauge.frame).multiplyScalar(mm);
     } else if (name === 'Tools') {
@@ -146,7 +165,7 @@ export async function createViewer(container, machine, actions) {
     } else {
       const { centre, size } = projectedBounds(cabinet);
       controls.target.copy(centre);
-      framing = size.multiplyScalar(cabinet ? 1.12 : 1.27);
+      framing = size.multiplyScalar(cabinet || spec.ams ? 1.12 : 1.27);
     }
     camera.position.copy(controls.target).addScaledVector(direction, 2);
     camera.zoom = 1;
@@ -190,7 +209,8 @@ export async function createViewer(container, machine, actions) {
     canvas.style.cursor = kind === 'slide' && !component.released ? 'not-allowed'
       : kind === 'indicator' || kind === 'arm' ? 'move'
       : kind === 'collar' || kind === 'probe' ? 'ns-resize'
-      : kind === 'power' || kind === 'bolt' || ['controller', 'attachment', 'bit', 'cutter', 'part'].includes(kind) ? 'pointer'
+      : kind === 'travel' ? component.spec.id === 'Z' ? 'ns-resize' : 'move'
+      : kind === 'power' || kind === 'bolt' || ['controller', 'attachment', 'bit', 'cutter', 'part', 'spool'].includes(kind) ? 'pointer'
       : kind === 'panel' && component.spec.drag[1] ? 'ns-resize' : 'ew-resize';
     showHint(hit, pointer);
   }
@@ -206,6 +226,7 @@ export async function createViewer(container, machine, actions) {
       while (object?.visible) object = object.parent;
       if (object) continue;
       const control = controlFor(hit.object, rig.targets);
+      if (control?.kind === 'travel' && machine.printing) return;
       // Resolve a click in the switch's own coordinates so orbiting the
       // camera or tilting the rocker never swaps its two ends.
       const contact = control?.kind === 'power' && control.component.spec.power.contact;
@@ -216,6 +237,8 @@ export async function createViewer(container, machine, actions) {
   function activate(action) {
     const { kind, component } = action;
     if (kind === 'part') actions.inspect(component);
+    else if (kind === 'travel') view(current === 'Print view' ? 'Fit' : 'Print view');
+    else if (kind === 'spool') machine.slot = component.index;
     else if (kind === 'controller') view(current === 'Controller' ? 'Fit' : 'Controller');
     else if (kind === 'encoder') view('Controller');
     else if (kind === 'power') actions.power(component, action.mode);
@@ -249,7 +272,7 @@ export async function createViewer(container, machine, actions) {
   // Project a millimetre of travel through the current orthographic camera.
   // The displacement follows the ways even after orbiting or zooming.
   function slideProjection(slide) {
-    const { node, axis, sign } = slide.spec.travel;
+    const { node, axis, sign } = slide.spec.travel ?? slide.spec.slide;
     const body = rig.node(node);
     const start = body.position.clone(), end = start.clone();
     end[axis] += sign * mm;
@@ -301,7 +324,7 @@ export async function createViewer(container, machine, actions) {
     const startX = event.clientX, startY = event.clientY;
     const initial = component.position ?? component.value ?? component.target;
     const dragGauge = component === machine.gauge && gaugeDrag(component, kind);
-    const slideDelta = kind === 'slide' || kind === 'bolt' ? slideProjection(component) : null;
+    const slideDelta = ['slide', 'bolt', 'travel'].includes(kind) ? slideProjection(component) : null;
     // A tangential motion around the rim turns the wheel through the actual
     // swept angle. A drag from the hub uses linear travel.
     const rotary = kind === 'axis' || kind === 'speed' || kind === 'encoder';
@@ -335,6 +358,7 @@ export async function createViewer(container, machine, actions) {
         turn ??= radius > 9 && Math.abs(total) * radius > (current === 'Detail' || kind === 'encoder' ? .56 : .81) * Math.hypot(dx, dy);
       }
       if (dragGauge) dragGauge(dx, dy);
+      else if (kind === 'travel') machine.move(component.spec.id, initial + slideDelta(dx, dy));
       else if (slideDelta) {
         machine.moveSlide(component, initial + slideDelta(dx, dy));
       } else if (kind === 'axis' || kind === 'encoder') {
@@ -418,6 +442,7 @@ export async function createViewer(container, machine, actions) {
       camera.updateProjectionMatrix(); actions.redraw();
     },
     render() {
+      if (lidHeight !== lidLift() || gap !== printGap()) project();
       // Inspect the rack with an open sight line, preserving the door settings.
       rig.update(current === 'Tools' ? 1 : undefined);
       camera.updateMatrixWorld();

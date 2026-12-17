@@ -44,9 +44,12 @@ const css = fonts + await readFile(output + '/site.css', 'utf8') + await readFil
 const { code } = await transform(css, { loader: 'css', minify: true });
 await writeFile('assets/eva.css', code);
 const sharedAssets = ['favicon.ico', 'favicon.svg', 'assets/eva.css'];
+const catalogue = await readFile('machines/catalogue.js');
 let page = html;
 for (const asset of [...sharedAssets, 'site.css', 'gallery.js', 'assets/field.js']) {
-  const version = createHash('sha256').update(await readFile(asset)).digest('hex').slice(0, 10);
+  const digest = createHash('sha256').update(await readFile(asset));
+  if (asset === 'gallery.js') digest.update(catalogue);
+  const version = digest.digest('hex').slice(0, 10);
   page = page.replace('./' + asset + '"', './' + asset + '?v=' + version + '"');
 }
 await writeFile('index.html', '<!doctype html>\n<!-- Generated from src/site.jsx with npm run build -->\n' + page + '\n');
@@ -63,13 +66,14 @@ const rapier = 'node_modules/@dimforge/rapier3d-compat/';
 await copyFile(rapier + 'rapier.es.js', 'vendor/rapier.js');
 await copyFile(rapier + 'LICENSE', 'vendor/rapier-LICENSE.txt');
 const physics = '../vendor/rapier.js?v=' + await hash('vendor/rapier.js');
+const entries = '../machines/catalogue.js?v=' + createHash('sha256').update(catalogue).digest('hex').slice(0, 10);
 await build({
   entryPoints: ['src/workshop/app.jsx'], bundle: true, minify: true, jsx: 'automatic',
   format: 'esm', outfile: 'assets/workshop.js',
   plugins: [{ name: 'shared-modules', setup(builder) {
     builder.onResolve({ filter: /^\.\.\/three\.js$/ }, () => ({ path: vendor, external: true }));
     builder.onResolve({ filter: /^@dimforge\/rapier3d-compat$/ }, () => ({ path: physics, external: true }));
-    builder.onResolve({ filter: /machines\/catalogue\.js$/ }, () => ({ path: '../machines/catalogue.js', external: true }));
+    builder.onResolve({ filter: /machines\/catalogue\.js$/ }, () => ({ path: entries, external: true }));
   }}],
 });
 let workshop = await readFile('src/machine.html', 'utf8');

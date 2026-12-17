@@ -19,6 +19,8 @@ export function actionHint({ kind, component, mode }, view) {
     return [spec.name, component.active ? 'Click to inspect · Drag to adjust' : 'Click to measure the bar'];
   }
   switch (kind) {
+    case 'travel': return [spec.id + ' · ' + spec.name, 'Drag to move · Click to toggle print view'];
+    case 'spool': return ['Slot ' + (component.index + 1) + ' · ' + spec.name, 'Click to feed this colour'];
     case 'part': return [component.stock.spec.material + ' · Part ' + component.id, 'Click to inspect or delete'];
     case 'indicator': return [spec.name, 'Drag across or up · Click to zero'];
     case 'collar': return ['Stand collar', 'Drag up or down along the post'];

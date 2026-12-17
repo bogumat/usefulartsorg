@@ -17,4 +17,12 @@ export const machines = [
     azimuth: -26,
     elevation: 22,
   },
+  {
+    id: 'bambu-p1p',
+    kind: '3D printer',
+    model: 'Bambu Lab P1P',
+    definition: 'a CoreXY printer that builds objects by depositing successive layers of molten filament.',
+    azimuth: 26,
+    elevation: 14,
+  },
 ];

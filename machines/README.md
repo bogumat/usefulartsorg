@@ -23,14 +23,14 @@ order in the grid. Both the card and the larger view use the same entry.
    check `/#machines`, including a full rotation and the enlarged view.
 
 An entry without a rig opens a full-page 3D inspection view with orbit, pan,
-zoom and orthographic presets. Catalogue-only edits need no build.
+zoom and orthographic presets. After changing the catalogue, run `npm run build` to refresh the cache keys on both pages.
 
 ## Making a machine operable
 
 Register the same ID in [definitions.js](../src/workshop/definitions.js). The
 definition names the full model, its machine root, the moving nodes, controls
 and process. It contains configuration only. Each open page creates a separate
-`Machine` with fresh motors, axes, stock and actuators.
+`Machine` for cutting or a `Printer` for additive work.
 
 Model all parts with local origins at the pivots. Put each moving part under
 its mechanical parent. For example, the chuck carries the jaws and blank.
@@ -60,6 +60,39 @@ spindle({ initial: 900, speeds: [450, 900, 1800],
 | Actuator | Opening runs from 0 to 1. A hinge can drive several leaves with different angles in degrees and start/end fractions. Angles are absolute from the closed pose. |
 | Fixture | Choose step clamps or chuck jaws, their parent node and any stock offset. Removable fixtures leave with the blank. Releasing work stops the drive. |
 | Process | Set the tool mount and calibrate the coordinate mapping. Milling needs the distance from the cutter tip at zero travel to the table. Turning needs the axial tip offset, stock origin in the model and chuck clearance. |
+
+### Bambu Lab P1P
+
+The [P1P specifications](https://public-cdn.bambulab.com/store/bambulab-P1P-tech-specs.pdf)
+and [original AMS dimensions](https://www.memoryexpress.com/Products/MX00132717)
+set the overall proportions. This is an illustrative reconstruction. The
+frame, feeder internals, support bars and cable routes are approximations.
+
+The gallery and workshop share `bambu-p1p.glb`. The `AMS` group includes
+the supports, rear buffer, external connections, four reels and hinged lid.
+The toolbar removes it as a unit, pauses the sample print and selects an
+external ivory feed. Refitting it restores the selected slot. Click the lid
+to open it and pick a reel, or use the numbered buttons at any time.
+
+X travels along the gantry, Y moves the gantry away from the front and Z
+lowers the bed. [The printer](../src/workshop/printer.js) drives both
+the nozzle and the [printed surface](../src/workshop/printer-mesh.js) from
+the same spiral. Each turn represents a band of layers in a time-lapse.
+Colour changes affect subsequent material only. The tab saves the print
+and setup, and always resumes paused. The demo omits slicing, purging,
+thermal behaviour and full collision detection.
+
+To edit the geometry, run these commands from the project root after
+editing [the generator](../scripts/bambu-p1p.mjs). The normal site build
+uses the checked-in GLB and does not require gltfpack.
+
+```sh
+node scripts/bambu-p1p.mjs /tmp/bambu-p1p.glb
+npx gltfpack@1.3.0 -i /tmp/bambu-p1p.glb -o machines/bambu-p1p.glb -kn -km -cc -ce ext -vp 16
+```
+
+Render the WebP from the gallery turntable at the catalogue angles
+on a 1200 × 900 canvas with a transparent background.
 
 ### Sherline 5400 CNC variant
 

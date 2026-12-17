@@ -1,5 +1,6 @@
 import { observeTerrain } from './topography.js';
-import { machines } from './machines/catalogue.js';
+// Refresh the external catalogue with each gallery or catalogue revision.
+const { machines } = await import('./machines/catalogue.js' + new URL(import.meta.url).search);
 
 const grid = document.querySelector('.grid');
 const template = document.querySelector('#card');

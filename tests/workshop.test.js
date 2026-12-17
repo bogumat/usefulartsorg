@@ -10,6 +10,7 @@ import { bindMachine } from '../src/workshop/bindings.js';
 import { liftPart } from '../src/workshop/part-inspection.js';
 import { saveSession, restoreSession } from '../src/workshop/session.js';
 
+const cuttingMachines = Object.entries(definitions).filter(([, spec]) => spec.process);
 const mill = definitions['sherline-5400'], lathe = definitions['unimat-3'];
 const near = (a, b, tolerance = 1e-6) => assert.ok(Math.abs(a-b) <= tolerance, a + ' vs ' + b);
 function sample(model) {
@@ -263,7 +264,7 @@ test('variable and stepped drives have separate speed constraints and inertial r
   assert.throws(() => new Machine({ ...mill, axes: [...mill.axes, mill.axes[0]] }), /Duplicate/);
 });
 
-for (const [id, spec] of Object.entries(definitions)) {
+for (const [id, spec] of cuttingMachines) {
   for (const tool of spec.process.tools) {
     test(id + ' · ' + tool.name + ' cuts, retracts and undoes a complete pass', () => {
       const model = new Machine(spec);
@@ -580,7 +581,7 @@ test('CNC controller exposes the USB pairs and dials through an opaque printed f
   assert.equal(model.axes.X.display(false), '0.000');
 });
 
-for (const [id, spec] of Object.entries(definitions)) {
+for (const [id, spec] of cuttingMachines) {
   test(id + ' · every interactive assembly maps its own meshes to a contextual hint', async () => {
     const model = new Machine(spec);
     const rig = await bind(model);

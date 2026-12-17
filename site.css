@@ -205,6 +205,16 @@ h2 {
 .credits a { color: var(--eu-accent); text-decoration: underline; text-underline-offset: 3px; }
 .credits a:is(:hover, :focus-visible) { color: var(--eu-ink); }
 
+@media (min-width: 1100px) {
+  .grid.eu-card-grid:has(> :nth-child(3)) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: clamp(16px, 1.5vw, 24px);
+  }
+  .grid .stage { height: clamp(260px, min(26vw, 46svh), 410px); }
+  .grid .label { padding: clamp(14px, 1.3vw, 22px); }
+  .kind { font-size: clamp(25px, 2.25vw, 34px); }
+  .number.eu-mono-num { font-size: clamp(42px, 4vw, 60px); }
+}
 @media (max-width: 900px) {
   .grid .stage { height: 31vw; }
   .kind { font-size: 28px; }

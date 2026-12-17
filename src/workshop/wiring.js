@@ -36,7 +36,7 @@ function route({ route, length }, start, finish, approach) {
 }
 
 // Bend an existing tube in place. Reuse its index, UV and vertex buffers.
-function bend(tube, curve) {
+export function bend(tube, curve) {
   tube.parameters.path = curve;
   const { tubularSegments: n, radialSegments: sides, radius } = tube.parameters;
   const { position, normal } = tube.attributes;
