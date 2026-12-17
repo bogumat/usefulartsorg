@@ -1,0 +1,20 @@
+// The id is the basename of both the GLB and its transparent WebP poster.
+// View angles are in degrees from the front (+Z), with +Y up.
+export const machines = [
+  {
+    id: 'sherline-5400',
+    kind: 'vertical milling machine',
+    model: 'Sherline 5400',
+    definition: 'a machine that shapes a workpiece by moving it past a rotating cutter held on a vertical spindle.',
+    azimuth: 33,
+    elevation: 16,
+  },
+  {
+    id: 'unimat-3',
+    kind: 'bench lathe',
+    model: 'EMCO Unimat 3',
+    definition: 'a small lathe that spins a workpiece against a cutting tool to make round parts such as shafts and bushes.',
+    azimuth: -26,
+    elevation: 22,
+  },
+];

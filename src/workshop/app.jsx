@@ -1,0 +1,579 @@
+import { createRoot } from 'react-dom/client';
+import { useEffect, useRef, useState } from 'react';
+import { EvaLevelBars } from '../evangelion/level-bars';
+import { observeTerrain } from '../../topography.js';
+import { machines } from '../../machines/catalogue.js';
+import { definitions } from './definitions.js';
+import { restoreSession, saveSession } from './session.js';
+import { createViewer } from './viewer.js';
+import { MotorSound } from './audio.js';
+import { materials } from './processes.js';
+
+const selected = new URLSearchParams(location.search).get('id');
+const entry = machines.find(machine => machine.id === selected);
+const spec = Object.hasOwn(definitions, selected) ? definitions[selected] : null;
+const back = <a href="./#machines" className="back"><span aria-hidden="true">←</span> Machines</a>;
+
+function Step({ axis, direction, model, redraw }) {
+  const timer = useRef();
+  function stop() { clearTimeout(timer.current); }
+  useEffect(() => stop, []);
+  function jog(repeat = false) {
+    model.jog(axis.spec.id, direction, repeat);
+    redraw();
+  }
+  function start(e) {
+    if (e.button !== 0 || !e.isPrimary) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    stop();
+    jog();
+    function repeat() { jog(true); timer.current = setTimeout(repeat, 75); }
+    timer.current = setTimeout(repeat, 360);
+  }
+  return <button className="jog" aria-label={axis.spec.id + (direction < 0 ? ' decrease' : ' increase')}
+    onPointerDown={start} onLostPointerCapture={stop} onPointerUp={stop} onPointerCancel={stop}
+    onClick={e => { if (!e.detail) jog(); }}>{direction < 0 ? '−' : '+'}</button>;
+}
+
+function NumberField({ value, label, apply, disabled = false }) {
+  const [draft, setDraft] = useState(null);
+  return <input className="numeric" aria-label={label} disabled={disabled} inputMode="decimal" value={draft ?? value}
+    onFocus={e => { setDraft(value); e.target.select(); }}
+    onChange={e => setDraft(e.target.value)}
+    onBlur={() => {
+      if (draft?.trim() && Number.isFinite(Number(draft))) apply(Number(draft));
+      setDraft(null);
+    }}
+    onKeyDown={e => {
+      if (e.key === 'Enter') e.currentTarget.blur();
+      if (e.key === 'Escape') setDraft(null);
+    }} />;
+}
+
+function AxisColumn({ axis, inches, model, redraw }) {
+  const { id, name } = axis.spec;
+  const unit = inches ? 25.4 : 1;
+  const move = position => { model.move(id, position); redraw(); };
+  const value = axis.display(inches);
+  // The level tracks physical travel. Zeroing the readout only changes its datum.
+  const level = { key: id, value: axis.ticks - axis.minTicks, max: axis.maxTicks - axis.minTicks };
+  return <div className="axis">
+    <div className="axis-label"><b>{id}</b>{name}</div>
+    <div className="axis-track" style={{ '--travel': (100 * level.value / level.max) + '%' }}>
+      <div aria-hidden="true"><EvaLevelBars columns={[level]} segments={14} labels={false}/></div>
+      <input type="range" min={axis.minTicks} max={axis.maxTicks} step={axis.stride} value={axis.ticks}
+        aria-label={id + ' travel'} aria-orientation="vertical" aria-valuetext={value + (inches ? ' in' : ' mm')}
+        onChange={e => move(+e.target.value * axis.quantum)}/>
+    </div>
+    <NumberField label={id + ' position'} value={value} apply={n => {
+      model.command(id, n * unit + axis.datum * axis.quantum); redraw();
+    }}/>
+    <div className="row">
+      <Step {...{axis, model, redraw}} direction={-1}/><Step {...{axis, model, redraw}} direction={1}/>
+    </div>
+  </div>;
+}
+
+function CncControls({ model, redraw }) {
+  const { stepsPerTurn } = model.spec.cnc;
+  return <div className="cnc-controls row" role="group" aria-label="CNC jog increment">
+    <span>Jog</span>
+    <div className="units">
+      {[[1, '1 step'], [stepsPerTurn / 10, '0.1 rev'], [stepsPerTurn, '1 rev']].map(([steps, label]) =>
+        <button key={steps} aria-pressed={model.jogSteps === steps}
+          onClick={() => { model.jogSteps = steps; redraw(); }}>{label}</button>)}
+    </div>
+    <button disabled={!model.feeding && !model.running} onClick={() => { model.stop(); redraw(); }}>Stop</button>
+  </div>;
+}
+
+function SlideControl({ model, slide, redraw, show }) {
+  const [min, max] = model.slideLimits(slide);
+  const { name } = slide.spec;
+  const bits = slide.spec.socket?.tools.find(tool => tool.bits)?.bits;
+  const label = slide.released ? 'Tighten' : 'Unbolt';
+  const move = value => { model.moveSlide(slide, value); redraw(); };
+  return <>
+    <div className="row setting slide-control">
+      <span>{name}</span>
+      <input type="range" min={min} max={max} step="0.1" aria-label={name + ' travel'} disabled={!slide.released}
+        value={slide.position} aria-valuetext={slide.position.toFixed(1) + ' mm'} onChange={e => move(+e.target.value)}/>
+      <NumberField label={name + ' position in mm'} value={slide.position.toFixed(1)} apply={move} disabled={!slide.released}/>
+      <button aria-label={label + ' ' + name.toLowerCase()} data-released={slide.released} onClick={() => {
+        model.toggleClamp(slide);
+        if (slide.released) show();
+        redraw();
+      }}>{label}</button>
+    </div>
+    {slide.spec.socket && <div className="row setting attachments" role="group" aria-label="Tailstock tools">
+      <span>Quill</span>
+      {slide.spec.socket.tools.map(tool => <button key={tool.id} aria-pressed={slide.tool === tool}
+        onClick={() => { model.toggleAttachment(slide, tool); redraw(); }}>{tool.name}</button>)}
+      {bits && <select className="bit-size" aria-label="Drill bit" value={slide.bit?.id ?? ''}
+        onChange={e => { model.selectBit(slide, bits.find(b => b.id === e.target.value) ?? null); redraw(); }}>
+        <option value="">Bit –</option>
+        {bits.map(bit => <option key={bit.id} value={bit.id}>Ø{bit.diameter}</option>)}
+      </select>}
+    </div>}
+  </>;
+}
+
+function GaugeControls({ model, select, redraw }) {
+  const { gauge, stock } = model;
+  const { contact, surface, stroke, delta, diameter, limit } = gauge.measure(stock);
+  const [min, max] = gauge.limits(stock);
+  const move = x => { gauge.move(stock, x); redraw(); };
+  const status = !stock ? 'No bar' : surface === null ? 'Off bar' : limit ? 'At limit' : contact ? 'Contact' : 'Clear';
+  return <div className="gauge-controls" role="group" aria-label="Dial indicator">
+    <div className="row gauge-reading" data-contact={contact}>
+      <span>{status}</span>
+      <span>ΔR <b>{contact ? (delta > 0 ? '+' : '') + delta.toFixed(2) : '—'}</b></span>
+      <span>Ø <b>{contact ? diameter.toFixed(2) : '—'}</b></span>
+      <span>Stroke <b>{stroke.toFixed(2)}</b> mm</span>
+    </div>
+    <div className="row gauge-traverse">
+      <span>Along bar</span>
+      <input type="range" aria-label="Gauge travel along bar" min={min} max={max} step=".1"
+        value={gauge.station} onChange={e => move(+e.target.value)}/>
+      <NumberField label="Gauge position from chuck in mm" value={gauge.station.toFixed(1)} apply={move}/>
+      <button disabled={!contact} onClick={() => { gauge.zero(stock); redraw(); }}>Zero</button>
+      <button disabled={surface === null} onClick={() => { gauge.toggleProbe(stock); redraw(); }}>
+        {stroke > 0 ? 'Lift' : 'Touch'}</button>
+      <button onClick={() => select('Park')}>Park</button>
+    </div>
+  </div>;
+}
+
+function Enclosure({ panels, redraw }) {
+  const open = panels.some(panel => panel.target > .5);
+  return <div className="enclosure" role="group" aria-label="Enclosure">
+    {panels.map(panel => {
+      const percent = Math.round(panel.value * 100);
+      return <div key={panel.spec.id}>
+        <button aria-pressed={panel.target > .5} aria-label={panel.spec.name}
+          onClick={() => { panel.set(panel.target > .5 ? 0 : 1, true); redraw(); }}>
+          {panel.spec.name} <span>{percent}%</span>
+        </button>
+        <input aria-label={panel.spec.name + ' opening'} type="range" min="0" max="100" value={percent}
+          onChange={e => { panel.set(+e.target.value / 100); redraw(); }}/>
+      </div>;
+    })}
+    <button onClick={() => { panels.forEach(panel => panel.set(open ? 0 : 1, true)); redraw(); }}>
+      {open ? 'Close all' : 'Open all'}
+    </button>
+  </div>;
+}
+
+function Drive({ motor, power, redraw }) {
+  const { speeds, range, name, belts, positions } = motor.spec;
+  function set(speed) { motor.setSpeed(speed); redraw(); }
+  return <section>
+    <div className="row section-title"><h2>{name}</h2>
+      <output className="rpm" aria-live="off">{Math.round(motor.rpm)} <small>RPM</small></output>
+      {positions ? <div className="rocker" role="group" aria-label={name + ' speed switch'}>
+        {positions.map(({ mode, label, mark }) => <button key={mode} data-mode={mode} aria-pressed={motor.mode === mode}
+          title={mode === 'off' ? 'Stop spindle' : mark + ' · ' + motor.belt[mode] + ' RPM'}
+          onClick={e => {
+            if (e.detail) e.currentTarget.blur();
+            power(motor, mode);
+          }}>{label}</button>)}
+      </div> : <button role="switch" aria-checked={motor.enabled} aria-label={name + ' power'} className="power"
+        onClick={() => power(motor)}><span>⏻</span> {motor.enabled ? 'On' : 'Off'}</button>}
+    </div>
+    <div className="row setting">
+      <label htmlFor={motor.spec.id}>{belts ? 'Belt' : 'Set RPM'}</label>
+      {belts ? <select className="belt" id={motor.spec.id} value={motor.belt.name} disabled={motor.enabled || motor.rpm > 0}
+        title={motor.enabled || motor.rpm > 0 ? 'Stop the spindle to change the belt' : 'Belt position · Slow / Fast RPM'}
+        onChange={e => { motor.setBelt(e.target.value); redraw(); }}>
+        {belts.map(b => <option key={b.name} value={b.name}>{b.name} · {b.slow} / {b.fast} RPM</option>)}
+      </select> : speeds ? <select id={motor.spec.id} value={motor.target} onChange={e => set(+e.target.value)}>
+        {speeds.map(n => <option key={n} value={n}>{n} RPM</option>)}
+      </select> : <>
+        <input type="range" id={motor.spec.id} min={range[0]} max={range[1]} value={motor.target} onChange={e => set(+e.target.value)}/>
+        <NumberField label="Target RPM" value={String(motor.target)} apply={set}/>
+      </>}
+    </div>
+  </section>;
+}
+
+function Modal({ title, children, close }) {
+  const ref = useRef();
+  useEffect(() => { ref.current.showModal(); }, []);
+  return <dialog ref={ref} aria-label={title} onClose={close}
+    onClick={e => { if (e.target === ref.current) close(); }}>
+    <div className="sheet">
+      <div className="row section-title"><h2>{title}</h2><button onClick={close} aria-label="Close">×</button></div>
+      {children}
+    </div>
+  </dialog>;
+}
+
+function PartControls({ part, parts, inspect, remove, viewer }) {
+  const { stock } = part, { material, length, width, height } = stock.spec;
+  const index = parts.indexOf(part);
+  const [section, setSection] = useState(Math.round(stock.nx/2));
+  const turned = !!stock.innerRadius;
+  const dimensions = turned ? 'Ø' + (2*Math.max(...stock.field)).toFixed(2) + ' × ' + length.toFixed(2)
+    : [length,width,height].map(n => n.toFixed(2)).join(' × ');
+  return <>
+    <div className="row part-actions">
+      <button onClick={() => inspect(null)} title="Return to machine (Esc)">← Return</button>
+      {parts.length > 1 && <button aria-label="Previous part" onClick={() => inspect(parts[(index+parts.length-1)%parts.length])}>‹</button>}
+      <span aria-live="polite">Part {String(part.id).padStart(2,'0')}</span>
+      {parts.length > 1 && <button aria-label="Next part" onClick={() => inspect(parts[(index+1)%parts.length])}>›</button>}
+      <button className="delete-part" onClick={() => remove(part)}>Delete part</button>
+    </div>
+    <div className="part-readout">
+      <div className="part-spec">{material} · {dimensions} mm</div>
+      {turned && <div className="part-section">
+        <div className="row">
+          <span>At <b>{(section*stock.dx).toFixed(2)}</b></span>
+          <span>OD <b>{(2*stock.field[section]).toFixed(2)}</b></span>
+          <span>ID <b>{(2*stock.innerRadius(section*stock.dx)).toFixed(2)}</b> mm</span>
+        </div>
+        <input type="range" min="0" max={stock.nx} value={section} aria-label="Measurement along part"
+          aria-valuetext={(section*stock.dx).toFixed(2) + ' mm'} onChange={e => {
+            setSection(+e.target.value);
+            viewer.current.section(+e.target.value);
+          }}/>
+      </div>}
+      <div className="footnote"><span>Drag to rotate</span><span>Scroll to zoom</span><span>Click to return</span></div>
+    </div>
+  </>;
+}
+
+function BlankForm({ model, finish }) {
+  const [specimen, set] = useState(model.blank);
+  const [material, setMaterial] = useState(specimen.material);
+  return <form onSubmit={event => {
+    event.preventDefault();
+    const next = { material };
+    for (const key in model.process.dimensions) next[key] = +specimen[key];
+    finish(next);
+  }}>
+    <label className="row">Material<select value={material} onChange={e => setMaterial(e.target.value)}>
+      {Object.keys(materials).map(name => <option key={name}>{name}</option>)}
+    </select></label>
+    {Object.entries(model.process.dimensions).map(([key, [lo, hi]]) =>
+      <label key={key} className="row dim">{key[0].toUpperCase() + key.slice(1)} (mm)<small>{lo}–{hi}</small>
+        <input type="number" min={lo} max={hi} step=".1" required value={specimen[key]}
+          onChange={e => set({ ...specimen, [key]: e.target.value })}/>
+      </label>)}
+    <p>Loading a blank replaces the current workpiece and its cuts.</p>
+    <div className="row">
+      <button type="button" disabled={!model.stock} onClick={() => finish(null)}>Unload</button>
+      <button type="button" onClick={() => finish(model.blank)}>Restore</button>
+      <button className="primary">Load blank</button>
+    </div>
+  </form>;
+}
+
+function Guide({ model }) {
+  return <>
+    <p>{model.process.guide}</p>
+    {model.spec.cnc && <p>CNC fits a dual-shaft stepper to each leadscrew. Select a jog increment below the model, then press − or + on an axis. Type a position for a motorised move. Stop halts the feed and spindle. The level bars and rear handwheels still allow direct positioning. Switching variants stops motion and keeps the workpiece.</p>}
+    {model.spec.cnc?.controller && <p>Click the controller to inspect its readout. Drag a dial clockwise to increase that axis, or scroll over it to jog by the selected increment. The screen follows the panel units and zeroes. Click the case again to see the mill.</p>}
+    {model.slides.tailstock && <p>Click Unbolt or the socket screw at the base of the tailstock. Drag the body along the bed, use the slider or type its position in mm. The reading is the distance from the chuck to the retracted quill. Tighten the bolt before starting the spindle. Q moves the quill independently.</p>}
+    {model.slides.tailstock && <p>Click either tool on the left of the cabinet to fit it. Click the fitted tool or its empty peg to put it back. The Quill buttons do the same. Fitting stops the spindle and slides the base back if needed for clearance. The live centre turns on contact.</p>}
+    {model.slides.tailstock && <p>Tools gives a close-up of both racks. Click a drill to fit it in the tailstock chuck. Click the fitted drill to return it. Choose a cutter from the upper rack to fit it on the cross slide. Click it again on the slide to restore the standard turning tool.</p>}
+    {model.slides.tailstock && <p>For drilling, bring the tip up to the bar, tighten the tailstock, start the spindle and feed Q. Move the carriage left for more clearance. A wider bit can open out a pilot hole. To cut a profile, feed X at a fixed Z.</p>}
+    {model.gauge && <p>Click the stand indicator or Gauge to touch the bar. Drag the dial sideways to scan from the chuck, or vertically to adjust preload. Drag the upper arm to move both ways. The lower joint slides on the post. Lift clears the work, Touch reseats the tip and Park puts the stand away.</p>}
+    {model.gauge && <p>Click the dial or Zero at a reference surface. ΔR is the change in plunger travel. Keep the height fixed to compare radii. One division is 0.01 mm. The small hand shows travel over 10 mm. Ø estimates diameter from the tip height. The rounded tip may bridge a narrow groove. The model assumes concentric stock.</p>}
+    <p>Drag the background to orbit. Right-drag to pan. Scroll or pinch to zoom. Amber outlines mark controls. Hover to see the action or press and hold on a touchscreen. Click a wheel to inspect it.</p>
+    <p>Trace a circle on the handwheel rim, or drag its hub right or up to turn clockwise. Shift gives 10× travel. Scroll on a wheel for one {model.cnc ? 'motor step' : 'graduation'}. The − and + buttons jog {model.cnc ? 'by the selected increment' : 'one turn'}. Edit the numbers for precise positions.</p>
+    {model.drive.spec.belts
+      ? <p>Press I for Slow, 0 for Off or II for Fast on the rocker. You can also use the spindle controls in the sidebar. Space stops the spindle or resumes the last speed. At rest, choose a belt position. The two RPM values are Slow and Fast.</p>
+      : <p>Click the switch on the machine or press Space for power.</p>}
+    <p>{model.process.orientation.guide}</p>
+    <p>Click a loose piece or choose Parts to bring it towards you. Drag to rotate and scroll to zoom. Click again or press Esc to put it back. {model.slides.tailstock && 'Slide the green ring to read the outside and inside diameters along the part.'} Delete part removes only the selected piece. Undoing the cut returns its material to the blank.</p>
+    <p>Reset stock restores the original blank. Undo (⌘/Ctrl Z) reverses a pass, a flip or a stock reset. The top Reset button keeps your cuts.</p>
+    {model.chips && <p>Chips appear as the cutter removes fresh material. Clear chips brushes away the swarf and leaves the cut intact. Reset and loading a new blank also clear the chips.</p>}
+    {model.spec.enclosure && <p>Cabinet keeps the lathe controls active. Click or drag the doors and lid, or use the sliders below the model. Press F to return from a close-up.</p>}
+    <p><b>F</b> Fit · <b>C</b> Cut view · <b>H</b> Highlights · <b>Space</b> Power</p>
+    <p className="note">Illustrative simulation. Rotation is slowed visually. Stock removal is sampled, with limited collision checks and no backlash.</p>
+  </>;
+}
+
+function Terrain() {
+  const canvas = useRef();
+  useEffect(() => observeTerrain(canvas.current, selected), []);
+  return <canvas className="terrain" ref={canvas} aria-hidden="true"/>;
+}
+
+function Camera({ view, select, highlights, toggleHighlights, zoom, cnc, toggleCnc }) {
+  return <div className="viewbar">
+    {spec && <button onClick={() => select(view === 'Cut view' ? 'Fit' : 'Cut view')} aria-pressed={view === 'Cut view'}>Cut view</button>}
+    {spec?.enclosure && <button aria-pressed={view === 'Cabinet'} onClick={() => select(view === 'Cabinet' ? 'Machine' : 'Cabinet')}>Cabinet</button>}
+    {spec?.toolRack && <button aria-pressed={view === 'Tools'} title="Inspect the cabinet tools"
+      onClick={() => select(view === 'Tools' ? 'Fit' : 'Tools')}>Tools</button>}
+    {spec?.gauge && <button aria-pressed={view === 'Gauge'} title="Inspect the dial indicator"
+      onClick={() => select(view === 'Gauge' ? 'Park' : 'Gauge')}>Gauge</button>}
+    {spec?.cnc && <button aria-pressed={cnc} title="Fit or remove X, Y and Z stepper motors" onClick={toggleCnc}>CNC</button>}
+    {cnc && spec.cnc.controller && <button aria-pressed={view === 'Controller'}
+      onClick={() => select(view === 'Controller' ? 'Fit' : 'Controller')}>Controller</button>}
+    {spec && <button onClick={toggleHighlights}
+      aria-pressed={highlights}>Highlights</button>}
+    <div className="zoom">
+      <button aria-label="Zoom out" onClick={() => zoom(.8)}>−</button>
+      <button aria-label="Fit machine" title="Fit machine (F)" onClick={() => select('Fit')}>
+        <svg width="17" height="17" viewBox="0 0 20 20" stroke="currentColor" strokeWidth="2" fill="none"><path d="M7 2H2v5M13 2h5v5M18 13v5h-5M7 18H2v-5"/></svg>
+      </button>
+      <button aria-label="Zoom in" onClick={() => zoom(1.25)}>+</button>
+    </div>
+  </div>;
+}
+
+// A new catalogue entry can be inspected before it has a working rig.
+function Inspection() {
+  const stage = useRef(), viewer = useRef();
+  const [view, setView] = useState('Machine');
+  const [status, setStatus] = useState('Loading model…');
+  useEffect(() => {
+    document.title = entry.model + ' · Useful Arts';
+    const preview = { asset: entry.id, camera: [entry.azimuth ?? 30, entry.elevation ?? 18] };
+    const redraw = () => viewer.current?.render();
+    createViewer(stage.current, { spec: preview }, { redraw, view: setView }).then(api => {
+      viewer.current = api;
+      setStatus('');
+      redraw();
+    }).catch(() => setStatus('3D view unavailable. Check WebGL and reload.'));
+  }, []);
+  return <>
+    <header className="topbar">{back}<div className="identity"><h1>{entry.model}</h1><span>{entry.kind}</span></div></header>
+    <div className="scene inspection">
+      <Terrain/>
+      <Camera view={view} select={name => viewer.current?.view(name)} zoom={by => viewer.current?.zoom(by)}/>
+      <div ref={stage} className="world"><canvas aria-label={entry.model}/></div>
+      {status && <div className="loading">{status}</div>}
+    </div>
+  </>;
+}
+
+function Workshop() {
+  const [model] = useState(() => restoreSession(selected, spec));
+  const [audio] = useState(() => new MotorSound());
+  const stage = useRef(), viewer = useRef(), schedule = useRef(() => {});
+  const [view, setView] = useState('Machine');
+  const [highlights, setHighlights] = useState(true);
+  const inches = model.inches;
+  const [dialog, setDialog] = useState(null);
+  const [part, setPart] = useState(null);
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState('');
+  const [, render] = useState(0);
+  const redraw = () => schedule.current();
+  function power(motor, mode) {
+    audio.context?.resume();
+    if (mode === undefined) model.toggle(motor);
+    else model.setPower(motor, mode);
+    redraw();
+  }
+  function select(name) { viewer.current?.view(name); }
+  function showWork() {
+    if (view === 'Cabinet' || (view === 'Gauge' && model.gauge.active)) return;
+    select('Cut view');
+  }
+  function toggleHighlights() {
+    setHighlights(prev => !prev);
+    viewer.current?.setHighlights(!highlights);
+  }
+  useEffect(() => {
+    document.title = entry.model + ' · Useful Arts';
+    let last, frame, uiTime = 0, dirty = true;
+    function tick(now) {
+      frame = null;
+      const dt = last ? Math.min(.08, (now - last) / 1000) : 1/60;
+      last = now;
+      model.advance(dt);
+      viewer.current?.render();
+      audio.update(model.drive.rpm);
+      if (dirty || now - uiTime > 55 || !model.busy) {
+        render(n => n+1);
+        uiTime = now; dirty = false;
+      }
+      if (model.busy) frame ??= requestAnimationFrame(tick);
+      else last = undefined;
+    }
+    schedule.current = () => {
+      dirty = true;
+      if (!frame) frame = requestAnimationFrame(tick);
+    };
+    createViewer(stage.current, model, { redraw, power, view: setView, inspect }).then(api => {
+      viewer.current = api;
+      setReady(true);
+      redraw();
+    }).catch(reason => {
+      console.error(reason);
+      setError('3D view unavailable. Check WebGL and reload.');
+    });
+    function pause() {
+      if (document.hidden) {
+        model.stop(); audio.update(0);
+      }
+      redraw();
+    }
+    function leave() {
+      model.stop();
+      audio.update(0);
+      saveSession(selected, model);
+    }
+    document.addEventListener('visibilitychange', pause);
+    window.addEventListener('pagehide', leave);
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener('visibilitychange', pause);
+      window.removeEventListener('pagehide', leave);
+    };
+  }, []);
+  useEffect(() => {
+    function shortcut(e) {
+      if (dialog || !ready || e.altKey || e.repeat) return;
+      if (part) {
+        if (e.code === 'Escape') inspect(null);
+        return;
+      }
+      if (e.target.matches('input, select, textarea')) return;
+      if (e.metaKey || e.ctrlKey) {
+        if (e.code === 'KeyZ' && !e.shiftKey && model.stock?.history.length) {
+          e.preventDefault(); model.undo(); redraw();
+        }
+        return;
+      }
+      if (e.code === 'Space' && !e.target.matches('button')) { e.preventDefault(); power(model.drive); }
+      if (e.code === 'KeyF' || e.code === 'Escape') select('Fit');
+      if (e.code === 'KeyC') select(view === 'Cut view' ? 'Fit' : 'Cut view');
+      if (e.code === 'KeyH' || e.code === 'KeyL') toggleHighlights();
+    }
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  }, [dialog, part, ready, highlights, view]);
+
+  const { fixture, process, stock } = model;
+  const panels = Object.values(model.panels);
+  const axes = Object.values(model.axes);
+  const lead = axis => inches ? (axis.spec.pitch/25.4).toFixed(4) : axis.spec.pitch;
+  const pitch = axes.every(axis => lead(axis) === lead(axes[0])) ? lead(axes[0])
+    : axes.map(axis => axis.spec.id + ' ' + lead(axis)).join(' · ');
+  const work = model.workpiece;
+  const { orientation } = process;
+  const summary = work ? ('diameter' in work ? 'Ø' : '') +
+    Object.keys(process.dimensions).map(k => +work[k].toFixed(1)).join(' × ') : 'Load blank';
+  const loose = model.looseSlide;
+  const tail = model.slides.tailstock;
+  const gap = tail && model.toolGap(tail);
+  const contact = Number.isFinite(gap) && (gap >= model.axes.Q.quantum
+    ? 'Tip gap · ' + gap.toFixed(2) + ' mm'
+    : tail.bit ? 'Drill depth · ' + Math.max(0, -gap).toFixed(2) + ' mm' : tail.tool.name + ' seated');
+  const status = model.message || (model.feeding ? 'CNC feed · ' + (model.drive.enabled ? spec.cnc.feedRate : spec.cnc.jogRate) + ' mm/min'
+    : loose ? (loose.released ? contact || 'Drag ' + loose.spec.name.toLowerCase() + ' along bed' : 'Tightening clamp')
+    : !stock ? 'No blank loaded' : !model.secured ? 'Work released'
+    : model.sample ? 'Sample pass'
+    : contact ? contact
+    : stock.volume > 0 ? stock.volume.toFixed(1) + ' mm³ removed'
+    : model.drive.enabled ? 'Feed ' + process.depth + ' − to cut' : 'Ready');
+  const openDialog = name => { model.stop(); redraw(); setDialog(name); };
+  function inspect(piece) {
+    if (piece) model.stop();
+    viewer.current.inspect(piece);
+    setPart(piece);
+  }
+  function deletePart(piece) {
+    model.parts.remove(piece);
+    model.message = '';
+    inspect(null);
+  }
+
+  return <>
+    <header className="topbar">
+      {back}
+      <div className="identity"><h1>{entry.model}</h1><span>{entry.kind}</span></div>
+      <div className="utilities">
+        <button onClick={() => { audio.toggle(); redraw(); }} aria-label="Motor sound" aria-pressed={!!audio.enabled} title="Motor sound">
+          <svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" fill="none" strokeWidth="2">
+            <path d="M3 9v6h4l5 4V5L7 9Z"/><path d={audio.enabled ? 'M16 8q4 4 0 8M19 5q7 7 0 14' : 'M16 9l6 6m0-6-6 6'}/>
+          </svg>
+        </button>
+        <button disabled={!!part} title="Reset controls and keep cuts" onClick={() => { model.reset(); select('Fit'); redraw(); }}>Reset</button>
+        <button aria-label="Help" onClick={() => openDialog('Help')}>?</button>
+      </div>
+    </header>
+    <div className="workspace">
+      <div className="scene">
+        <Terrain/>
+        <Camera view={view} select={select} highlights={highlights} toggleHighlights={toggleHighlights} zoom={by => viewer.current?.zoom(by)}
+          cnc={model.cnc} toggleCnc={() => { model.setCnc(!model.cnc); select('Machine'); redraw(); }}/>
+        <div ref={stage} className="world">
+          <canvas aria-label={part ? 'Part ' + part.id + ' · Drag to rotate, scroll to zoom, click to return' : 'Interactive ' + entry.model} tabIndex={0}/>
+          <div role="tooltip" className="part-tip" hidden><strong/><span/></div>
+        </div>
+        {part && <PartControls key={part.id} {...{ part, inspect, viewer }} parts={model.parts.items} remove={deletePart}/>}
+        {!ready && <div className="loading">{error || 'Loading model…'}</div>}
+        {view === 'Gauge' ? <GaugeControls {...{ model, select, redraw }}/> :
+          model.cnc ? <CncControls model={model} redraw={redraw}/> : view === 'Cabinet' ? <Enclosure panels={panels} redraw={redraw}/> :
+          <div className="footnote"><span>Drag to orbit</span><span>Scroll to zoom</span><span>Hover for actions</span></div>}
+      </div>
+      <aside aria-label="Machine controls">
+        <fieldset disabled={!ready || !!part}>
+          <section>
+            <div className="row section-title">
+              <h2>Axes</h2>
+              <div className="units">{['mm','in'].map((unit, i) => <button key={unit} aria-pressed={inches === !!i}
+                onClick={() => { model.inches = !!i; redraw(); }}>{unit}</button>)}</div>
+              <button onClick={() => { model.zero(); redraw(); }}>Zero all</button>
+            </div>
+            <div className="axis-columns">
+              {axes.map(axis => <AxisColumn key={axis.spec.id} {...{ axis, inches, model, redraw }}/>)}
+            </div>
+            <div className="pitch">{pitch} {inches ? 'in' : 'mm'} / turn · {model.cnc ? spec.cnc.stepsPerTurn + ' steps' : 'Shift ×10'}</div>
+          </section>
+          {Object.values(model.motors).map(motor => <Drive key={motor.spec.id} {...{ motor, power, redraw }}/>)}
+          <section className="setup">
+            <div className="row section-title"><h2>Setup</h2>
+              {!!model.parts.items.length && <button className="parts-button"
+                onClick={() => inspect(model.parts.items.at(-1))}>Parts · {model.parts.items.length}</button>}
+              <small>{stock ? stock.spec.material + ' · mm' : 'Empty'}</small></div>
+            <div className="row setting"><label htmlFor="tool">Tool</label><select id="tool" value={model.tool.name} onChange={e => {
+              model.changeTool(process.tools.find(tool => tool.name === e.target.value)); showWork(); redraw();
+            }}>{process.tools.map(tool => <option key={tool.name}>{tool.name}</option>)}</select></div>
+            <div className="row setting"><span>Blank</span><button className="blank" onClick={() => openDialog('Blank')}>{summary} <span>↗</span></button></div>
+            <div className="row setting stock-actions">
+              <span>{orientation.label} <b>{stock ? stock.flipped ? 'B' : 'A' : '—'}</b></span>
+              <div className="row">
+                <button disabled={!stock} title={orientation.title}
+                  onClick={() => { model.flipStock(); redraw(); }}>{orientation.action}</button>
+                <button disabled={!stock} title="Restore the uncut blank · Undo to recover your work"
+                  onClick={() => { model.resetStock(); redraw(); }}>Reset stock</button>
+              </div>
+            </div>
+            <div className="row setting"><span>{fixture.spec.name}</span>
+              <input type="range" min="0" max="100" aria-label={fixture.spec.name + ' opening'} value={Math.round(fixture.value*100)}
+                disabled={!model.fixturePresent} onChange={e => { model.setFixture(+e.target.value/100); redraw(); }}/>
+              <button disabled={!model.fixturePresent} aria-label="Toggle workholding"
+                onClick={() => { model.setFixture(fixture.target > 0 ? 0 : 1, true); showWork(); redraw(); }}>
+                {model.secured ? 'Clamped' : fixture.moving ? 'Moving' : 'Open'}</button>
+            </div>
+            {Object.values(model.slides).map(slide => <SlideControl key={slide.spec.id} {...{ model, slide, redraw }}
+              show={() => { if (view === 'Cut view' || view === 'Detail') select('Fit'); }}/>)}
+          </section>
+          <section className="pass">
+            <div className="row pass-status">
+              <div className="status" data-ready={!loose && !model.message && model.secured && !!stock}>{status}</div>
+              {!!model.chips?.count && <button className="brush" onClick={() => { model.chips.clear(); redraw(); }}>Clear chips</button>}
+            </div>
+            <div className="row">
+              <button className="primary" disabled={!stock || !model.secured || !!loose || (model.running && !model.sample)}
+                onClick={() => { model.sampleCut(); if (model.sample) showWork(); redraw(); }}>
+                {model.sample ? 'Stop pass' : '▶ Sample cut'}</button>
+              <button disabled={!stock?.history.length} onClick={() => { model.undo(); redraw(); }}>↶ Undo</button>
+            </div>
+          </section>
+        </fieldset>
+      </aside>
+    </div>
+    {dialog && <Modal title={dialog === 'Blank' ? 'Load blank' : entry.model} close={() => setDialog(null)}>
+      {dialog === 'Blank' ? <BlankForm model={model} finish={blank => { model.load(blank); setDialog(null); showWork(); redraw(); }}/>
+        : <Guide model={model}/>}
+    </Modal>}
+  </>;
+}
+createRoot(document.getElementById('workshop')).render(entry ? (spec ? <Workshop/> : <Inspection/>) : <div className="topbar">{back}Machine unavailable</div>);

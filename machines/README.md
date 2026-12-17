@@ -1,0 +1,248 @@
+# Machine catalogue
+
+Each entry in `catalogue.js` describes one machine. Array order determines the
+order in the grid. Both the card and the larger view use the same entry.
+
+| Field | What to supply |
+| --- | --- |
+| `id` | Unique, stable filename stem, e.g. `sherline-5400` |
+| `kind` | Common name in lower case, e.g. `vertical milling machine` |
+| `model` | Maker and model as printed on the machine |
+| `definition` | Optional reference text, omitted from the website views |
+| `azimuth` | Optional initial view in degrees from the front towards +X, default 30 |
+| `elevation` | Optional angle in degrees above horizontal, default 18 |
+
+## Adding a machine
+
+1. Place a self-contained `<id>.glb` in this directory. Use metres, +Y up
+   and +Z towards the viewer. Include just the machine and keep its named
+   subassemblies. The viewer centres the object and fits its full rotation.
+2. Add a transparent 4:3 `<id>.webp` still from the same starting angle for
+   loading and browsers without WebGL. Current posters are 1200 × 900.
+3. Add the entry to `catalogue.js`. Serve the repository root over HTTP and
+   check `/#machines`, including a full rotation and the enlarged view.
+
+An entry without a rig opens a full-page 3D inspection view with orbit, pan,
+zoom and orthographic presets. Catalogue-only edits need no build.
+
+## Making a machine operable
+
+Register the same ID in [definitions.js](../src/workshop/definitions.js). The
+definition names the full model, its machine root, the moving nodes, controls
+and process. It contains configuration only. Each open page creates a separate
+`Machine` with fresh motors, axes, stock and actuators.
+
+Model all parts with local origins at the pivots. Put each moving part under
+its mechanical parent. For example, the chuck carries the jaws and blank.
+The Unimat's full asset includes its cabinet. The lighter preview omits it.
+
+Register each interactive assembly once in `bindings.js`. The closest registered
+ancestor of a mesh controls both pointer actions and its outline. Parts behind
+the cabinet are occluded. Add prompts for new control types in `interactions.js`.
+**H** toggles the idle outlines. Hover or touch and hold to preview an action.
+
+```js
+// A 2 mm pitch, 40-division dial driving a table opposite to tool travel.
+leadscrew('X', 'Table', [-80, 80], 2,
+  travel('Table', 'x', -1), rotation('WheelX', 'x', -1), 40)
+
+// An alternative to a continuously variable spindle with range: [70, 2800].
+spindle({ initial: 900, speeds: [450, 900, 1800],
+  shaft: rotation('Chuck', 'x', -1) })
+```
+
+| Part | Convention |
+| --- | --- |
+| Axis | Travel limits and pitch in mm. Travel and rotation signs refer to increasing tool position. The screw counts integer divisions. Zero changes only the displayed datum. |
+| Stepper | An optional `cnc` definition maps axis IDs to mechanical mounts. `stepsPerTurn` must be a multiple of the dial divisions. `jogRate` and `feedRate` are simulated mm/min per axis. |
+| Clamped slide | A hand-positioned assembly with a separate clamp. Add it to `slides` with its travel node, home position, limits and bolt geometry. The bolt origin is local to the assembly, in mm. |
+| Motor | Unique ID, speed range, discrete RPM list or paired belt speeds, rise and coast times in seconds, shaft node and optional switch and dial. The process selects its drive by ID. |
+| Actuator | Opening runs from 0 to 1. A hinge can drive several leaves with different angles in degrees and start/end fractions. Angles are absolute from the closed pose. |
+| Fixture | Choose step clamps or chuck jaws, their parent node and any stock offset. Removable fixtures leave with the blank. Releasing work stops the drive. |
+| Process | Set the tool mount and calibrate the coordinate mapping. Milling needs the distance from the cutter tip at zero travel to the table. Turning needs the axial tip offset, stock origin in the model and chuck clearance. |
+
+### Sherline 5400 CNC variant
+
+The reference is Sherline's [8540 system and 3D IGS file](https://www.sherline.com/product/8540/),
+its [exploded drawing](https://sherline.com/wp-content/uploads/2016/01/8540_exp_2017.pdf)
+and the [67127 stepper drawing](https://www.sherline.com/wp-content/uploads/2018/12/steps_spec.pdf).
+[stepper.js](../src/workshop/stepper.js) builds the visible hardware on demand.
+The mounting face is `inset` mm behind the manual wheel pivot. The local +Y
+axis points out along the screw. The taper and flange occupy 45.08 mm, with
+the 2-inch wheel face 123.82 mm from the mounting face. X rides on the table.
+Y and Z stay on the base. Cable paths and feed rates are illustrative.
+
+`Machine.setCnc` stops motion and keeps the stock, coordinates and zeroes.
+Each 1.27 mm revolution spans 200 full steps or 50 manual divisions. The same
+integer position drives the slide and wheel in both variants. Use `jog` for
+increments, `command` for a destination in machine coordinates, and `move`
+for direct drags. The sample pass uses its own demonstration timing.
+
+The custom [controller](../src/workshop/controller.js) uses the
+[Pi 5 mechanical drawing](https://pip-assets.raspberrypi.com/categories/892-raspberry-pi-5/documents/RP-008347-DS-1-raspberry-pi-5-mechanical-drawing.pdf)
+for the board envelope. The printed case exposes only the two USB stacks.
+Click the case to zoom in. The dials follow X, Y and Z from left to right.
+Dragging requests a motor position and scrolling jogs the selected increment.
+The screen and sidebar share the same units, zeroes and position formatting.
+
+[Wiring](../src/workshop/wiring.js) connects each motor outlet to a rear DIN
+socket. Define the socket offset, route in base coordinates and optional
+service loop length in mm for each axis. The moving table changes the shape of
+the X loop. The housing and electronics are illustrative, with no controller
+firmware or electrical simulation.
+
+### Unimat 3
+
+Use `twoSpeedSpindle` for a centre-off motor with paired belt speeds. Each
+belt supplies `name`, `slow` and `fast` spindle RPM. The Unimat pairs are from
+the speed plate in the original workshop. Its rocker uses the local hit point
+to select I (Slow), 0 (Off) or II (Fast). The panel and model both call
+`Machine.setPower`. Switching speeds keeps the current pass intact. Space
+restarts the last speed. Belt changes are available at rest.
+
+The Unimat tailstock uses `ClampedSlide`. Its position measures from the chuck
+face to the retracted quill in mm. Q extends the quill independently, so the
+actual gap to an uncut bar is `position - Q - tool reach - bar length`. Unbolt the base,
+drag the body or enter the position, then tighten to enable the spindle.
+Reset returns the assembly to its original clamped position.
+
+The slide's optional `socket` defines a mount, a rack, a feed axis and
+accessories. [attachments.js](../src/workshop/attachments.js) moves the original
+meshes between rack and quill. Click the tool on the rack to fit or swap it,
+then click the fitted tool or its peg to remove it. **Quill** offers the same
+controls outside Cabinet view. Changes stop the spindle and preserve cuts.
+If space is tight, fitting releases the slide, moves it back only as far as
+needed and restores the clamp state. All three leadscrews stay put.
+
+The live centre seats against the bar face or a drilled shoulder. Only its
+point spins. The drill chuck starts empty. Click one of the eight twist
+drills in **Tools** or **Cabinet** to fit it and its chuck. Click a fitted bit
+to return it, leaving the chuck in place. The size selector works in every
+view. Unbolt the tailstock, bring the tip up to the work, tighten, start the
+spindle and feed Q. For the default 82 mm bar with Q retracted, contact is
+at 144 mm with the Ø3 drill or 128 mm with the centre.
+
+The simulated drill set spans Ø1.5–5 mm in half-millimetre steps. Each bit
+specifies its diameter, projection, drilling depth, point length and board
+position. All bits use the same point angle. The stock retains the union of
+the passes. Widening an entrance preserves a deeper pilot hole. The bore
+profile drives the mesh, live centre seating and volume of swarf. Turning
+and drilling share the undo history.
+
+The six cutters in the upper rack fit the cross slide. A swap stops the
+spindle and retracts X. Click the fitted cutter to restore the original
+turning tool. The groover and parting blade cut flat slots of different
+widths. The V and chamfer inserts cut 60° and 90° grooves. The R2 nose
+cuts a rounded recess and the R3 form tool leaves a raised bead.
+[tool-rack.js](../src/workshop/tool-rack.js) moves the same meshes between
+rack and mounts. The insert outline and the swept cut use the same
+`profile(distance, radius)` in [processes.js](../src/workshop/processes.js).
+A profile gives radial setback in mm at an axial distance from the centre
+of the tool. A concave edge also needs the minimum at both ends of a sweep.
+
+For other slides, define `minimum` for the slide's closest approach and
+`axisMax` for motion of adjacent axes towards it. Use the same dimensions for
+both directions. `blankMinimum` checks clearance before a new blank replaces
+the current one. The Unimat clearances are estimates from the 3D model.
+
+### Reversing and resetting stock
+
+In **Setup**, **Reverse** swaps the ends of the Unimat bar. A and B identify
+the exposed end. Both drilled profiles stay with the bar and the jaws close
+on the largest radius in their grip. After a parting cut, only the section
+still in the chuck can be reversed. The displayed length follows that piece.
+
+**Flip over** rotates the Sherline block by 180° about X. The upper face
+changes from A to B or back again. X stays fixed and the front and back
+edges exchange places. Each face has its own height field. A cut stops at
+the opposing surface, so intersecting pockets can open a through hole.
+
+Both actions stop the spindle and feed, retract a cutter at the surface and
+return the fixture to its previous setting. **Reset stock** restores the
+original size and material and clears chips. **Undo** reverses one pass,
+flip or stock reset. It restores the geometry without recreating loose chips.
+
+### Dial indicator
+
+Select Gauge or click the Unimat stand to bring the ball tip onto the bar.
+Drag the dial horizontally to scan at a fixed height and vertically to set
+preload. Drag the upper arm to move both ways or slide the collar on the
+post. Click the face to zero. Lift and Touch preserve the arm height when
+the new surface is in range. Park returns the stand to the cabinet.
+
+[indicator.js](../src/workshop/indicator.js) finds where the spherical tip
+first touches the sampled outer profile. The 2.1 mm radius can bridge
+narrow grooves. The main hand reads 0.01 mm per division relative to zero.
+The small hand shows total plunger travel. With the stand height fixed,
+ΔR gives radial change and Ø estimates diameter from the spindle centreline.
+The stock is concentric, so there is no simulated runout.
+[indicator-mesh.js](../src/workshop/indicator-mesh.js) positions the elbow
+using two fixed arm lengths and drives the plunger and hands from the same
+measurement.
+
+### Loose parts
+
+The Unimat releases the bar beyond the blade when a cut reaches the axis
+or a bore. The sweep removes the entire blade width first. Each piece keeps
+its own turning and drilling profile. On the Sherline, through-cuts trigger
+a connectivity check on the stock mesh. The toe clamps hold the connected
+regions underneath them. Any isolated cutout rests on the table.
+
+Select a loose piece or use **Setup → Parts** to bring it forward in the
+workshop. Drag to rotate and scroll or pinch to zoom. Click again or press
+**Esc** to return the piece to its resting position without moving the
+machine camera. On a turned part, the green ring reads the outside and
+inside diameter at a sample along its length. **Delete part** removes the
+selected piece. Undoing a cut removes the pieces it released and restores
+the original stock. Loose parts are separate from the blank and chips.
+
+[parts.js](../src/workshop/parts.js) loads Rapier locally on first release.
+It steps at 240 Hz on the slowed simulation clock. A released bar inherits
+the visible spindle speed. Contact uses cylindrical sections, box envelopes
+for mill cutouts, and simplified surfaces for the bench, bed and moving
+slides. The inspector renders the sampled surfaces independently of these
+collision shapes. The tab saves the pieces and their poses while space
+allows, prioritising the work in the machine if storage fills up.
+
+### Chips and swarf
+
+Each stock sweep returns the volume removed and the volume-weighted contact
+position on the original surface. No new material means no chips. A process
+can supply a profile in [chips.js](../src/workshop/chips.js) with a `launch`
+function, support surfaces, and a set of curl sizes. Origins and velocities
+are in the stationary machine frame, in mm and mm/s. The table carries chips
+on the mill. The saddle, cross slide and cabinet tray catch chips on the lathe.
+
+The simulation uses gravity, drag, damped bounces and a slowed visual clock.
+Chip counts sample the removed volume and are capped. Contact uses simplified
+surfaces and ignores chip-to-chip collisions. [chip-mesh.js](../src/workshop/chip-mesh.js)
+draws three instanced ribbon shapes and their contact shadows. **Clear chips**
+preserves the workpiece and undo history. Changing views preserves the swarf.
+Reloading the page clears it.
+
+### Implementation and checks
+
+The mechanics in [mechanics.js](../src/workshop/mechanics.js) and the commands
+in [machine.js](../src/workshop/machine.js) run independently of React and WebGL.
+[bindings.js](../src/workshop/bindings.js) maps the same controls to named GLB
+nodes. [processes.js](../src/workshop/processes.js) defines tools, blank dimensions,
+coordinates, sample paths and basic clearance checks. For a new cutting process,
+provide a stock model in [stock.js](../src/workshop/stock.js) and the matching
+geometry in [stock-mesh.js](../src/workshop/stock-mesh.js) and
+[tooling.js](../src/workshop/tooling.js).
+
+Run `npm test` to check the actual model nodes, directions, stops, cutting and
+undo. Rebuild with `npm run build`, open the card, check the tool touches the
+expected datum, and run a sample cut.
+
+## Simulation scope
+
+The Sherline 5400 and EMCO Unimat 3 use the earlier Machine shop reconstructions,
+including the estimated cabinet geometry and quill travel. Visual spindle speed
+is capped to reduce aliasing. The mill samples two height fields and the lathe
+samples a radius profile. Collision checks are limited. Neither backlash nor
+cutting forces are modelled. These are illustrative models.
+
+When leaving a machine, the tab retains the setup, workpiece and latest undo
+if session storage is available. Motors always resume stopped. Reset preserves
+the cuts. Use **Reset stock** to start with a fresh blank of the same size.

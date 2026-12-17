@@ -1,0 +1,24 @@
+{
+  "name": "usefulartsorg",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test",
+    "start": "python3 -m http.server 8000 --bind 127.0.0.1"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "0.12.0",
+    "@fontsource/barlow-condensed": "5",
+    "@fontsource/league-gothic": "5",
+    "@fontsource/newsreader": "5",
+    "@fontsource/share-tech-mono": "5",
+    "@fontsource/shippori-mincho-b1": "^5.3.1",
+    "react": "19.2.4",
+    "react-dom": "19.2.4",
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
+  }
+}

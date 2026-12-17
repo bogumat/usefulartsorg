@@ -1,0 +1,434 @@
+import {
+  ACESFilmicToneMapping, Box3, CanvasTexture, DirectionalLight, GLTFLoader, Mesh,
+  MeshBasicMaterial, MeshoptDecoder, OrbitControls, OrthographicCamera, PlaneGeometry,
+  PMREMGenerator, Raycaster, RoomEnvironment, Scene, Vector2, Vector3, WebGLRenderer,
+} from '../three.js';
+import { createPartInspection } from './part-inspection.js';
+import { bindMachine } from './bindings.js';
+import { createHighlights } from './highlights.js';
+import { actionHint, controlFor, shouldActivate } from './interactions.js';
+import { clamp, mm, tau } from './mechanics.js';
+
+const vector = (...args) => new Vector3(...args);
+const degrees = angle => tau * angle / 360;
+
+function floorShadow(base) {
+  const bounds = new Box3().setFromObject(base, true);
+  const size = bounds.getSize(vector()), centre = bounds.getCenter(vector());
+  const image = document.createElement('canvas');
+  image.width = image.height = 128;
+  const ctx = image.getContext('2d');
+  const gradient = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gradient.addColorStop(0, '#000e'); gradient.addColorStop(.6, '#0006'); gradient.addColorStop(1, '#0000');
+  ctx.fillStyle = gradient; ctx.fillRect(0, 0, 128, 128);
+  const mesh = new Mesh(new PlaneGeometry(size.x * 1.45, size.z * 1.5),
+    new MeshBasicMaterial({ map: new CanvasTexture(image), transparent: true, depthWrite: false }));
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.set(centre.x, bounds.min.y - .001, centre.z);
+  return mesh;
+}
+
+function workshopLighting(canvas, scene) {
+  const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.toneMapping = ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.22;
+  const room = new RoomEnvironment(), pmrem = new PMREMGenerator(renderer);
+  const environment = pmrem.fromScene(room, .035);
+  scene.environment = environment.texture;
+  room.dispose(); pmrem.dispose();
+  const key = new DirectionalLight(0xfff4df, 2.2), rim = new DirectionalLight(0xffdec0, 3.1);
+  key.position.set(-4, 6, 4); rim.position.set(4, 4, -3);
+  scene.add(key, rim);
+  return { renderer, environment };
+}
+
+export async function createViewer(container, machine, actions) {
+  const { spec } = machine;
+  const canvas = container.querySelector('canvas');
+  const scene = new Scene();
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  const { scene: model } = await loader.loadAsync('./machines/' + spec.asset + '.glb');
+  const rig = spec.process ? bindMachine(model, machine)
+    : { base: model, targets: new Map(), update() { model.updateMatrixWorld(true); }, showCabinet() {} };
+  const { renderer } = workshopLighting(canvas, scene);
+  const shadow = floorShadow(rig.base);
+  scene.add(model, shadow);
+  const camera = new OrthographicCamera(-1, 1, 1, -1, .001, 12);
+  const controls = new OrbitControls(camera, canvas);
+  controls.minZoom = .28; controls.maxZoom = 18;
+  controls.zoomToCursor = true;
+  const highlight = spec.process && createHighlights(renderer, model, rig.targets);
+  const tooltip = container.querySelector('.part-tip');
+  let hover, held, pointer, focused, inspection, tap;
+  controls.addEventListener('change', () => { clearHover(); actions.redraw(); });
+  let width, height, framing, current = 'Machine', overview = 'Machine', highlights = true;
+
+  // Compute the tight bounds in view space once per preset, not per frame.
+  function projectedBounds(cabinet) {
+    const bounds = new Box3(), point = vector();
+    const inverse = camera.quaternion.clone().invert();
+    function expand(child) {
+      if (!child.isMesh || child.isInstancedMesh) return;
+      const attr = child.geometry.attributes.position;
+      for (let i = 0; i < attr.count; i++) {
+        point.fromBufferAttribute(attr, i).applyMatrix4(child.matrixWorld).applyQuaternion(inverse);
+        bounds.expandByPoint(point);
+      }
+    }
+    if (cabinet) {
+      // The doors are widest when open, but swing towards the camera midway.
+      rig.update(1);
+      model.traverseVisible(expand);
+      rig.update(.5);
+      for (const panel of spec.enclosure.panels) rig.node(panel.links[0].node).traverseVisible(expand);
+      rig.update();
+    } else rig.base.traverseVisible(expand);
+    return { centre: bounds.getCenter(vector()).applyQuaternion(camera.quaternion), size: bounds.getSize(vector()) };
+  }
+  function resize() {
+    width = Math.max(1, container.clientWidth);
+    height = Math.max(1, container.clientHeight);
+    renderer.setSize(width, height, false);
+    const aspect = width / height;
+    const h = Math.max(framing.y, framing.x / aspect);
+    camera.left = -h * aspect / 2; camera.right = -camera.left;
+    camera.top = h / 2; camera.bottom = -camera.top;
+    camera.updateProjectionMatrix();
+    actions.redraw();
+  }
+  function view(name, focusObject) {
+    clearHover();
+    // Close-ups isolate the work or wheel. Fit returns to the selected assembly.
+    if (name === 'Park') { machine.gauge.reset(); name = 'Fit'; }
+    if (name === 'Gauge') machine.gauge.deploy(machine.stock);
+    if (name === 'Fit') name = overview;
+    if (name === 'Cabinet' || name === 'Machine') overview = name;
+    current = name;
+    const cabinet = name === 'Cabinet' || name === 'Tools';
+    rig.showCabinet(cabinet, name === 'Tools');
+    shadow.visible = !cabinet;
+    rig.update();
+    const cut = name === 'Cut view';
+    const angles = { Gauge: spec.gauge?.camera, Tools: spec.toolRack?.camera, Front: [0, 0], Right: [90, 0], Top: [0, 89.95], Cabinet: spec.enclosure?.camera, 'Cut view': spec.process?.cutAngles };
+    if (machine.cnc && spec.cnc.controller) {
+      angles.Controller = [spec.cnc.controller.yaw + 7, 47];
+      angles.Machine = spec.cnc.controller.overview;
+    }
+    const [az, el] = (angles[name] ?? spec.camera).map(degrees);
+    const direction = vector(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
+    if (focusObject) {
+      // Look towards the face of each dial, with a small oblique angle for depth.
+      const component = rig.targets.get(focusObject).component.spec;
+      const outward = vector();
+      outward[(component.wheel ?? component.dial).axis] = 1;
+      outward.transformDirection(focusObject.matrixWorld);
+      direction.multiplyScalar(.30).add(outward).normalize();
+    }
+    camera.position.copy(direction);
+    camera.lookAt(0, 0, 0);
+    if (name === 'Gauge') {
+      controls.target.copy(rig.base.localToWorld(vector(...spec.gauge.focus).multiplyScalar(mm)));
+      framing = vector(...spec.gauge.frame).multiplyScalar(mm);
+    } else if (name === 'Tools') {
+      controls.target.copy(rig.node(spec.toolRack.node).localToWorld(vector(...spec.toolRack.focus).multiplyScalar(mm)));
+      framing = vector(.108, .234);
+    } else if (name === 'Controller') {
+      const face = rig.node('Controller face');
+      controls.target.copy(face.localToWorld(vector(0, 2, 0)));
+      framing = vector(.25, .222);
+    } else if (cut || focusObject) {
+      const focus = spec.process.focus(machine.workpiece ?? machine.blank);
+      const centre = focusObject ? focusObject.getWorldPosition(vector()) :
+        rig.node(focus.node).localToWorld(vector(...focus.offset).multiplyScalar(mm));
+      controls.target.copy(centre);
+      framing = focusObject ? vector(.107, .092) : vector(focus.span * mm, .128);
+    } else {
+      const { centre, size } = projectedBounds(cabinet);
+      controls.target.copy(centre);
+      framing = size.multiplyScalar(cabinet ? 1.12 : 1.27);
+    }
+    camera.position.copy(controls.target).addScaledVector(direction, 2);
+    camera.zoom = 1;
+    resize();
+    controls.update();
+    actions.view(name);
+  }
+
+  function clearHover(redraw = true) {
+    if (hover && redraw) actions.redraw();
+    pointer = hover = null;
+    canvas.style.cursor = '';
+    if (tooltip) tooltip.hidden = true;
+  }
+  function showHint(action, point) {
+    const [title, instruction] = actionHint(action, current);
+    const heading = tooltip.firstElementChild, description = tooltip.lastElementChild;
+    if (heading.textContent !== title) heading.textContent = title;
+    if (description.textContent !== instruction) description.textContent = instruction;
+    tooltip.hidden = false;
+    const rect = canvas.getBoundingClientRect();
+    const x = point.clientX - rect.left, y = point.clientY - rect.top;
+    const w = tooltip.offsetWidth, h = tooltip.offsetHeight;
+    const left = x + w + 22 < width ? x + 16 : x - w - 16;
+    const top = y > h + 22 ? y - h - 16 : y + 20;
+    tooltip.style.transform = 'translate(' + Math.round(clamp(left, 6, width - w - 6)) + 'px,'
+      + Math.round(clamp(top, 6, height - h - 6)) + 'px)';
+  }
+  function hoverAt(event, redraw = true) {
+    const hit = pick(event);
+    if (!hit) { clearHover(redraw); return; }
+    if (hit.kind === 'controller' && current === 'Controller') {
+      clearHover(redraw);
+      canvas.style.cursor = 'zoom-out';
+      return;
+    }
+    if (redraw && hover?.object !== hit.object) actions.redraw();
+    hover = hit;
+    pointer = { clientX: event.clientX, clientY: event.clientY };
+    const { kind, component } = hit;
+    canvas.style.cursor = kind === 'slide' && !component.released ? 'not-allowed'
+      : kind === 'indicator' || kind === 'arm' ? 'move'
+      : kind === 'collar' || kind === 'probe' ? 'ns-resize'
+      : kind === 'power' || kind === 'bolt' || ['controller', 'attachment', 'bit', 'cutter', 'part'].includes(kind) ? 'pointer'
+      : kind === 'panel' && component.spec.drag[1] ? 'ns-resize' : 'ew-resize';
+    showHint(hit, pointer);
+  }
+
+  const ray = new Raycaster();
+  ray.layers.enable(1);
+  function pick(event) {
+    if (inspection?.active) return;
+    const rect = canvas.getBoundingClientRect();
+    ray.setFromCamera(new Vector2((event.clientX - rect.left) / width * 2 - 1, 1 - (event.clientY - rect.top) / height * 2), camera);
+    for (const hit of ray.intersectObject(current === 'Cabinet' || current === 'Tools' ? model : rig.base)) {
+      let object = hit.object;
+      while (object?.visible) object = object.parent;
+      if (object) continue;
+      const control = controlFor(hit.object, rig.targets);
+      // Resolve a click in the switch's own coordinates so orbiting the
+      // camera or tilting the rocker never swaps its two ends.
+      const contact = control?.kind === 'power' && control.component.spec.power.contact;
+      if (contact) return { ...control, mode: contact(control.object.worldToLocal(hit.point)) };
+      return control;
+    }
+  }
+  function activate(action) {
+    const { kind, component } = action;
+    if (kind === 'part') actions.inspect(component);
+    else if (kind === 'controller') view(current === 'Controller' ? 'Fit' : 'Controller');
+    else if (kind === 'encoder') view('Controller');
+    else if (kind === 'power') actions.power(component, action.mode);
+    else if (kind === 'bolt') machine.toggleClamp(component);
+    else if (component === machine.gauge) {
+      if (current !== 'Gauge') view('Gauge');
+      else if (kind === 'indicator') component.zero(machine.stock);
+      else if (kind !== 'collar') component.toggleProbe(machine.stock);
+    }
+    else if (kind === 'bit') machine.selectBit(component.slide, component.spec);
+    else if (kind === 'cutter') machine.selectCutter(component.spec);
+    else if (kind === 'attachment') machine.toggleAttachment(component.slide, component.spec);
+    else if (kind === 'slide') machine.moveSlide(component, component.position);
+    else if (kind === 'panel') component.set(component.target > .5 ? 0 : 1, true);
+    else if (kind === 'grip') machine.setFixture(component.target > 0 ? 0 : 1, true);
+    else view('Detail', action.object);
+    actions.redraw();
+  }
+  // Operating controls are also in the sidebar. Retain keyboard access to
+  // the model-only wheel and dial close-ups without permanent labels.
+  for (const action of rig.targets.values()) {
+    if (action.kind !== 'axis' && action.kind !== 'speed') continue;
+    const button = document.createElement('button');
+    button.className = 'inspect-control';
+    button.textContent = 'Inspect ' + actionHint(action)[0];
+    button.addEventListener('focus', () => { clearHover(); focused = action; actions.redraw(); });
+    button.addEventListener('blur', () => { focused = null; actions.redraw(); });
+    button.addEventListener('click', () => { button.blur(); activate(action); });
+    container.append(button);
+  }
+  // Project a millimetre of travel through the current orthographic camera.
+  // The displacement follows the ways even after orbiting or zooming.
+  function slideProjection(slide) {
+    const { node, axis, sign } = slide.spec.travel;
+    const body = rig.node(node);
+    const start = body.position.clone(), end = start.clone();
+    end[axis] += sign * mm;
+    body.parent.localToWorld(start).project(camera);
+    body.parent.localToWorld(end).project(camera);
+    const x = (end.x - start.x) * width / 2, y = (start.y - end.y) * height / 2;
+    const lengthSq = x * x + y * y;
+    return (dx, dy) => lengthSq < .01 ? dx : (dx * x + dy * y) / lengthSq;
+  }
+  // Resolve a pointer drag in the vertical plane through the spindle.
+  // Use the projected axes for an edge-on view where the plane collapses.
+  function gaugeDrag(gauge, kind) {
+    const screen = (x,y) => rig.base.localToWorld(vector(x*mm, y*mm, 0)).project(camera);
+    const origin = screen(0,0);
+    const u = screen(1,0).sub(origin), v = screen(0,1).sub(origin);
+    const det = u.x*v.y - u.y*v.x;
+    let start, horizontal;
+    return (dx, dy) => {
+      if (!start) {
+        gauge.deploy(machine.stock);
+        start = { station: gauge.station, height: gauge.height, collar: gauge.collar };
+        horizontal = Math.abs(dx) > Math.abs(dy);
+      }
+      const a = dx*2/width, b = dy*2/height;
+      const scale = (camera.top - camera.bottom) / (height*camera.zoom*mm);
+      const edge = Math.abs(det) < .1 * (2 / (height*scale)) ** 2;
+      const x = edge ? dx*scale : (a*v.y - b*v.x)/det;
+      const y = edge ? dy*scale : (b*u.x - a*u.y)/det;
+      if (kind === 'collar') gauge.setCollar(start.collar + y);
+      else {
+        // Keep the preload stable when sweeping the face sideways.
+        const traverse = kind === 'arm' || (kind === 'indicator' && horizontal);
+        const lift = kind === 'arm' || !traverse;
+        gauge.move(machine.stock, start.station + (traverse ? x : 0), start.height + (lift ? y : 0));
+      }
+    };
+  }
+  function start(event, action) {
+    if (!action || !event.isPrimary || event.button !== 0) return;
+    const el = event.currentTarget, { kind, component } = action;
+    // The case can be clicked to inspect, or dragged to orbit as usual.
+    if (kind !== 'controller') {
+      event.stopImmediatePropagation();
+      event.preventDefault();
+      held = action;
+    }
+    if (event.pointerType === 'touch') showHint(action, event);
+    actions.redraw();
+    const startX = event.clientX, startY = event.clientY;
+    const initial = component.position ?? component.value ?? component.target;
+    const dragGauge = component === machine.gauge && gaugeDrag(component, kind);
+    const slideDelta = kind === 'slide' || kind === 'bolt' ? slideProjection(component) : null;
+    // A tangential motion around the rim turns the wheel through the actual
+    // swept angle. A drag from the hub uses linear travel.
+    const rotary = kind === 'axis' || kind === 'speed' || kind === 'encoder';
+    let turn, centreX, centreY, radius, previous, total = 0, facing = 1;
+    if (rotary) {
+      const rect = canvas.getBoundingClientRect();
+      const point = action.object.localToWorld(vector(0,0,kind === 'encoder' ? 13 : 0)).project(camera);
+      centreX = rect.left + (1 + point.x) * width / 2;
+      centreY = rect.top + (1 - point.y) * height / 2;
+      radius = Math.hypot(startX - centreX, startY - centreY);
+      previous = Math.atan2(startY - centreY, startX - centreX);
+      const normal = vector();
+      normal[kind === 'encoder' ? 'z' : (component.spec.wheel ?? component.spec.dial).axis] = 1;
+      facing = normal.transformDirection(action.object.matrixWorld).dot(camera.getWorldDirection(vector())) > 0 ? -1 : 1;
+    }
+    let moved = false;
+    el.setPointerCapture(event.pointerId);
+
+    const move = e => {
+      if (e.pointerId !== event.pointerId) return;
+      if (kind !== 'controller') e.stopImmediatePropagation();
+      const dx = e.clientX - startX, dy = startY - e.clientY;
+      if (!moved && Math.hypot(dx, dy) < 3) return;
+      if (!moved) clearHover();
+      moved = true;
+      const delta = Math.abs(dx) > Math.abs(dy) ? dx : dy;
+      if (rotary) {
+        const angle = Math.atan2(e.clientY - centreY, e.clientX - centreX);
+        total += Math.atan2(Math.sin(angle - previous), Math.cos(angle - previous));
+        previous = angle;
+        turn ??= radius > 9 && Math.abs(total) * radius > (current === 'Detail' || kind === 'encoder' ? .56 : .81) * Math.hypot(dx, dy);
+      }
+      if (dragGauge) dragGauge(dx, dy);
+      else if (slideDelta) {
+        machine.moveSlide(component, initial + slideDelta(dx, dy));
+      } else if (kind === 'axis' || kind === 'encoder') {
+        const axis = component.spec;
+        const revolutions = turn ? total * facing / tau : delta / 44;
+        const travel = revolutions * axis.pitch * (e.shiftKey ? 10 : 1);
+        if (kind === 'encoder') machine.command(axis.id, initial + travel);
+        else machine.move(axis.id, initial + travel * axis.clockwise);
+      } else if (kind === 'speed') {
+        const { range, dial } = component.spec;
+        const fraction = turn ? total * facing / dial.sweep : delta / 215;
+        component.setSpeed(initial + fraction * (range[1] - range[0]));
+      } else if (kind === 'panel') {
+        const [x, y] = component.spec.drag;
+        component.set(initial + (x * dx + y * dy) / clamp(width * .24, 105, 240));
+      } else if (kind === 'grip') machine.setFixture(initial + delta / 120);
+      actions.redraw();
+    };
+    const end = e => {
+      if (e.pointerId !== event.pointerId) return;
+      held = null;
+      clearHover();
+      actions.redraw();
+      el.removeEventListener('pointermove', move, true);
+      el.removeEventListener('pointerup', end, true);
+      el.removeEventListener('lostpointercapture', end);
+      if (shouldActivate(event, e, moved)) activate(action);
+      if (e.type === 'pointerup' && e.pointerType !== 'touch' && (moved || (!rotary && kind !== 'controller'))) hoverAt(e);
+    };
+    el.addEventListener('pointermove', move, true);
+    el.addEventListener('pointerup', end, true);
+    el.addEventListener('lostpointercapture', end);
+  }
+  canvas.addEventListener('pointerdown', e => {
+    if (inspection?.active) {
+      tap = !controls.enabled && e.isPrimary && e.button === 0 ? e : null;
+      return;
+    }
+    start(e, pick(e));
+  }, true);
+  canvas.addEventListener('pointerup', e => {
+    if (tap?.pointerId === e.pointerId && shouldActivate(tap, e, false)) actions.inspect(null);
+    tap = null;
+  });
+  canvas.addEventListener('pointercancel', () => { tap = null; });
+  canvas.addEventListener('pointermove', e => {
+    if (tap && Math.hypot(e.clientX - tap.clientX, e.clientY - tap.clientY) > 3) tap = null;
+    if (!e.buttons && e.pointerType !== 'touch' && highlight) hoverAt(e);
+  });
+  canvas.addEventListener('pointerleave', () => clearHover());
+  container.addEventListener('wheel', e => {
+    const hit = pick(e);
+    if (!hit || !['axis','speed','encoder'].includes(hit.kind)) return;
+    e.stopPropagation(); e.preventDefault();
+    const control = hit.component, dir = -Math.sign(e.deltaY || e.deltaX);
+    if (hit.kind === 'speed') control.setSpeed(control.target + dir * (e.shiftKey ? 100 : 10));
+    else if (hit.kind === 'encoder') machine.jog(control.spec.id, dir, true);
+    else machine.move(control.spec.id, control.position + dir * (e.shiftKey ? control.spec.pitch : control.increment));
+    actions.redraw();
+  }, { capture: true, passive: false });
+
+  view('Machine');
+  const observer = new ResizeObserver(resize);
+  observer.observe(container);
+  return {
+    view,
+    inspect(part) {
+      clearHover();
+      tap = null;
+      if (part) {
+        inspection ??= createPartInspection(renderer, scene, camera, actions.redraw);
+        inspection.show(rig.partMesh(part), part);
+      } else inspection.close();
+      controls.enabled = !part;
+      actions.redraw();
+    },
+    section(i) { inspection?.section(i); },
+    setHighlights(value) { highlights = value; actions.redraw(); },
+    zoom(factor) {
+      camera.zoom = clamp(camera.zoom * factor, controls.minZoom, controls.maxZoom);
+      camera.updateProjectionMatrix(); actions.redraw();
+    },
+    render() {
+      // Inspect the rack with an open sight line, preserving the door settings.
+      rig.update(current === 'Tools' ? 1 : undefined);
+      camera.updateMatrixWorld();
+      inspection?.prepare(performance.now());
+      renderer.render(scene, camera);
+      if (inspection?.active) {
+        inspection.draw();
+        return;
+      }
+      if (hover && !held) hoverAt(pointer, false);
+      if (highlight) highlight(camera, highlights, held || hover || focused);
+    },
+  };
+}

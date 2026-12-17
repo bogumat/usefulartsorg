@@ -1,0 +1,90 @@
+import { FullScreenQuad, MeshBasicMaterial, ShaderMaterial, Vector2, WebGLRenderTarget } from '../three.js';
+import { controlFor } from './interactions.js';
+
+// A depth-tested mask keeps edges on the visible silhouettes, including when
+// a door hides the lathe. R = small control, G = large assembly, B = hover.
+// Adjacent meshes on one control share a value so their seams stay unlit.
+export function createHighlights(renderer, model, targets) {
+  const mask = new WebGLRenderTarget(1, 1, { samples: 4, depthBuffer: true });
+  const size = new Vector2();
+  const pixel = new Vector2();
+  const paint = color => new MeshBasicMaterial({ color, toneMapped: false });
+  const background = paint(0x000000), small = paint(0xff0000), large = paint(0x00ff00), hot = paint(0x0000ff);
+  // Keep neighbouring panels distinct even with the cabinet closed. Hinged
+  // leaves belonging to the same door move and highlight as one assembly.
+  const panels = new Map();
+  for (const { kind, component } of targets.values()) {
+    if (kind === 'panel' && !panels.has(component)) {
+      const material = paint(0x00ff00);
+      material.color.g = (1 + panels.size % 3) / 3;
+      panels.set(component, material);
+    }
+  }
+  function colourFor(action, enabled, hover) {
+    if (!action) return background;
+    if (hover?.component === action.component && hover.kind === action.kind) return hot;
+    if (!enabled || action.kind === 'controller') return background;
+    if (action.kind === 'panel') return panels.get(action.component);
+    return action.kind === 'slide' ? large : small;
+  }
+  const quad = new FullScreenQuad(new ShaderMaterial({
+    transparent: true, depthTest: false, depthWrite: false,
+    uniforms: { mask: { value: mask.texture }, pixel: { value: pixel } },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = vec4(position.xy, 0., 1.);
+      }`,
+    fragmentShader: `
+      uniform sampler2D mask;
+      uniform vec2 pixel;
+      varying vec2 vUv;
+      void main() {
+        vec3 fill = texture2D(mask, vUv).rgb;
+        vec3 lo = fill, hi = fill;
+        for (int i = 0; i < 8; i++) {
+          float angle = float(i) * .78539816;
+          vec3 nearMask = texture2D(mask, vUv + pixel * vec2(cos(angle), sin(angle))).rgb;
+          lo = min(lo, nearMask);
+          hi = max(hi, nearMask);
+        }
+        vec3 edge = hi - lo;
+        float outline = min(.75, edge.g * 2.25);
+        float idle = max(.88 * edge.r + .13 * fill.r, outline + .035 * step(.15, fill.g));
+        float hoverAlpha = min(1., edge.b + .22 * fill.b);
+        vec3 amber = vec3(1., .56, .12);
+        vec3 mint = vec3(.31, 1., .68);
+        gl_FragColor = vec4(mix(amber, mint, smoothstep(.0, .25, hi.b)), max(hoverAlpha, idle));
+      }`,
+  }));
+
+  const saved = new Map();
+  return function draw(camera, enabled, hover) {
+    if (!enabled && !hover) return;
+    renderer.getDrawingBufferSize(size);
+    mask.setSize(size.x, size.y);
+    pixel.set(1 / size.x, 1 / size.y).multiplyScalar(renderer.getPixelRatio() * .95);
+    const previous = renderer.getRenderTarget();
+    try {
+      model.traverseVisible(mesh => {
+        if (!mesh.isMesh) return;
+        saved.set(mesh, mesh.material);
+        mesh.material = colourFor(controlFor(mesh, targets), enabled, hover);
+      });
+      renderer.setRenderTarget(mask);
+      renderer.render(model, camera);
+    } finally {
+      for (const [mesh, material] of saved) mesh.material = material;
+      saved.clear();
+      renderer.setRenderTarget(previous);
+    }
+    const clear = renderer.autoClear;
+    try {
+      renderer.autoClear = false;
+      quad.render(renderer);
+    } finally {
+      renderer.autoClear = clear;
+    }
+  };
+}

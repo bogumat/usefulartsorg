@@ -1,0 +1,49 @@
+// Both the screen mask and ray picking use the nearest registered part.
+// A wheel and clamp bolt, for instance, are nested inside a sliding body.
+export function controlFor(object, targets) {
+  for (let part = object; part; part = part.parent) {
+    const action = targets.get(part);
+    if (action) return action;
+  }
+}
+
+// Holding a finger down is the touch equivalent of hovering.
+export function shouldActivate(start, end, moved) {
+  if (moved || end.type !== 'pointerup') return false;
+  return start.pointerType !== 'touch' || end.timeStamp - start.timeStamp < 400;
+}
+
+export function actionHint({ kind, component, mode }, view) {
+  const { spec } = component;
+  if (['indicator', 'arm', 'collar', 'probe'].includes(kind) && view !== 'Gauge') {
+    return [spec.name, component.active ? 'Click to inspect · Drag to adjust' : 'Click to measure the bar'];
+  }
+  switch (kind) {
+    case 'part': return [component.stock.spec.material + ' · Part ' + component.id, 'Click to inspect or delete'];
+    case 'indicator': return [spec.name, 'Drag across or up · Click to zero'];
+    case 'collar': return ['Stand collar', 'Drag up or down along the post'];
+    case 'arm': return ['Indicator arm', 'Drag to position · Click to lift or seat'];
+    case 'probe': return ['Contact tip', 'Drag vertically · Click to lift or seat'];
+    case 'bit': return [spec.name, component.slide.bit === spec ? 'Click to return to rack'
+      : component.slide.tool?.bits ? 'Click to fit in drill chuck' : 'Click to fit chuck and drill'];
+    case 'cutter': return [spec.name, component.machine.tool === spec
+      ? 'Click to restore turning tool' : 'Click to fit on cross slide'];
+    case 'attachment': return [spec.name, component.slide.tool === spec
+      ? 'Click to return to rack' : component.slide.tool ? 'Click to swap tailstock tools' : 'Click to fit to tailstock'];
+    case 'controller': return ['CNC · Raspberry Pi 5', 'Click to toggle close-up'];
+    case 'encoder': return [spec.id + ' · Jog dial', 'Drag to turn · Scroll to jog'];
+    case 'axis': return [spec.id + ' · ' + spec.name, 'Drag to feed · Click to inspect'];
+    case 'speed': return [spec.name + ' speed', 'Drag to set RPM · Click to inspect'];
+    case 'power': {
+      if (!spec.positions) return [spec.name, component.enabled ? 'Click to stop' : 'Click to start'];
+      const position = spec.positions.find(p => p.mode === mode);
+      const name = spec.name + ' · ' + position.label;
+      if (mode === 'off') return [name, 'Click to stop'];
+      return [name, 'Click for ' + component.belt[mode] + ' RPM'];
+    }
+    case 'grip': return [spec.name, (component.target > 0 ? 'Click to clamp' : 'Click to release') + ' · Drag to adjust'];
+    case 'panel': return [spec.name, (component.target > .5 ? 'Click to close' : 'Click to open') + ' · Drag to adjust'];
+    case 'slide': return [spec.name, component.released ? 'Drag along the bed' : 'Unbolt the base to slide'];
+    case 'bolt': return [spec.name + ' clamp', component.released ? 'Click to tighten · Drag to slide' : 'Click to unbolt'];
+  }
+}
