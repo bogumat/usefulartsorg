@@ -43,8 +43,9 @@ await copyFile('node_modules/react/LICENSE', 'assets/react-LICENSE.txt');
 const css = fonts + await readFile(output + '/site.css', 'utf8') + await readFile(output + '/field.css', 'utf8');
 const { code } = await transform(css, { loader: 'css', minify: true });
 await writeFile('assets/eva.css', code);
+const sharedAssets = ['favicon.ico', 'favicon.svg', 'assets/eva.css'];
 let page = html;
-for (const asset of ['assets/eva.css', 'site.css', 'gallery.js', 'assets/field.js']) {
+for (const asset of [...sharedAssets, 'site.css', 'gallery.js', 'assets/field.js']) {
   const version = createHash('sha256').update(await readFile(asset)).digest('hex').slice(0, 10);
   page = page.replace('./' + asset + '"', './' + asset + '?v=' + version + '"');
 }
@@ -72,7 +73,7 @@ await build({
   }}],
 });
 let workshop = await readFile('src/machine.html', 'utf8');
-for (const asset of ['assets/eva.css', 'workshop.css', 'assets/workshop.js']) {
+for (const asset of [...sharedAssets, 'workshop.css', 'assets/workshop.js']) {
   workshop = workshop.replace('./' + asset + '"', './' + asset + '?v=' + await hash(asset) + '"');
 }
 await writeFile('machine.html', workshop);
