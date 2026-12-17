@@ -131,7 +131,7 @@ export async function createViewer(container, machine, actions) {
     const cut = name === 'Cut view';
     const angles = { Gauge: spec.gauge?.camera, Tools: spec.toolRack?.camera, Front: [0, 0], Right: [90, 0], Top: [0, 89.95], Cabinet: spec.enclosure?.camera, 'Cut view': spec.process?.cutAngles, 'Print view': [9, 8], Display: [0,25], Rear: [166,10] };
     if (machine.cnc && spec.cnc.controller) {
-      angles.Controller = [spec.cnc.controller.yaw + 7, 47];
+      angles.Controller = [spec.cnc.controller.yaw + 11, 38];
       angles.Machine = spec.cnc.controller.overview;
       angles['Cut view'] = [4, 52];
     }
@@ -164,8 +164,8 @@ export async function createViewer(container, machine, actions) {
       framing = vector(...(spec.toolRack.frame ?? [108,234])).multiplyScalar(mm);
     } else if (name === 'Controller') {
       const face = rig.node('Controller face');
-      controls.target.copy(face.localToWorld(vector(0, 2, 0)));
-      framing = vector(.25, .222);
+      controls.target.copy(face.localToWorld(vector(19, 1, 0)));
+      framing = vector(.29, .213);
     } else if (cut || focusObject) {
       const focus = spec.process.focus(machine.workpiece ?? machine.blank);
       const centre = focusObject ? focusObject.getWorldPosition(vector()) :
@@ -222,11 +222,17 @@ export async function createViewer(container, machine, actions) {
       canvas.style.cursor = 'zoom-out';
       return;
     }
+    if (hit.kind === 'cncScreen' && current === 'Controller') {
+      clearHover(redraw);
+      canvas.style.cursor = machine.usb.locked ? 'default' : 'pointer';
+      return;
+    }
     if (redraw && hover?.object !== hit.object) actions.redraw();
     hover = hit;
     pointer = { clientX: event.clientX, clientY: event.clientY };
     const { kind, component } = hit;
-    canvas.style.cursor = kind === 'slide' && !component.released ? 'not-allowed'
+    canvas.style.cursor = ['usbStick','usbPort','cncScreen'].includes(kind) ? component.locked ? 'not-allowed' : 'pointer'
+      : kind === 'slide' && !component.released ? 'not-allowed'
       : kind === 'indicator' || kind === 'arm' ? 'move'
       : kind === 'collar' || kind === 'probe' ? 'ns-resize'
       : kind === 'travel' ? component.spec.id === 'Z' ? 'ns-resize' : 'move'
@@ -250,6 +256,7 @@ export async function createViewer(container, machine, actions) {
       // Resolve a click in the switch's own coordinates so orbiting the
       // camera or tilting the rocker never swaps its two ends.
       if (control?.kind === 'lcd') return {...control,x:192*hit.uv.x,y:64*(1-hit.uv.y)};
+      if (control?.kind === 'cncScreen') return {...control,x:204*hit.uv.x,y:108*(1-hit.uv.y)};
       if (control?.kind === 'printerKey') {
         let {key}=control.component;
         if (key==='Pad') {
@@ -276,6 +283,13 @@ export async function createViewer(container, machine, actions) {
     else if (kind === 'travel') view(current === 'Print view' ? 'Fit' : 'Print view');
     else if (kind === 'spool') machine.slot = component.index;
     else if (kind === 'controller') view(current === 'Controller' ? 'Fit' : 'Controller');
+    else if (kind === 'usbStick' || kind === 'usbPort') component.toggle();
+    else if (kind === 'cncScreen') {
+      if (current !== 'Controller') {
+        view('Controller');
+        if (component.mounted && component.page === null) component.tap(0,0,actions.upload);
+      } else component.tap(action.x,action.y,actions.upload);
+    }
     else if (kind === 'encoder') view('Controller');
     else if (kind === 'power') actions.power(component, action.mode);
     else if (kind === 'bolt') machine.toggleClamp(component);
@@ -356,7 +370,7 @@ export async function createViewer(container, machine, actions) {
       event.preventDefault();
       held = action;
     }
-    if (current!=='Display' && event.pointerType === 'touch') showHint(action, event);
+    if (current!=='Display' && kind !== 'cncScreen' && event.pointerType === 'touch') showHint(action, event);
     actions.redraw();
     const startX = event.clientX, startY = event.clientY;
     const initial = component.position ?? component.value ?? component.target;
@@ -452,6 +466,12 @@ export async function createViewer(container, machine, actions) {
   canvas.addEventListener('pointerleave', () => clearHover());
   container.addEventListener('wheel', e => {
     const hit = pick(e);
+    if (hit?.kind === 'cncScreen' && hit.component.page !== null) {
+      e.stopPropagation(); e.preventDefault();
+      hit.component.turn(Math.sign(e.deltaY));
+      actions.redraw();
+      return;
+    }
     if (current==='Display' && hit?.kind==='lcd') {
       e.stopPropagation(); e.preventDefault();
       machine.panel.press(e.deltaY<0 ? 'Up' : 'Down');

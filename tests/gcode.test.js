@@ -113,6 +113,97 @@ test('CNC · only the user selects a tool, even for a file with T and M6', () =>
   assert.equal(m.tool, cutter);
 });
 
+test('CNC · the touchscreen selects Compass and ejection is locked until the job finishes', () => {
+  const m = mill(), { usb, tool } = m;
+  assert.ok(usb.mounted);
+  assert.deepEqual(usb.files.map(f => f.name), ['Smiley.nc', 'Compass.nc']);
+  usb.tap(170, 97);
+  assert.equal(usb.page, 0);
+  usb.tap(60, 66);
+  assert.equal(m.program.name, 'Compass.nc');
+  assert.equal(usb.page, null);
+  assert.equal(m.job, null);
+  m.load({ ...m.blank, height: 8.5 });
+  assert.equal(m.program, usb.files[1]);
+  m.runProgram();
+  assert.ok(m.job);
+  usb.toggle();
+  m.job.pause(m);
+  usb.toggle();
+  usb.select(usb.files[0]);
+  assert.ok(usb.mounted);
+  assert.equal(m.program.name, 'Compass.nc');
+  m.job.paused = false;
+  m.playback = 20;
+  for (let i = 0; m.job && i < 1000; i++) m.advance(1 / 60);
+  assert.equal(m.message, 'Part separated');
+  assert.equal(m.parts.items.length, 1);
+  near(height(m.parts.items[0], 16, 0), 7.5, 0.01);
+  assert.equal(m.tool, tool);
+  assert.ok(!usb.locked);
+});
+
+test('CNC · USB files survive removal, reinsertion and switching between manual and CNC', async () => {
+  const m = mill(), { usb, tool } = m;
+  const local = { name: 'Smiley.nc', size: 20, text: async () => 'G1 Z-1 F120\nG0 Z1' };
+  let requested = false;
+  usb.tap(175, 97);
+  usb.tap(180, 12, () => { requested = true; });
+  assert.ok(requested);
+  const pending = usb.addFiles([local, local]);
+  usb.toggle();
+  assert.ok(usb.mounted && usb.locked);
+  await pending;
+  assert.deepEqual(usb.files.map(f => f.name), ['Smiley.nc', 'Compass.nc', 'Smiley (2).nc', 'Smiley (3).nc']);
+  assert.equal(m.program, usb.files[2]);
+  usb.tap(175, 97);
+  usb.tap(176, 99);
+  assert.equal(usb.page, 1);
+  usb.tap(65, 36);
+  assert.equal(m.program, usb.files[3]);
+  usb.toggle();
+  assert.ok(!usb.mounted && usb.plug.moving && m.busy);
+  m.advance(1);
+  m.runProgram();
+  assert.equal(m.job, null);
+  await usb.addFiles([local]);
+  usb.select(usb.files[0]);
+  assert.equal(usb.files.length, 4);
+  m.setCnc(false);
+  m.setCnc(true);
+  assert.ok(!usb.mounted);
+  usb.tap(170, 97);
+  m.runProgram();
+  assert.equal(m.job, null);
+  m.advance(1);
+  assert.ok(usb.mounted);
+  assert.equal(m.program, usb.files[3]);
+  usb.tap(170, 97);
+  assert.equal(usb.page, 1);
+  usb.tap(10, 12);
+  assert.equal(usb.page, null);
+  m.runProgram();
+  m.advance(4);
+  assert.equal(m.message, 'Program complete');
+  assert.equal(m.tool, tool);
+});
+
+test('CNC · failed file reads do not block selecting other USB programs', async () => {
+  const m = mill();
+  await m.usb.addFiles([
+    { name: 'large.tap', size: 5 * 1024 * 1024 },
+    { name: 'gone.nc', size: 42, text: async () => { throw Error('unavailable'); } },
+  ]);
+  assert.match(m.program.error, /4 MB/);
+  m.runProgram();
+  assert.equal(m.job, null);
+  m.usb.select(m.usb.files.at(-1));
+  assert.match(m.program.error, /Could not read/);
+  m.usb.select(m.defaultProgram);
+  m.runProgram();
+  assert.ok(m.job);
+});
+
 test('CNC · compact modal code, comments, inch conversion, relative motion, feed timing and work offsets', () => {
   const m = mill('%\r\no0023\r\nN1 g20g90 (inch) G1x.1y+.1f6 ; diagonal\r\nG91\r\nx-.1\r\nM2\r\nG0X999\r\n%');
   m.move('X', 4);

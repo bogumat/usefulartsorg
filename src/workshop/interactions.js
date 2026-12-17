@@ -39,6 +39,10 @@ export function actionHint({ kind, component, mode }, view) {
     case 'attachment': return [spec.name, component.slide.tool === spec
       ? 'Click to return to rack' : component.slide.tool ? 'Click to swap tailstock tools' : 'Click to fit to tailstock'];
     case 'controller': return ['CNC · Raspberry Pi 5', 'Click to toggle close-up'];
+    case 'usbStick': case 'usbPort':
+      return ['USB drive', component.locked ? 'Drive in use' : component.mounted ? 'Click to eject' : 'Click to insert'];
+    case 'cncScreen':
+      return ['CNC display', component.mounted ? 'Click to browse G-code' : 'Insert the USB drive'];
     case 'encoder': return [spec.id + ' · Jog dial', 'Drag to turn · Scroll to jog'];
     case 'axis': return [spec.id + ' · ' + spec.name, 'Drag to feed · Click to inspect'];
     case 'speed': return [spec.name + ' speed', 'Drag to set RPM · Click to inspect'];

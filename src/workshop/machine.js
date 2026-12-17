@@ -3,7 +3,8 @@ import { DialIndicator } from './indicator.js';
 import { Axis, Motor, Stepper, Actuator, ClampedSlide, clamp } from './mechanics.js';
 import { ChipCloud } from './chips.js';
 import { LooseParts } from './parts.js';
-import { planGcode, ProgramRun, smileyProgram } from './gcode.js';
+import { planGcode, ProgramRun } from './gcode.js';
+import { CncDrive } from './cnc-drive.js';
 
 function parts(specs, Component) {
   const result = Object.fromEntries(specs.map(spec => [spec.id, new Component(spec)]));
@@ -21,6 +22,7 @@ export class Machine {
     this.cnc = false;
     this.steppers = {};
     if (definition.cnc) {
+      this.usb = new CncDrive(this);
       this.playback = 1;
       for (const id of Object.keys(definition.cnc.axes)) {
         this.steppers[id] = new Stepper(this.axes[id], definition.cnc.stepsPerTurn);
@@ -59,7 +61,7 @@ export class Machine {
   get running() { return Object.values(this.motors).some(m => m.enabled || m.rpm > 0); }
   get looseSlide() { return Object.values(this.slides).find(slide => !slide.secured); }
   get busy() {
-    return this.running || this.feeding || this.parts.active || !!this.chips?.airborne || this.fixture.moving || Object.values(this.panels).some(p => p.moving)
+    return this.running || this.feeding || this.usb?.plug.moving || this.parts.active || !!this.chips?.airborne || this.fixture.moving || Object.values(this.panels).some(p => p.moving)
       || Object.values(this.slides).some(s => s.clamp.moving);
   }
   get feeding() { return this.job ? !this.job.paused : Object.values(this.steppers).some(m => m.moving); }
@@ -68,6 +70,7 @@ export class Machine {
     if (!this.spec.cnc || this.cnc === enabled) return;
     this.stop();
     this.cnc = enabled;
+    this.usb.page = null;
     for (const motor of Object.values(this.steppers)) motor.setEnabled(enabled);
   }
   jog(id, direction, repeat = false) {
@@ -218,11 +221,7 @@ export class Machine {
           return;
         }
       }
-      if (this.spec.cnc && next.height !== this.blank?.height) {
-        const useDefault = this.program === this.defaultProgram;
-        this.defaultProgram = smileyProgram(next.height);
-        if (useDefault) this.program = this.defaultProgram;
-      }
+      if (next.height !== this.blank?.height) this.usb?.loadExamples(next.height);
       this.blank = next;
       this.stock = new this.process.stock(this.blank);
     } else this.stock = null;
@@ -387,7 +386,8 @@ export class Machine {
     }
   }
   runProgram() {
-    if (!this.cnc || this.job || !this.tool || !this.stock || !this.secured || this.running || this.feeding) return;
+    if (!this.usb?.mounted || this.usb.locked || !this.tool || !this.stock || !this.secured || this.program.error) return;
+    this.usb.page = null;
     this.stop();
     try {
       this.job = new ProgramRun(planGcode(this.program.source, this));
@@ -411,6 +411,8 @@ export class Machine {
     this.sample = { elapsed: 0, path };
   }
   advance(dt) {
+    this.usb?.plug.advance(dt);
+    if (this.usb?.page != null && this.usb.locked) this.usb.page = null;
     if (!this.job) for (const motor of Object.values(this.motors)) motor.advance(dt);
     for (const panel of Object.values(this.panels)) panel.advance(dt);
     for (const slide of Object.values(this.slides)) slide.clamp.advance(dt);

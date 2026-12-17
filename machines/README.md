@@ -155,13 +155,25 @@ beaded rim, bores a hanging hole and cuts out a 44 mm medallion in seven
 the piece separates, the simulator stops and retracts the tool. Choose
 **Inspect part** to rotate it, or **Parts** to view it again later.
 
-Click the filename to preview the numbered source and the path from above.
+The [USB drive](../src/workshop/cnc-drive.js) starts inserted in the upper
+blue port. Choose **Controller** and tap **Files** on the display to browse
+Smiley.nc, Compass.nc and any imported programs. Tap a filename to select it
+or use the USB selector in the sidebar. Selection leaves the cutter in place
+and waits for **Run G-code**. Both examples suit the 2 mm end mill.
+
+Use **+ Add** on the display or **Upload G-code** in the sidebar to add
+one or more local files up to 4 MiB each. The first new file becomes the
+selection. Use the page arrows or scroll over the list to see more files.
+Click the stick to eject it. Click the loose stick beside the controller or
+the empty socket to reconnect. Ejection and selection are locked during a
+job, including while paused. The drive remembers its contents and selection
+across reconnection and manual mode. Reloading the page restores the examples.
+
+Choose **Preview** to see the numbered source and the path from above.
 Green shows cutting moves, dashed lines show travel and a cross marks
 work zero. **Clear chips** reveals the engraving.
 
-**Upload G-code** reads a local text file up to 4 MiB. It stays in memory
-until replaced or the page is reloaded. **Smiley** restores the built-in file.
-Both use the [same interpreter](../src/workshop/gcode.js) and the fitted
+All files use the [same interpreter](../src/workshop/gcode.js) and the fitted
 cutter. The initial origin is the centre of the upper face. **Zero all**
 changes the work origin for subsequent runs. G-code units default to mm
 independently of the readout. Playback scales simulated time from 1× to 20×.

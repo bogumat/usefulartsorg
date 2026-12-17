@@ -570,6 +570,31 @@ test('CNC controller exposes the USB pairs and dials through an opaque printed f
   }
   assert.equal(surface(50.6,30).parent.name, 'USB 3');
   assert.equal(surface(68.5,37).parent.name, 'USB 2');
+  const screen = controlFor(surface(-35,23), rig.targets);
+  assert.equal(screen.kind, 'cncScreen');
+  assert.equal(screen.component, model.usb);
+  const stick = rig.node('USB stick');
+  const inserted = stick.position.clone();
+  const stickHit = controlFor(surface(50.6,36.7), rig.targets);
+  assert.equal(stickHit.kind, 'usbStick');
+  assert.match(actionHint(stickHit)[1], /eject/);
+  model.usb.toggle();
+  model.advance(model.usb.plug.spec.duration / 4);
+  rig.update();
+  const pull = stick.position.clone().sub(inserted);
+  near(pull.length(), 20);
+  near(pull.normalize().dot(new Vector3(0,0,1).applyQuaternion(face.quaternion)), 1);
+  model.advance(1);
+  rig.update();
+  assert.ok(stick.position.x > 104);
+  near(bounds(stick).min.y, 0, .0001);
+  const port = controlFor(surface(50.6,36.7), rig.targets);
+  assert.equal(port.kind, 'usbPort');
+  assert.match(actionHint(port)[1], /insert/);
+  port.component.toggle();
+  model.advance(1);
+  rig.update();
+  near(stick.position.distanceTo(inserted), 0);
   const lid = surface(32,32); // The Ethernet jack is behind solid plastic.
   assert.equal(lid.parent.name, 'Faceplate');
   assert.ok(lid.geometry.attributes.uv);

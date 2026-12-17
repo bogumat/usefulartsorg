@@ -23,7 +23,7 @@ export function createHighlights(renderer, model, targets) {
   function colourFor(action, enabled, hover) {
     if (!action) return background;
     if (hover?.component === action.component && hover.kind === action.kind) return hot;
-    if (!enabled || action.kind === 'controller') return background;
+    if (!enabled || action.kind === 'controller' || action.kind === 'cncScreen' || action.kind === 'usbPort') return background;
     if (action.kind === 'panel') return panels.get(action.component);
     return action.kind === 'slide' ? large : small;
   }

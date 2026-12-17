@@ -465,21 +465,18 @@ dialog::backdrop { background: #040203db; }
 .gcode h2 { margin-right: auto; }
 .gcode .program-title button { flex: none; min-height: 28px; font-size: 14px; padding: 4px 8px; }
 .program-strip { margin: 9px 0; }
-.gcode .program-file {
-  min-width: 0;
-  justify-content: flex-start;
-  font: 15px/1.1 var(--eva-mono);
-  text-transform: none;
-  letter-spacing: 0;
-  text-align: left;
-  padding: 4px 7px;
-  height: 52px;
-}
-.program-file:disabled { opacity: 1; }
-.program-file span { min-width: 0; }
-.program-file :is(b,small) { display: block; overflow: hidden; text-overflow: ellipsis; font-weight: 400; }
-.program-file small { margin-top: 4px; font-size: 13px; color: var(--eu-accent); }
-.program-file svg { flex: none; width: 61px; height: 42px; color: var(--eu-mint); }
+.gcode .program-file { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; }
+.gcode .program-thumb { flex: none; width: 70px; height: 52px; flex-direction: column; gap: 1px; padding: 2px; }
+.program-thumb svg { width: 59px; height: 31px; color: var(--eu-mint); }
+.program-thumb small { color: var(--eu-accent); font-size: 12px; }
+.usb-picker { flex: 1; min-width: 0; }
+.usb-picker :is(small,select) { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.usb-picker small { color: var(--eu-mint); font-size: 13px; }
+.usb-picker select { margin-top: 4px; min-height: 28px; width: 100%; padding: 2px 4px; }
+.usb-picker select:disabled { opacity: 1; cursor: default; }
+.usb-empty { flex: 1; min-height: 52px; display: flex; align-items: center; font-size: 14px; color: var(--eu-muted); }
+.gcode .program-title { flex-wrap: wrap; gap: 5px; }
+.gcode .program-title .usb-eject { color: var(--eu-mint); }
 .program-speed { text-align: right; }
 .program-speed select { display: block; width: 60px; min-height: 28px; margin-top: 4px; padding: 2px 4px; }
 .program-speed small { display: block; color: var(--eu-ink); }

@@ -1,7 +1,7 @@
 import { CanvasTexture, ExtrudeGeometry, Float32BufferAttribute, MeshBasicMaterial,
   PlaneGeometry, RepeatWrapping, Shape, SRGBColorSpace, Vector3 } from '../three.js';
 import { batch, box, cylinder, group, mesh, metal, mount } from './tooling.js';
-import { tau } from './mechanics.js';
+import { clamp, tau } from './mechanics.js';
 import { connectMotor } from './wiring.js';
 
 const charcoal = metal(0x191d21, .52, .42), panel = metal(0x32393c, .64, .4);
@@ -92,12 +92,71 @@ function pi5(parent) {
     const stack = group(board, label, 0,y,0);
     box(stack, alloy, 36,0,8.35, 19,13.4,15.1,.44);
     for (const z of [4.75,11.7]) {
-      box(stack, recess, 45.55,0,z, .24,12,5.3);
-      box(stack, colour, 45.75,0,z+1.15, .24,10.7,1.7);
-      for (let i=0; i<4; i++) box(stack, brass, 45.9,i*2.35-3.52,z+.49, .1,.55,.18);
+      const socket = colour === blue && z === 11.7 ? group(stack, 'USB drive socket') : stack;
+      box(socket, recess, 45.55,0,z, .24,12,5.3);
+      box(socket, colour, 45.75,0,z+1.15, .24,10.7,1.7);
+      for (let i=0; i<4; i++) box(socket, brass, 45.9,i*2.35-3.52,z+.49, .1,.55,.18);
+      if (socket !== stack) batch(socket);
     }
     batch(stack);
   }
+}
+
+function flashDrive(frame, face, usb, control) {
+  const stick = group(frame, 'USB stick');
+  const amber = metal(0xf37815, .38, .36);
+  // Type A shell, retention slots, tongue and contacts. The body starts
+  // just outside the faceplate and the plug disappears inside the socket.
+  const plug = group(stick, 'Type A plug');
+  for (const side of [-1, 1]) {
+    box(plug, alloy, 0,side*2.09,-5.9, 12,.28,12,.09);
+    box(plug, alloy, side*5.86,0,-5.9, .28,4.1,12);
+    box(plug, black, side*2.95,2.25,-6.3, 2.35,.06,1.85);
+  }
+  box(plug, blue, 0,-1,-5.85, 11.4,1.65,11.85);
+  for (let i=0; i<4; i++) box(plug, brass, 2.5*i-3.75,-.11,-7.5, 1,.16,7);
+  batch(plug);
+  box(stick, charcoal, 0,0,3.4, 16,8.3,6.8,1.05);
+  box(stick, amber, 0,0,18, 17,8.8,30,1.65);
+  for (const side of [-1,1]) {
+    box(stick, black, side*8.42,0,17, .28,2.1,22,.12);
+    box(stick, charcoal, side*6.3,0,34, 3.2,7.3,7,1.3);
+  }
+  box(stick, charcoal, 0,0,37.5, 15.6,7.3,3.4,1.3);
+  for (let i=0; i<3; i++) box(stick, panel, 0,4.41,25.5+1.8*i, 10,.2,.7,.09);
+  // Raised USB trident on the broad face.
+  box(stick, black, 0,4.45,14, .8,.16,12);
+  for (const sign of [-1,1]) {
+    const z = 16 + 1.6 * sign;
+    box(stick, black, sign*1.72,4.45,z, .75,.16,4.85).rotation.y = -sign*Math.PI/4;
+    box(stick, black, sign*3.4,4.45,z-3.3, .75,.16,3.7);
+  }
+  box(stick, black, 3.4,4.45,12.35, 2.1,.16,2.1);
+  cylinder(stick, black, -3.4,4.45,9.35, 1.1,.16);
+  cylinder(stick, black, 0,4.45,20.6, 1.6,.16);
+  cylinder(stick, black, 0,4.45,7.65, 1.95,.16,3).rotation.y = Math.PI;
+  batch(stick);
+  const light = disc(stick, lamp, 0,0,39.23, 1.35,.15,16);
+  const socket = face.getObjectByName('USB drive socket');
+  control(socket, 'usbPort', usb);
+  control(stick, 'usbStick', usb);
+  const seat = face.localToWorld(new Vector3(50.6,36.7,3.45));
+  frame.worldToLocal(seat);
+  const normal = new Vector3(0,0,1).applyQuaternion(face.quaternion);
+  const rest = new Vector3(131,4.4,-14);
+  const ease = v => v*v*(3-2*v);
+  return () => {
+    const t = 1 - usb.plug.value;
+    const pull = ease(Math.min(1,t*4));
+    const carry = ease(clamp((t-.25)/.75,0,1));
+    // Withdraw straight, then lift clear of the side wall before lowering.
+    stick.position.copy(seat).addScaledVector(normal, 20*pull);
+    stick.position.x += (rest.x - seat.x)*ease(Math.min(1,carry*1.35));
+    stick.position.z += (rest.z - stick.position.z)*carry;
+    stick.position.y += (rest.y - stick.position.y)*carry*carry + 34*Math.sin(carry*Math.PI);
+    stick.rotation.set(face.rotation.x*(1-carry),.22*carry,0);
+    light.material = usb.mounted ? lamp : recess;
+  };
 }
 
 function enclosure(frame) {
@@ -172,44 +231,89 @@ function encoder(face, axis, x) {
   return dial;
 }
 
-function readout(face, machine, axes) {
+function readout(face, machine, axes, control) {
   const surface = group(face, 'CNC screen', -35,23,5.6);
+  const { usb } = machine;
+  const material = flat(0xffffff);
+  const lcd = mesh(surface, material, new PlaneGeometry(102,54), 0,0,0);
+  control(lcd, 'cncScreen', usb);
   if (typeof document === 'undefined') return () => {};
   const canvas = document.createElement('canvas');
-  canvas.width = 656; canvas.height = 432;
+  canvas.width = 816; canvas.height = 432;
   const ctx = canvas.getContext('2d');
-  ctx.scale(8, 8);
-  const map = new CanvasTexture(canvas);
+  ctx.scale(4,4);
+  const map = material.map = new CanvasTexture(canvas);
   map.colorSpace = SRGBColorSpace;
   map.anisotropy = 4;
-  mesh(surface, new MeshBasicMaterial({ map, toneMapped: false }), new PlaneGeometry(102,54), 0,0,0);
+  const mint = '#a2ffcb', amber = '#ffa343', dim = '#70a58c', ink = '#061713';
+  function rect(x,y,w,h,color) {
+    ctx.fillStyle = color;
+    ctx.fillRect(x,y,w,h);
+  }
+  function text(label,x,y,size,color,align='left') {
+    ctx.font = 'bold ' + size + 'px monospace';
+    ctx.fillStyle = color;
+    ctx.textAlign = align;
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label,x,y);
+  }
+  function short(name,n) {
+    return name.length <= n ? name : name.slice(0,n-6) + '…' + name.slice(-5);
+  }
+  function files() {
+    rect(0,0,204,24,'#153b2c');
+    text('‹ AXES',6,12,12,mint);
+    text('USB FILES',102,12,12,amber,'center');
+    text('+ ADD',197,12,12,mint,'right');
+    const h = usb.rowHeight;
+    usb.files.slice(usb.page*3, usb.page*3+3).forEach((file,i) => {
+      const active = file === machine.program;
+      const y = 24 + i*h;
+      rect(0,y,204,h-1,active ? '#276347' : '#0a221b');
+      text(active ? '✓' : '›', 7,y+h/2,15,active ? mint : dim);
+      text(short(file.name,20),24,y+h/2,13,file.error ? amber : mint);
+      if (file.error) text('!',192,y+h/2,13,amber);
+    });
+    if (usb.pageCount > 1) {
+      text('‹ PREV',6,98,12,usb.page ? mint : dim);
+      text((usb.page+1)+' / '+usb.pageCount,102,98,12,amber,'center');
+      text('NEXT ›',198,98,12,usb.page+1<usb.pageCount ? mint : dim,'right');
+    }
+  }
+  function axesView(moving) {
+    const { job, program } = machine;
+    text(machine.inches ? 'IN' : 'MM',8,9,13,amber);
+    text(Math.round(machine.drive.rpm) + ' RPM',197,9,13,mint,'right');
+    rect(7,17,190,1,'#5a8d73');
+    axes.forEach((axis,i) => {
+      const y = 30 + i*22;
+      text(axis.spec.id,10,y,20,amber);
+      text(axis.display(machine.inches),180,y,21,mint,'right');
+      rect(190,y-8,5,16,moving[i] ? amber : '#37614b');
+    });
+    rect(0,85,204,23,'#164332');
+    if (!usb.mounted) {
+      text(usb.plug.moving ? usb.plug.target ? 'INSERTING…' : 'EJECTING…' : 'NO USB',7,97,13,amber);
+      if (!usb.locked) text('INSERT ›',197,97,13,mint,'right');
+    } else {
+      text(short(program.name,15),7,97,13,mint);
+      text(job ? job.paused ? 'PAUSED' : 'L'+job.current.line : usb.reading ? 'READING' : usb.locked ? 'BUSY' : 'FILES ›',
+        197,97,13,amber,'right');
+    }
+  }
   let previous;
   return () => {
-    const moving = id => {
-      const job = machine.job;
-      return job ? !job.paused && job.current.from[id] !== job.current.to[id] : machine.steppers[id].moving;
-    };
-    const key = [machine.inches, Math.round(machine.drive.rpm), ...axes.flatMap(a =>
-      [a.ticks - a.datum, moving(a.spec.id)])].join('/');
+    const { job } = machine;
+    const moving = axes.map(({ spec: { id } }) => job
+      ? !job.paused && job.current.from[id] !== job.current.to[id] : machine.steppers[id].moving);
+    const key = [machine.inches, Math.round(machine.drive.rpm), ...axes.map(a => a.ticks - a.datum), ...moving,
+      usb.page, usb.files.length, usb.plug.moving, usb.plug.target, usb.locked, usb.reading,
+      job?.current.line, job?.paused, machine.program.name].join('/');
     if (key === previous) return;
     previous = key;
-    ctx.fillStyle = '#071613'; ctx.fillRect(0,0,82,54);
-    ctx.fillStyle = '#f68f2f'; ctx.font = 'bold 5.6px monospace';
-    ctx.textAlign = 'left';
-    ctx.fillText(machine.inches ? 'IN' : 'MM', 3,6.9);
-    ctx.textAlign = 'right';
-    ctx.fillStyle = '#98fbbf';
-    ctx.fillText(Math.round(machine.drive.rpm) + ' RPM', 79,6.9);
-    ctx.fillStyle = '#5a8d73'; ctx.fillRect(3,9,76,.45);
-    axes.forEach((axis,i) => {
-      const y = i * 14 + 22;
-      ctx.font = 'bold 11px monospace'; ctx.fillStyle = '#f69c42';
-      ctx.fillText(axis.spec.id,10,y);
-      ctx.fillStyle = '#97ffbc';
-      ctx.fillText(axis.display(machine.inches), 73,y);
-      ctx.fillStyle = moving(axis.spec.id) ? '#ff9a3a' : '#37614b';
-      ctx.fillRect(76,y-8,2,8);
-    });
+    rect(0,0,204,108,ink);
+    if (usb.page === null) axesView(moving);
+    else files();
     map.needsUpdate = true;
   };
 }
@@ -221,6 +325,7 @@ export function createController(base, machine, node, control) {
   frame.rotation.y = controller.yaw * tau/360;
   const face = enclosure(frame);
   control(frame, 'controller', machine);
+  const updateStick = flashDrive(frame, face, machine.usb, control);
   const channels = Object.entries(axes).map(([id,spec], i) => {
     const axis = machine.axes[id];
     const dial = encoder(face, axis, (i - 1)*65);
@@ -229,7 +334,7 @@ export function createController(base, machine, node, control) {
     const wire = connectMotor(assembly, frame, id, spec, outlet);
     return { axis, dial, wire };
   });
-  const updateScreen = readout(face, machine, channels.map(c => c.axis));
+  const updateScreen = readout(face, machine, channels.map(c => c.axis), control);
   return () => {
     assembly.visible = machine.cnc;
     if (!machine.cnc) return;
@@ -237,6 +342,7 @@ export function createController(base, machine, node, control) {
       dial.rotation.z = -axis.angle;
       wire();
     }
+    updateStick();
     updateScreen();
   };
 }

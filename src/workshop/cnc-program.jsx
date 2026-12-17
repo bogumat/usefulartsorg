@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState } from 'react';
-import { maxBytes, planGcode } from './gcode.js';
+import { useMemo, useState } from 'react';
+import { planGcode } from './gcode.js';
 
 function duration(seconds) {
   const s = Math.ceil(seconds);
@@ -111,11 +111,10 @@ function ProgramPreview({ model, plan, error, Modal, close }) {
   );
 }
 
-export function CncProgram({ model, redraw, showWork, inspect, Modal }) {
-  const input = useRef();
-  const [reading, setReading] = useState(false);
+export function CncProgram({ model, redraw, showWork, inspect, Modal, usbInput }) {
   const [preview, setPreview] = useState(false);
-  const { program, job, stock, tool, drive, playback } = model;
+  const { program, job, stock, tool, drive, playback, usb } = model;
+  const { mounted, locked, reading } = usb;
   const moving = model.feeding || model.running;
   const pose =
     moving || job
@@ -124,6 +123,7 @@ export function CncProgram({ model, redraw, showWork, inspect, Modal }) {
           .map(a => a.ticks + '/' + a.datum)
           .join(',');
   const { plan, error } = useMemo(() => {
+    if (!mounted) return {};
     if (job) return { plan: job.plan };
     if (program.error || !pose) return { error: program.error };
     try {
@@ -131,29 +131,17 @@ export function CncProgram({ model, redraw, showWork, inspect, Modal }) {
     } catch (e) {
       return { error: e.message };
     }
-  }, [program, job, stock, tool, pose, job ? 0 : drive.target]);
-  const isDefault = program === model.defaultProgram;
-  const ready = plan && tool && stock && model.secured && !moving && !reading;
+  }, [mounted, program, job, stock, tool, pose, job ? 0 : drive.target]);
+  const ready = plan && tool && stock && model.secured && !locked;
   const line = job?.current.line;
   const blocks = useMemo(() => program.source?.split(/\r\n?|\n/), [program]);
-  const setProgram = file => {
-    model.program = file;
-    model.message = '';
-    redraw();
-  };
   async function upload(event) {
-    const file = event.target.files[0];
+    const files = Array.from(event.target.files);
     event.target.value = '';
-    if (!file) return;
-    setReading(true);
-    try {
-      if (file.size > maxBytes) setProgram({ name: file.name, error: 'Maximum program size is 4 MB' });
-      else setProgram({ name: file.name, source: await file.text() });
-    } catch {
-      setProgram({ name: file.name, error: 'Could not read program' });
-    } finally {
-      setReading(false);
-    }
+    const pending = usb.addFiles(files);
+    redraw();
+    await pending;
+    redraw();
   }
   const run = () => {
     if (job) {
@@ -169,6 +157,8 @@ export function CncProgram({ model, redraw, showWork, inspect, Modal }) {
   const complete = !!released || model.message === 'Program complete';
   const status =
     model.message ||
+    (!mounted && (usb.plug.moving ? usb.plug.target ? 'Inserting USB…' : 'Ejecting USB…' : 'USB disconnected')) ||
+    (reading && 'Reading USB files…') ||
     error ||
     (job
       ? job.paused
@@ -182,8 +172,8 @@ export function CncProgram({ model, redraw, showWork, inspect, Modal }) {
             ? 'Close step clamps'
             : !tool
               ? 'Choose a tool in Setup'
-              : isDefault && (tool.radius !== 1 || tool.shape !== 'flat')
-                ? 'Smiley · Ø2 mm suggested'
+              : program.suggestedTool && tool.name !== program.suggestedTool
+                ? 'Ø2 mm end mill suggested'
                 : plan?.notes.join(' · ') || 'Ready');
   return (
     <>
@@ -192,36 +182,38 @@ export function CncProgram({ model, redraw, showWork, inspect, Modal }) {
           <h2>G-code</h2>
           <input
             hidden
-            ref={input}
+            ref={usbInput}
+            multiple
             type="file"
             aria-label="G-code file"
             accept=".nc,.ngc,.tap,.gcode,.gco,.cnc,.gc,.txt,.ncc,.ncg"
-            disabled={!!job || moving || reading}
+            disabled={!mounted || locked}
             onChange={upload}
           />
-          {!isDefault && !job && (
-            <button disabled={moving || reading} onClick={() => setProgram(model.defaultProgram)}>
-              Smiley
-            </button>
-          )}
-          <button disabled={!!job || moving || reading} onClick={() => input.current.click()}>
+          <button className="usb-eject" disabled={locked} title={job ? 'Stop the program before ejecting' : undefined}
+            onClick={() => { usb.toggle(); redraw(); }}>
+            {usb.plug.target ? '⏏ Eject USB' : 'Insert USB'}
+          </button>
+          <button disabled={!mounted || locked} onClick={() => usbInput.current.click()}>
             {reading ? 'Reading…' : '↑ Upload G-code'}
           </button>
         </div>
         <div className="row program-strip">
-          <button
-            className="program-file"
-            title={job ? blocks[line - 1] : 'Preview ' + program.name}
-            disabled={!!job || moving || reading}
-            aria-label={'Preview ' + program.name}
-            onClick={() => setPreview(true)}
-          >
-            {plan && <Toolpath plan={plan} model={model} />}
-            <span>
-              <b>{program.name}</b>
-              <small>{job ? blocks[line - 1].trim() : 'Preview ↗'}</small>
-            </span>
-          </button>
+          {mounted ? <div className="program-file">
+            <button className="program-thumb" disabled={locked} onClick={() => setPreview(true)}
+              aria-label={'Preview ' + program.name} title={'Preview ' + program.name}>
+              {plan && <Toolpath plan={plan} model={model} />}
+              <small>Preview ↗</small>
+            </button>
+            <div className="usb-picker">
+              <small>{job ? blocks[line - 1].trim() : 'USB · ' + usb.files.length + ' files'}</small>
+              <select aria-label="USB G-code file" value={usb.files.indexOf(program)}
+                title={program.name} disabled={locked}
+                onChange={e => { usb.select(usb.files[+e.target.value]); redraw(); }}>
+                {usb.files.map((file,i) => <option key={i} value={i}>{file.name}</option>)}
+              </select>
+            </div>
+          </div> : <div className="usb-empty">Insert the USB stick to browse G-code.</div>}
           <div className="program-speed">
             {plan && (
               <small>{complete ? '0:00' : duration((plan.seconds - (job?.elapsed ?? 0)) / playback)}</small>

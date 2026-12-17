@@ -40,6 +40,27 @@ G0 Z1
   for (let z = 0; z < height; z += 1) {
     lines.push(`G1 Z-${Math.min(z + 1, height)} F120`, 'G1 X0.8 F240', 'G3 X0.8 Y14 I-0.8 J0', 'G1 X0');
   }
+  return finishMedallion('Smiley.nc', lines, height);
+}
+
+export function compassProgram(height) {
+  const lines = ['(Compass rose - simulator only)', '(Top centre zero, manually fit a 2 mm end mill)',
+    'G21 G17 G90 G94', 'S2400 M3', 'G0 Z2', '(Eight points)'];
+  const polar = (angle, radius) => `X${(Math.cos(angle) * radius).toFixed(3)} Y${(Math.sin(angle) * radius).toFixed(3)}`;
+  lines.push('G0 X16 Y0', 'G1 Z-1 F160');
+  for (let i = 1; i <= 16; i++) {
+    lines.push('G1 ' + polar(i * tau / 16, i % 2 ? 6 : i % 4 ? 11 : 16) + ' F420');
+  }
+  lines.push('G0 Z1', 'G0 X2.5 Y0', 'G1 Z-1 F160', 'G3 X2.5 Y0 I-2.5 J0 F360', 'G0 Z1', '(Scale)');
+  for (let i = 0; i < 24; i++) {
+    const angle = i * tau / 24;
+    lines.push('G0 ' + polar(angle, i % 3 ? 20 : 18.5), 'G1 Z-0.65 F160',
+      'G1 ' + polar(angle, 20.5) + ' F360', 'G0 Z1');
+  }
+  return finishMedallion('Compass.nc', lines, height);
+}
+
+function finishMedallion(name, lines, height) {
   // Start the 23 mm radius off-axis so the last web breaks away from the
   // X/Y extrema used to measure the finished 44 mm disc.
   lines.push('G0 Z2', '(Outside profile - 2 mm stepdowns)', 'G0 X13.8 Y18.4');
@@ -47,7 +68,7 @@ G0 Z1
     lines.push(`G1 Z-${Math.min(z + 2, height)} F120`, 'G3 X13.8 Y18.4 I-13.8 J-18.4 F480');
   }
   lines.push('G0 Z5', 'M5', 'M30');
-  return { name: 'Smiley.nc', source: lines.join('\n') };
+  return { name, source: lines.join('\n'), suggestedTool: '2 mm end mill' };
 }
 
 export const maxBytes = 4 * 1024 * 1024;
