@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Machine } from '../src/workshop/machine.js';
 import { definitions } from '../src/workshop/definitions.js';
-import { planGcode, smiley } from '../src/workshop/gcode.js';
+import { planGcode } from '../src/workshop/gcode.js';
 
 function mill(source) {
   const m = new Machine(definitions['sherline-5400']);
@@ -13,20 +13,36 @@ function mill(source) {
 }
 function height(m, x, y) {
   const { nx, nz, field, dx, dz } = m.stock;
-  return field[(nz / 2 - Math.round(y / dz)) * (nx + 1) + nx / 2 + Math.round(x / dx)];
+  return field[Math.round(nz / 2 - y / dz) * (nx + 1) + Math.round(nx / 2 + x / dx)];
 }
 const near = (a, b, tol = 0.004) => assert.ok(Math.abs(a - b) <= tol, a + ' vs ' + b);
 
-test('CNC · built-in program engraves a ring, two eyes and a curved smile as one undoable cut', () => {
+test('CNC · Smiley parts off a beaded medallion on the seventh pass as one undoable cut', () => {
   const m = mill();
-  assert.equal(m.program, smiley);
+  assert.equal(m.program, m.defaultProgram);
+  assert.equal(m.program.name, 'Smiley.nc');
+  const cutter = m.tool;
   m.runProgram();
-  assert.ok(m.job.plan.seconds > 40 && m.job.plan.seconds < 42);
+  const { moves, origin } = m.job.plan;
+  const laps = moves.filter(s => s.to.X === 13.8 && s.to.Y === 18.4 && s.from.Y < s.to.Y && s.type === 'feed');
+  assert.deepEqual(laps.map(s => Math.round(origin.Z - s.to.Z)), [2, 4, 6, 8, 10, 12, 14]);
   m.playback = 20;
-  for (let i = 0; i < 150; i++) m.advance(1 / 60);
-  assert.equal(m.message, 'Program complete');
+  for (let i = 0; m.job && m.job.current.line < laps.at(-1).line && i < 1200; i++) m.advance(1 / 60);
+  assert.equal(m.parts.items.length, 0);
+  near(height(m, -23, 0), 2, 0.01);
+  for (let i = 0; m.job && i < 100; i++) m.advance(1 / 60);
+  assert.equal(m.message, 'Part separated');
   assert.equal(m.job, null);
+  assert.equal(m.tool, cutter);
+  assert.ok(m.axes.Z.reading > 0);
   assert.ok(!m.running && !m.feeding);
+  assert.equal(m.parts.items.length, 1);
+  const [part] = m.parts.items;
+  near(part.stock.spec.length, 44);
+  near(part.stock.spec.width, 44);
+  near(height(m, 0, 0), 0);
+  near(height(part, 0, 14), 0);
+  near(height(part, 0, 20.5), 13.4, 0.01);
   for (const [x, y] of [
     [18, 0],
     [0, 18],
@@ -38,7 +54,7 @@ test('CNC · built-in program engraves a ring, two eyes and a curved smile as on
     [0, -10],
     [10, -3],
   ]) {
-    near(height(m, x, y), 13, 0.01);
+    near(height(part, x, y), 13, 0.01);
   }
   for (const [x, y] of [
     [0, 0],
@@ -46,11 +62,55 @@ test('CNC · built-in program engraves a ring, two eyes and a curved smile as on
     [0, -3],
     [-11, 7],
   ])
-    near(height(m, x, y), 14);
+    near(height(part, x, y), 14);
   assert.equal(m.stock.history.length, 1);
   assert.ok(m.chips.count);
   m.undo();
   assert.equal(m.stock.volume, 0);
+  assert.equal(m.parts.items.length, 0);
+  near(height(m, 0, 0), 14);
+});
+
+test('CNC · Smiley follows blank thickness without replacing an uploaded file', () => {
+  const m = mill();
+  m.load({ ...m.blank, height: 9.5 });
+  m.runProgram();
+  assert.equal(m.program, m.defaultProgram);
+  const { origin, moves } = m.job.plan;
+  near(origin.Z - Math.min(...moves.map(s => s.to.Z)), 9.5);
+  m.playback = 20;
+  for (let i = 0; m.job && i < 1000; i++) m.advance(1 / 60);
+  assert.equal(m.parts.items.length, 1);
+  const uploaded = { name: 'Smiley.nc', source: 'G0 X3' };
+  m.program = uploaded;
+  m.load({ ...m.blank, height: 12 });
+  assert.equal(m.program, uploaded);
+  assert.match(m.defaultProgram.source, /G1 Z-12 /);
+});
+
+test('CNC · only the user selects a tool, even for a file with T and M6', () => {
+  const m = new Machine(definitions['sherline-5400']);
+  m.setCnc(true);
+  m.runProgram();
+  assert.equal(m.tool, null);
+  assert.equal(m.job, null);
+  m.program = { name: 'tool.nc', source: 'T9 M6\nG1 Z-1 F120\nG0 Z2\nM30' };
+  planGcode(m.program.source, m);
+  m.runProgram();
+  assert.equal(m.tool, null);
+  assert.equal(m.job, null);
+  const cutter = m.process.tools.find(t => t.name === '1 mm end mill');
+  m.changeTool(cutter);
+  m.runProgram();
+  assert.equal(m.tool, cutter);
+  m.advance(5);
+  assert.equal(m.message, 'Program complete');
+  assert.equal(m.tool, cutter);
+  m.program = m.defaultProgram;
+  m.runProgram();
+  assert.equal(m.tool, cutter);
+  m.stop();
+  assert.equal(m.tool, cutter);
 });
 
 test('CNC · compact modal code, comments, inch conversion, relative motion, feed timing and work offsets', () => {

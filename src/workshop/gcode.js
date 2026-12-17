@@ -2,13 +2,14 @@ import { tau } from './mechanics.js';
 
 // This is a simulator input, never sent to a controller. The built-in example
 // is parsed, checked and executed exactly like a user-selected text file.
-export const smiley = {
-  name: 'Smiley.nc',
-  source: `(Smiley - 2 mm tool, top centre zero)
+export function smileyProgram(height) {
+  const lines = [`(Smiley medallion - simulator only)
+(Top centre zero, stock thickness ${height} mm)
+(Designed for a manually fitted 2 mm end mill)
 G21 G17 G90 G94
 S2400 M3
 G0 Z2
-(Outline)
+(Face)
 G0 X18 Y0
 G1 Z-1 F180
 G3 X18 Y0 I-18 J0 F480
@@ -26,11 +27,28 @@ G0 Z2
 G0 X-10 Y-3
 G1 Z-1 F180
 G3 X10 Y-3 I10 J4 F420
-G0 Z5
-G0 X26 Y0
-M5
-M30`,
-};
+G0 Z1
+(Beaded rim)`];
+  for (let i = 0; i < 28; i++) {
+    const angle = (i * tau) / 28;
+    const x = (20.5 * Math.cos(angle)).toFixed(3);
+    const y = (20.5 * Math.sin(angle)).toFixed(3);
+    lines.push(`G0 X${x} Y${y}`, 'G1 Z-0.6 F180', 'G0 Z1');
+  }
+  // Clear the centre first so the hole cannot release a separate plug.
+  lines.push('(Hanging hole)', 'G0 X0 Y14');
+  for (let z = 0; z < height; z += 1) {
+    lines.push(`G1 Z-${Math.min(z + 1, height)} F120`, 'G1 X0.8 F240', 'G3 X0.8 Y14 I-0.8 J0', 'G1 X0');
+  }
+  // Start the 23 mm radius off-axis so the last web breaks away from the
+  // X/Y extrema used to measure the finished 44 mm disc.
+  lines.push('G0 Z2', '(Outside profile - 2 mm stepdowns)', 'G0 X13.8 Y18.4');
+  for (let z = 0; z < height; z += 2) {
+    lines.push(`G1 Z-${Math.min(z + 2, height)} F120`, 'G3 X13.8 Y18.4 I-13.8 J-18.4 F480');
+  }
+  lines.push('G0 Z5', 'M5', 'M30');
+  return { name: 'Smiley.nc', source: lines.join('\n') };
+}
 
 export const maxBytes = 4 * 1024 * 1024;
 const ids = ['X', 'Y', 'Z'];
@@ -280,7 +298,13 @@ export class ProgramRun {
     const { axes, drive, stock, tool, process } = machine;
     const tip = p => {
       const point = process.point(p, axes.Z.increment);
-      if (this.plan.stockZero && p.Z === this.plan.origin.Z) point.y = stock.spec.height;
+      if (this.plan.stockZero) {
+        // The inherited dial zero can be several motor steps off the physical
+        // surface. Honour both stock faces at the corresponding work Z steps.
+        const depth = this.plan.origin.Z - p.Z;
+        if (depth === 0) point.y = stock.spec.height;
+        if (Math.abs(depth - stock.spec.height) <= axes.Z.quantum / 2 + 1e-8) point.y = 0;
+      }
       return point;
     };
     // Bound the work of a frame even for a file of sub-step moves.

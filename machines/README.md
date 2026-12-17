@@ -148,11 +148,16 @@ for direct drags. Manual mode retains the short sample pass.
 
 #### CNC programs
 
-Choose **CNC**, then **Fit Ø2 mm** and **Run G-code** to engrave the smiley.
-The tool follows a 36 mm circle, two short slots and a circular smile,
-1 mm deep. Click the filename to preview the numbered source and the
-path from above. Green shows cutting moves, dashed lines show travel
-and a cross marks work zero. **Clear chips** reveals the engraving.
+Choose **CNC**, select the **2 mm end mill** in **Setup** or from the rack,
+then **Run G-code**. On the default blank, Smiley.nc engraves a face and
+beaded rim, bores a hanging hole and cuts out a 44 mm medallion in seven
+2 mm passes. The final pass follows the loaded blank's thickness. When
+the piece separates, the simulator stops and retracts the tool. Choose
+**Inspect part** to rotate it, or **Parts** to view it again later.
+
+Click the filename to preview the numbered source and the path from above.
+Green shows cutting moves, dashed lines show travel and a cross marks
+work zero. **Clear chips** reveals the engraving.
 
 **Upload G-code** reads a local text file up to 4 MiB. It stays in memory
 until replaced or the page is reloaded. **Smiley** restores the built-in file.
@@ -169,7 +174,7 @@ independently of the readout. Playback scales simulated time from 1× to 20×.
 | G4 P, M0, M1, M2, M30 | Dwell in seconds, pause or end. |
 | S, M3, M5 | Set RPM, start and stop. Files without spindle commands run with automatic spindle start. |
 | G40, G49, G54, G80, G94 | Compensation off, current work zero, motion cancellation and feed per minute. |
-| T, M6, M7–M9 | One fitted tool per job. Coolant commands have no effect. |
+| T, M6, M7–M9 | Only the user can fit a tool. T and M6 leave it in place. Jobs requesting multiple tool changes are rejected. Coolant commands have no effect. |
 
 Unknown commands, invalid arcs, travel and clamp violations report the
 source line before running. Rapid and unpowered moves stop on contact

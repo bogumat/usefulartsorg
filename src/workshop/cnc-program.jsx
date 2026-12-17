@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { maxBytes, planGcode, smiley } from './gcode.js';
+import { maxBytes, planGcode } from './gcode.js';
 
 function duration(seconds) {
   const s = Math.ceil(seconds);
@@ -111,7 +111,7 @@ function ProgramPreview({ model, plan, error, Modal, close }) {
   );
 }
 
-export function CncProgram({ model, redraw, showWork, Modal }) {
+export function CncProgram({ model, redraw, showWork, inspect, Modal }) {
   const input = useRef();
   const [reading, setReading] = useState(false);
   const [preview, setPreview] = useState(false);
@@ -132,7 +132,7 @@ export function CncProgram({ model, redraw, showWork, Modal }) {
       return { error: e.message };
     }
   }, [program, job, stock, tool, pose, job ? 0 : drive.target]);
-  const isDefault = program === smiley;
+  const isDefault = program === model.defaultProgram;
   const ready = plan && tool && stock && model.secured && !moving && !reading;
   const line = job?.current.line;
   const blocks = useMemo(() => program.source?.split(/\r\n?|\n/), [program]);
@@ -165,7 +165,8 @@ export function CncProgram({ model, redraw, showWork, Modal }) {
     }
     redraw();
   };
-  const complete = model.message === 'Program complete';
+  const released = model.message === 'Part separated' && model.parts.items.at(-1);
+  const complete = !!released || model.message === 'Program complete';
   const status =
     model.message ||
     error ||
@@ -180,8 +181,8 @@ export function CncProgram({ model, redraw, showWork, Modal }) {
           : !model.secured
             ? 'Close step clamps'
             : !tool
-              ? 'Fit a cutter'
-              : isDefault && tool.radius !== 1
+              ? 'Choose a tool in Setup'
+              : isDefault && (tool.radius !== 1 || tool.shape !== 'flat')
                 ? 'Smiley · Ø2 mm suggested'
                 : plan?.notes.join(' · ') || 'Ready');
   return (
@@ -199,7 +200,7 @@ export function CncProgram({ model, redraw, showWork, Modal }) {
             onChange={upload}
           />
           {!isDefault && !job && (
-            <button disabled={moving || reading} onClick={() => setProgram(smiley)}>
+            <button disabled={moving || reading} onClick={() => setProgram(model.defaultProgram)}>
               Smiley
             </button>
           )}
@@ -250,17 +251,6 @@ export function CncProgram({ model, redraw, showWork, Modal }) {
           >
             {status}
           </div>
-          {!tool && isDefault && (
-            <button
-              className="brush"
-              onClick={() => {
-                model.changeTool(model.process.tools.find(t => t.radius === 1 && t.shape === 'flat'));
-                redraw();
-              }}
-            >
-              Fit Ø2 mm
-            </button>
-          )}
           {!!model.chips?.count && (
             <button
               className="brush"
@@ -274,9 +264,13 @@ export function CncProgram({ model, redraw, showWork, Modal }) {
           )}
         </div>
         <div className="row">
-          <button className="primary" disabled={!job && !ready} onClick={run}>
-            {job ? (job.paused ? '▶ Resume' : 'Pause') : '▶ Run G-code'}
-          </button>
+          {released ? (
+            <button className="primary" onClick={() => inspect(released)}>Inspect part</button>
+          ) : (
+            <button className="primary" disabled={!job && !ready} onClick={run}>
+              {job ? (job.paused ? '▶ Resume' : 'Pause') : '▶ Run G-code'}
+            </button>
+          )}
           {job ? (
             <button
               onClick={() => {

@@ -3,7 +3,7 @@ import { DialIndicator } from './indicator.js';
 import { Axis, Motor, Stepper, Actuator, ClampedSlide, clamp } from './mechanics.js';
 import { ChipCloud } from './chips.js';
 import { LooseParts } from './parts.js';
-import { planGcode, ProgramRun, smiley } from './gcode.js';
+import { planGcode, ProgramRun, smileyProgram } from './gcode.js';
 
 function parts(specs, Component) {
   const result = Object.fromEntries(specs.map(spec => [spec.id, new Component(spec)]));
@@ -21,7 +21,6 @@ export class Machine {
     this.cnc = false;
     this.steppers = {};
     if (definition.cnc) {
-      this.program = smiley;
       this.playback = 1;
       for (const id of Object.keys(definition.cnc.axes)) {
         this.steppers[id] = new Stepper(this.axes[id], definition.cnc.stepsPerTurn);
@@ -219,6 +218,11 @@ export class Machine {
           return;
         }
       }
+      if (this.spec.cnc && next.height !== this.blank?.height) {
+        const useDefault = this.program === this.defaultProgram;
+        this.defaultProgram = smileyProgram(next.height);
+        if (useDefault) this.program = this.defaultProgram;
+      }
       this.blank = next;
       this.stock = new this.process.stock(this.blank);
     } else this.stock = null;
@@ -370,7 +374,9 @@ export class Machine {
       pass.released = hit.released.map(piece => this.parts.release(this, piece));
     }
     if (this.stock.parted || hit?.released?.length) {
+      const program = this.job;
       this.stop();
+      if (program) this.retract();
       this.message = hit?.released?.length ? 'Part separated' : 'End trimmed';
       return;
     }

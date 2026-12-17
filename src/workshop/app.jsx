@@ -289,7 +289,7 @@ function Guide({ model }) {
     {model.spec.toolRack?.type === 'mill' && <p>Click the wooden block or Tools to inspect the six end mills. Select a cutter to stop the spindle, retract and swap tools. Click the fitted cutter or its empty socket to return it. The collet starts empty.</p>}
     {model.slides.post && <p>Unbolt the tool post using its top screw. Drag the holder or enter an angle from −30° to 30°, then tighten. Swivelling withdraws X for clearance. The cutting edge moves with the post, so check your datum before feeding.</p>}
     {model.spec.cnc && <p>CNC fits a dual-shaft stepper to each leadscrew. Select a jog increment below the model, then press − or + on an axis. Type a position for a motorised move. Stop halts the feed and spindle. The level bars and rear handwheels still allow direct positioning. Switching variants stops motion and keeps the workpiece.</p>}
-    {model.spec.cnc && <p>In CNC mode, fit the Ø2 mm end mill for Smiley.nc, or upload a single-tool G-code file. Click its name for a top view and the source. Run uses the current work zero, initially the centre of the top face. Pause holds the job. Stop cancels it and Undo restores the preceding cut.</p>}
+    {model.spec.cnc && <p>In CNC mode, choose a cutter in Setup or from the rack. G-code always uses the fitted tool. Smiley.nc makes a 44 mm medallion with the 2 mm end mill. Click the filename for a top view and the source. Run uses the current work zero, initially the centre of the top face. When the piece separates, choose Inspect part. Undo restores the preceding cut.</p>}
     {model.spec.cnc && <p>Files run locally. The simulator supports G0–G3 in XY with Z travel, G4 P in seconds, G20/21, G90/91, F, S and M3/M5. A file without spindle commands uses the selected RPM. Unsupported commands and travel limits report the source line.</p>}
     {model.spec.cnc?.controller && <p>Click the controller to inspect its readout. Drag a dial clockwise to increase that axis, or scroll over it to jog by the selected increment. The screen follows the panel units and zeroes. Click the case again to see the mill.</p>}
     {model.slides.tailstock && <p>Click Unbolt or the socket screw at the base of the tailstock. Drag the body along the bed, use the slider or type its position in mm. The reading is the distance from the chuck to the retracted quill. Tighten the bolt before starting the spindle. Q moves the quill independently.</p>}
@@ -440,7 +440,7 @@ function CuttingControls({ model, redraw, inspect, power, showWork, openDialog, 
       {Object.values(model.slides).map(slide => <SlideControl key={slide.spec.id} {...{ model, slide, redraw }}
         show={() => { if (view === 'Cut view' || view === 'Detail') select('Fit'); }}/>)}
     </section>
-    {model.cnc ? <CncProgram {...{ model, redraw, showWork, Modal }}/> : <section className="pass">
+    {model.cnc ? <CncProgram {...{ model, redraw, showWork, inspect, Modal }}/> : <section className="pass">
       <div className="row pass-status">
         <div className="status" data-ready={!loose && !model.message && model.secured && !!stock}>{status}</div>
         {!!model.chips?.count && <button className="brush" onClick={() => { model.chips.clear(); redraw(); }}>Clear chips</button>}

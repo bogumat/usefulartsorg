@@ -72,6 +72,12 @@ export function createPartInspection(renderer, scene, workshop, redraw) {
         section(Math.round(stock.nx / 2));
       }
       orbit.reset();
+      if (!stock.innerRadius) {
+        // Start above the engraved face, with a little of the cut edge visible.
+        eye.position.set(0, 1, .34).setLength(1500);
+        eye.zoom = 1.4;
+        orbit.update();
+      }
       orbit.enabled = true;
       last = performance.now();
     },
