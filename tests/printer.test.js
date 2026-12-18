@@ -340,6 +340,264 @@ test('P1P · the rear winding feeds upwards towards the inlet and reverses on re
   near(reel.rotation.x,0);
 });
 
+test('P1P · LCD extrusion waits for measured heat, feeds progressively and retracts without unloading', () => {
+  const p = new Printer(spec), panel = p.panel;
+  const press = (...keys) => keys.forEach(k => panel.press(k));
+  press('Down','Right','OK',...Array(17).fill('Up'),'OK');
+  assert.equal(p.hotend,170);
+  p.advance(28.99);
+  panel.tap(110,39);
+  assert.match(panel.state.message,/170/);
+  assert.equal(p.feeding,null);
+  near(p.reelTravel[p.reel],0);
+  assert.equal(p.strands.length,0);
+  press('OK');
+  p.advance(1);
+  assert.equal(p.busy,false);
+  press('OK');
+  assert.equal(p.status,'Extruding');
+  assert.ok(p.busy);
+  p.advance(1);
+  near(p.reelTravel[p.reel],4);
+  const first = p.strands[0];
+  near(first.length*first.diameter**2,4*1.75**2);
+  p.jogExtruder(); // another request cannot restart the in-flight feed
+  p.advance(2);
+  near(p.reelTravel[p.reel],10);
+  assert.equal(p.busy,false);
+  assert.equal(p.started,false);
+  assert.equal(p.hasDeposit,false);
+  assert.equal(p.waste.length,0);
+  panel.tap(110,9);
+  assert.equal(p.status,'Retracting');
+  p.advance(3);
+  assert.ok(p.loaded && first.resting);
+  near(p.reelTravel[p.reel],0);
+  assert.ok(p.canClearPlate);
+  p.clear();
+  assert.equal(p.strands.length,0);
+});
+
+test('P1P · manual feed respects unloaded, calibration, running and paused states and the thermal cutoff', () => {
+  const p = new Printer(spec);
+  p.hotend = p.nozzle = 220;
+  p.loaded = false;
+  p.jogExtruder();
+  assert.equal(p.feeding,null);
+  p.loaded = true;
+  p.calibration = 10;
+  p.jogExtruder();
+  assert.equal(p.feeding,null);
+  p.reset();
+  p.toggle();
+  p.advance(40);
+  p.jogExtruder();
+  assert.equal(p.feeding,null);
+  p.stop();
+  const elapsed = p.elapsed, n = p.layers.length;
+  p.jogExtruder();
+  p.toggle();
+  assert.equal(p.printing,false);
+  p.advance(3);
+  assert.equal(p.strands.length,1);
+  assert.equal(p.elapsed,elapsed);
+  assert.equal(p.layers.length,n);
+  p.toggle();
+  assert.ok(p.printing);
+  p.advance(1);
+  assert.ok(p.elapsed > elapsed && p.strands[0].resting);
+  p.stop();
+  p.hotend = 0;
+  p.nozzle = 171.6;
+  p.timeScale = 60;
+  const start = p.reelTravel[p.reel];
+  p.jogExtruder();
+  p.advance(1);
+  near(p.reelTravel[p.reel]-start,4);
+  assert.equal(p.feeding,null);
+});
+
+test('P1P · Feeding menu draws from the rear reel at the tip, then coils on the moving bed', async () => {
+  const p = new Printer(spec), rig = await bind(p);
+  p.setAms(false);
+  p.move('X',103);
+  p.move('Y',94);
+  p.hotend = p.nozzle = 220;
+  p.setColour(0,'#016cb2');
+  p.panel.tabAt(1);
+  p.panel.tap(53,56);
+  assert.equal(p.panel.page,'feed');
+  p.panel.tap(144,55);
+  p.advance(3);
+  rig.update();
+  const root = rig.node('Manual extrusion'), tube = root.children[0];
+  assert.equal(tube.material.color.getHexString(),'016cb2');
+  near(rig.node('ExternalSpool').rotation.x,-10/90);
+  near(rig.node('Spool1').rotation.x,0);
+  const centre = ring => {
+    const pos = tube.geometry.attributes.position, point = new Vector3();
+    for (let j=0; j<8; j++) point.add(new Vector3().fromBufferAttribute(pos,ring*9+j));
+    return tube.localToWorld(point.divideScalar(8)).multiplyScalar(1000);
+  };
+  const tip = world(rig.node('Toolhead')), plate = world(rig.node('Bed'));
+  near(centre(0).distanceTo(tip),0);
+  const end = tube.geometry.parameters.tubularSegments;
+  assert.ok(centre(end).y > plate.y && centre(end).y < tip.y-100);
+  p.jogExtruder();
+  p.advance(3);
+  rig.update();
+  assert.equal(root.children.length,1);
+  near(centre(end).y,plate.y,.5);
+  assert.ok(tube.geometry.attributes.position.array.every(Number.isFinite));
+  const copy = new Printer(spec);
+  copy.restore(JSON.parse(JSON.stringify(p.snapshot())));
+  assert.deepEqual(copy.strands,p.strands);
+  p.move('X',145);
+  p.advance(.1);
+  rig.update();
+  assert.ok(centre(0).y < tip.y-40);
+  p.advance(1);
+  p.move('Z',24);
+  p.setColour(0,'#a00000');
+  rig.update();
+  const bounds = new Box3().setFromObject(tube,true);
+  near(bounds.min.y*1000,world(rig.node('Bed')).y,.5);
+  assert.ok(bounds.max.x*1000 < tip.x+10);
+  assert.equal(tube.material.color.getHexString(),'016cb2');
+  p.clearWaste();
+  rig.update();
+  assert.equal(root.children.length,0);
+});
+
+function feedingAt(gap) {
+  const p = new Printer(spec);
+  p.hotend = p.nozzle = 220;
+  p.move('Z',gap);
+  p.jogExtruder();
+  return p;
+}
+
+test('P1P · a stationary first layer pools, while a sweep lays a flattened track fixed to the plate', async () => {
+  const p = feedingAt(.2), rig = await bind(p);
+  p.advance(3);
+  const blob = p.strands[0].blobs[0];
+  assert.equal(p.strands[0].blobs.length,1);
+  near(4*Math.PI*blob.w**2*blob.h/3,10*Math.PI*.875**2);
+  assert.ok(blob.w > blob.h && p.canClearPlate);
+  p.move('X',108);
+  p.jogExtruder();
+  p.move('X',138);
+  p.advance(.6);
+  const line = p.strands[1];
+  assert.equal(line.blobs.length,0);
+  assert.ok(line.points.every(q => q.stuck && q.z === 55));
+  assert.ok(line.points.at(-1).w > line.points.at(-1).h);
+  p.move('Y',103);
+  p.advance(.6);
+  near(line.points.at(-1).z,25);
+  near(line.points.at(-1).x,10);
+  p.move('X',73);
+  p.advance(2);
+  assert.equal(p.strands.length,2);
+  assert.equal(line.cold,line.points.length);
+  assert.ok(line.points.every(q=>q.stuck));
+  const frozen = structuredClone(line.points);
+  p.move('X',210);
+  p.move('Z',42);
+  p.advance(.5);
+  rig.update();
+  assert.deepEqual(line.points,frozen);
+  const root = rig.node('Manual extrusion');
+  const bounds = new Box3().setFromObject(root,true);
+  near(bounds.min.y*1000,world(rig.node('Bed')).y,.03);
+  near(bounds.min.x*1000,-55,.1);
+  for (const mesh of root.children) assert.ok(mesh.geometry.attributes.position.array.every(Number.isFinite));
+  const restored = new Printer(spec);
+  restored.restore(JSON.parse(JSON.stringify(p.snapshot())));
+  assert.deepEqual(restored.strands,p.strands);
+  p.clear();
+  rig.update();
+  assert.equal(root.children.length,0);
+});
+
+test('P1P · a fast sweep peels the warm tail, leaving the cooled prefix anchored', () => {
+  const p = feedingAt(.2);
+  p.move('X',168);
+  p.advance(1);
+  const s = p.strands[0];
+  const old = structuredClone(s.points.slice(0,s.cold));
+  const warm = s.points.at(-1);
+  assert.ok(old.length && warm.stuck);
+  p.move('X',214);
+  p.advance(.16);
+  assert.ok(warm.loose && !warm.stuck && warm.y > 1 && warm.x > 40);
+  assert.ok(s.slip > 0);
+  assert.deepEqual(s.points.slice(0,old.length),old);
+  p.move('X',244);
+  p.advance(1.4);
+  assert.ok(s.points.at(-1).stuck && warm.loose);
+  assert.ok(warm.y < 1.2 && s.points.some(q => Math.abs(q.z-55) > .5));
+  assert.deepEqual(s.points.slice(0,old.length),old);
+  near(p.reelTravel[p.reel],10);
+});
+
+test('P1P · an immediate tug after feeding can peel a bead, but waiting for cooling prevents it', () => {
+  for (const wait of [0,.6]) {
+    const p = feedingAt(.2);
+    p.move('X',228);
+    p.advance(2.5+wait);
+    const end = p.strands[0].points.at(-1);
+    p.move('X',238);
+    p.advance(.02);
+    assert.equal(end.stuck,wait > 0);
+    assert.equal(end.x === 100,wait > 0);
+  }
+});
+
+test('P1P · a button jog spanning the end of a feed finishes smoothly without peeling', () => {
+  for (const start of [2.45,2.5]) {
+    const p = feedingAt(.2);
+    p.advance(start);
+    p.jog('X',1);
+    let last = 128;
+    for (let i=0; i<18; i++) {
+      p.advance(1/60);
+      const x = p.axes.X.position;
+      assert.ok(x >= last && x-last < 1);
+      last = x;
+    }
+    near(last,138);
+    const s = p.strands[0];
+    assert.ok(s.resting && s.points.every(q => q.stuck));
+    assert.ok(s.points.at(-1).x < 3);
+  }
+});
+
+test('P1P · the LCD jogs during feed, and bed height determines contact', () => {
+  const p = feedingAt(.2);
+  p.panel.tabAt(1);
+  p.panel.tap(182,24);
+  for (let i=0; i<15; i++) p.advance(1/60);
+  near(p.axes.X.position,138);
+  assert.equal(p.panel.page,'controls');
+  const s = p.strands[0];
+  assert.ok(s.points.some(q => q.x>2 && q.x<8 && q.stuck));
+  assert.ok(!s.points.some(q => q.loose));
+  const prefix = structuredClone(s.points);
+  p.move('Z',48);
+  p.move('Y',83);
+  p.advance(.5);
+  assert.ok(p.feeding && !s.falling && s.landed < s.points.length);
+  near(s.points.at(-1).y,48);
+  near(s.points.at(-1).z,45);
+  assert.deepEqual(s.points.slice(0,prefix.length),prefix);
+  p.move('X',173);
+  p.advance(.6);
+  assert.equal(p.strands.length,1);
+  assert.ok(s.points.some(q => q.y>0 && q.y<48 && q.x>10 && q.x<45));
+  near(s.points.at(-1).x,45);
+});
+
 test('P1P · fresh starts purge once at the chute, deflect, fall, bounce and settle at the rear', async () => {
   const p = new Printer(spec),
     rig = await bind(p);

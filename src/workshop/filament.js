@@ -1,3 +1,6 @@
+export const minExtrusionTemp = 170;
+export const feedStep = 10; // mm of 1.75 mm stock per manual E jog
+
 // Simulator presets. A silk strand carries all four colours side by side.
 export const filamentTypes = {
   pla:  { name: 'PLA', lcd: 'PLA', hotend: 220, bed: 55, roughness: 0.43, metalness: 0 },

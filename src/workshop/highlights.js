@@ -22,8 +22,11 @@ export function createHighlights(renderer, model, targets) {
   }
   function colourFor(action, enabled, hover) {
     if (!action) return background;
-    if (hover?.component === action.component && hover.kind === action.kind) return hot;
+    if (hover?.component === action.component && hover.kind === action.kind && hover.stud === action.stud) return hot;
+    if (action.kind === 'block' && !action.component.canPosition) return background;
     if (!enabled || action.kind === 'controller' || action.kind === 'cncScreen' || action.kind === 'usbPort') return background;
+    if (action.kind === 'workpiece' && action.laser.sheets.length > 1 && action.laser.sheet === action.component &&
+        hover?.kind !== 'workpiece') return hot;
     if (action.kind === 'panel') return panels.get(action.component);
     return action.kind === 'slide' ? large : small;
   }
@@ -59,7 +62,7 @@ export function createHighlights(renderer, model, targets) {
       }`,
   }));
 
-  const saved = new Map();
+  const saved = new Map(), sprites = [];
   return function draw(camera, enabled, hover) {
     if (!enabled && !hover) return;
     renderer.getDrawingBufferSize(size);
@@ -69,6 +72,7 @@ export function createHighlights(renderer, model, targets) {
     const previous = renderer.getRenderTarget();
     try {
       model.traverseVisible(mesh => {
+        if (mesh.isSprite) { sprites.push(mesh); mesh.visible=false; return; }
         if (!mesh.isMesh) return;
         saved.set(mesh, mesh.material);
         mesh.material = colourFor(controlFor(mesh, targets), enabled, hover);
@@ -78,6 +82,8 @@ export function createHighlights(renderer, model, targets) {
     } finally {
       for (const [mesh, material] of saved) mesh.material = material;
       saved.clear();
+      for (const sprite of sprites) sprite.visible=true;
+      sprites.length=0;
       renderer.setRenderTarget(previous);
     }
     const clear = renderer.autoClear;

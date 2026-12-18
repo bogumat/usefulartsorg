@@ -4,8 +4,6 @@ const { machines } = await import('./machines/catalogue.js' + new URL(import.met
 
 const grid = document.querySelector('.grid');
 const template = document.querySelector('#card');
-const count = String(machines.length).padStart(2, '0');
-document.querySelector('.count').textContent = count + (machines.length === 1 ? ' model' : ' models');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const cards = new Map();
 const visible = new Set();

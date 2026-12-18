@@ -68,15 +68,6 @@ export function detachPart(pivot, part, contains, keep = true) {
   return object;
 }
 
-export function clampBolt(parent, node, slide) {
-  const spec = slide.spec.bolt;
-  const pivot = mount(parent, slide.spec.name + ' bolt');
-  pivot.position.fromArray(spec.origin).multiplyScalar(mm);
-  for (const name of spec.parts) detachPart(pivot, node(name), v => v.length() <= spec.radius);
-  cylinder(pivot, steel, 0, -2, 0, 2.6, 4);
-  return pivot;
-}
-
 // Batch rigid details by material, while keeping each moving link separate.
 export function batch(parent) {
   const groups = new Map();
@@ -96,15 +87,16 @@ export function batch(parent) {
   }
 }
 
-function clamps(parent, blank) {
+function clamps(parent, { spec: blank, setup }) {
   const root = group(parent, 'Step clamps');
   const straps = [];
   const height = blank.height;
-  for (const side of [-1, 1]) for (const slot of [-1, 1]) {
-    const base = group(root, 'Toe clamp', side * (blank.length / 2 + 12), 0, slot * 19.05);
+  for (const stud of setup.clamps) {
+    const { side, x, z } = stud;
+    const base = group(root, 'Toe clamp', x, 0, z);
     if (side < 0) base.rotation.y = Math.PI;
     const strap = group(base, 'Strap', 0, height, 0);
-    straps.push(strap);
+    straps.push({ strap, base, stud });
     box(base, dark, 0, -3.65, 0, 14, 2.2, 9.6, .3);
     cylinder(base, alloy, 0, (height + 12) / 2, 0, 2.55, height + 20);
     for (let i = -2; i <= 27; i++) cylinder(base, steel, 0, height + i * .59, 0, 2.81, .26, 20, 2.64);
@@ -122,8 +114,9 @@ function clamps(parent, blank) {
     batch(strap);
     batch(base);
   }
-  return { root, set(open) {
-    for (const strap of straps) {
+  return { root, straps, set(open) {
+    for (const { strap, base, stud } of straps) {
+      base.position.x = stud.x;
       strap.position.y = height + 3.55 * open;
       strap.rotation.y = open * 1.24;
     }
@@ -143,7 +136,7 @@ function jaws(nodes, spec, stock) {
 }
 
 export const fixtures = {
-  clamps: (parent, nodes, spec, stock) => stock && clamps(parent, stock.spec),
+  clamps: (parent, nodes, spec, stock) => stock && clamps(parent, stock),
   jaws: (parent, nodes, spec, stock) => jaws(nodes, spec, stock),
 };
 

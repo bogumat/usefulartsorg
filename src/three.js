@@ -1,10 +1,10 @@
 // One three.js build for the lightweight turntables and the full workspaces.
 export {
   Uint32BufferAttribute, ACESFilmicToneMapping, Box3, BoxGeometry, BufferGeometry, CanvasTexture, CatmullRomCurve3, TubeGeometry,
-  CylinderGeometry, DirectionalLight, DoubleSide, Float32BufferAttribute,
+  CylinderGeometry, SphereGeometry, DirectionalLight, DoubleSide, Float32BufferAttribute,
   Group, InstancedMesh, Mesh, MeshBasicMaterial, MeshStandardMaterial, Object3D, OrthographicCamera,
   PMREMGenerator, PerspectiveCamera, PlaneGeometry, Raycaster, RepeatWrapping, Scene, SRGBColorSpace,
-  Shape, ExtrudeGeometry, Vector2, Vector3, WebGLRenderer, WebGLRenderTarget, ShaderMaterial,
+  PointLight, SpotLight, PCFSoftShadowMap, Sprite, SpriteMaterial, AdditiveBlending, Path, Shape, ExtrudeGeometry, Vector2, Vector3, WebGLRenderer, WebGLRenderTarget, ShaderMaterial,
 } from 'three';
 export { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 export { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';

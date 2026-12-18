@@ -1,3 +1,4 @@
+import { crossesClamp } from './mill-setup.js';
 import { arc } from './arc.js';
 import { tau } from './mechanics.js';
 
@@ -106,31 +107,6 @@ function words(raw, line) {
   return block;
 }
 
-// Check the whole coordinated move. Both endpoints can be clear while the
-// diagonal between them passes through a clamp.
-function crossesClamp(a, b, limits) {
-  if (Math.min(a.Z, b.Z) >= limits.z) return false;
-  for (const sx of [-1, 1])
-    for (const sy of [-1, 1]) {
-      let lo = 0,
-        hi = 1;
-      function inside(p, q, limit) {
-        if (p === q) return p >= limit;
-        const t = (limit - p) / (q - p);
-        if (p < q) lo = Math.max(lo, t);
-        else hi = Math.min(hi, t);
-        return hi >= lo;
-      }
-      if (
-        inside(sx * a.X, sx * b.X, limits.x) &&
-        inside(sy * a.Y, sy * b.Y, limits.y) &&
-        inside(-a.Z, -b.Z, -limits.z)
-      )
-        return true;
-    }
-  return false;
-}
-
 export function planGcode(source, machine) {
   if (source.length > maxBytes) throw Error('Maximum program size is 4 MB');
   const { axes, drive, process, tool, spec } = machine;
@@ -143,7 +119,7 @@ export function planGcode(source, machine) {
   const division = axes.Z.spec.pitch / axes.Z.spec.divisions;
   const stockZero = Math.abs(origin.Z - surface) <= division / 2 + 1e-8;
   const floor = (stockZero ? origin.Z : surface) - blank.height;
-  const limits = tool && process.clampLimits(blank, tool);
+  const limits = tool && process.clampLimits(blank, tool, machine.setup);
   const moves = [],
     notes = new Set();
   let position = machine.position,
@@ -279,9 +255,9 @@ export class ProgramRun {
     machine.drive.stop();
   }
   advance(machine, dt) {
-    const { axes, drive, stock, tool, process } = machine;
+    const { axes, drive, stock, tool } = machine;
     const tip = p => {
-      const point = process.point(p, axes.Z.increment);
+      const point = machine.stockPoint(p);
       if (this.plan.stockZero) {
         // The inherited dial zero can be several motor steps off the physical
         // surface. Honour both stock faces at the corresponding work Z steps.

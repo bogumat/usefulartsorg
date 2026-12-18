@@ -5,6 +5,7 @@ import { ChipCloud } from './chips.js';
 import { LooseParts } from './parts.js';
 import { planGcode, ProgramRun } from './gcode.js';
 import { CncDrive } from './cnc-drive.js';
+import { crossesClamp } from './mill-setup.js';
 
 function parts(specs, Component) {
   const result = Object.fromEntries(specs.map(spec => [spec.id, new Component(spec)]));
@@ -55,6 +56,11 @@ export class Machine {
     return this.cached.edge;
   }
   get workpiece() { return this.stock?.dimensions; }
+  get setup() { return this.stock?.setup; }
+  get canPosition() { return !!this.setup && !this.fixture.moving && this.fixture.value > 0; }
+  stockPoint(axes = this.position) {
+    return this.process.point(axes, this.axes[this.process.depth].increment, this.setup);
+  }
   get secured() { return !this.fixture.value && !this.fixture.moving; }
   get canCut() { return !!this.tool && this.secured && this.drive.enabled && this.drive.rpm > 0; }
   get fixturePresent() { return !!this.stock || !this.spec.fixture.removable; }
@@ -201,6 +207,7 @@ export class Machine {
     this.chips?.clear();
     if (this.initialTool === null) this.tool = null;
     this.gauge?.reset();
+    this.setup?.reset();
     for (const slide of Object.values(this.slides)) slide.reset();
     this.home();
     for (const motor of Object.values(this.motors)) motor.setSpeed(motor.spec.initial);
@@ -254,6 +261,7 @@ export class Machine {
     this.stop();
     this.tool = tool;
     this.retract();
+    if (this.setup) this.clearClamps();
   }
   undo() {
     this.stop();
@@ -288,7 +296,27 @@ export class Machine {
   }
   setFixture(value, animate = false) {
     this.stop();
+    if (this.setup && value === 0) this.setup.seat();
     this.fixture.set(value, animate);
+    if (this.setup) this.clearClamps(this.fixture.target);
+  }
+  clearClamps(open = this.fixture.value) {
+    const limits = this.process.clampLimits(this.workpiece, this.tool, this.setup, open);
+    const p = this.position;
+    if (crossesClamp(p, p, limits)) this.axes.Z.moveTo(limits[0].z + .5);
+  }
+  moveStock(x, z) {
+    if (!this.canPosition) return;
+    this.haltFeed();
+    if (this.tool && this.stockPoint().y < this.blank.height) this.retract();
+    this.setup.move(x, z);
+    this.clearClamps();
+  }
+  moveStepClamp(stud, x) {
+    if (!this.canPosition) return;
+    this.haltFeed();
+    this.setup.moveClamp(stud, x);
+    this.clearClamps();
   }
   toggle(motor = this.drive) {
     this.setPower(motor, motor.enabled ? 'off' : 'on');
@@ -321,7 +349,7 @@ export class Machine {
   }
   moveAxis(id, position) {
     const axes = this.position;
-    const result = this.stock ? this.process.constrain(id, position, axes, this.workpiece, this.edge) : { value: position };
+    const result = this.stock ? this.process.constrain(id, position, axes, this.workpiece, this.edge, this.setup, this.fixture.value) : { value: position };
     this.message = result.message || '';
     const axis = this.axes[id];
     const target = axis.ticksAt(this.limitAxis(id, result.value, axes, this.workpiece));
@@ -332,7 +360,7 @@ export class Machine {
   clearToolOverlap() {
     if (!this.stock || !this.tool) return;
     const axis = this.axes[this.process.depth];
-    const tip = this.process.point(this.position, axis.increment);
+    const tip = this.stockPoint();
     if (!this.stock.blocks(tip, tip, this.edge)) return;
     const target = axis.ticks;
     this.retract();
@@ -340,11 +368,10 @@ export class Machine {
   }
   limitTool(axis, target, axes) {
     const { ticks, stride, quantum, spec: { id } } = axis;
-    const { point, depth } = this.process;
+    const { depth } = this.process;
     if (target === ticks || (id === depth && target > ticks)) return target;
-    const increment = this.axes[depth].increment;
-    const from = point(axes, increment);
-    const at = tick => point({ ...axes, [id]: tick * quantum }, increment);
+    const from = this.stockPoint(axes);
+    const at = tick => this.stockPoint({ ...axes, [id]: tick * quantum });
     const to = at(target);
     // Independent axes such as the quill have their own stops in limitAxis.
     if (from.x === to.x && from.y === to.y && from.z === to.z) return target;
@@ -365,8 +392,7 @@ export class Machine {
   }
   cut(point) {
     if (!this.stock || !this.canCut) return;
-    const step = this.axes[this.process.depth].increment;
-    const hit = this.stock.cut(point ?? this.process.point(this.position, step), this.edge);
+    const hit = this.stock.cut(point ?? this.stockPoint(), this.edge);
     if (hit) this.chips?.emit(hit, this);
     if (hit?.released?.length) {
       const pass = this.stock.history.at(-1);
@@ -400,7 +426,14 @@ export class Machine {
     if (this.sample) { this.stop(); return; }
     if (!this.tool || !this.stock || !this.secured || this.looseSlide) return;
     this.stop();
-    const path = this.process.sample(this.workpiece, this.edge);
+    const path = this.process.sample(this.workpiece, this.edge, this.setup);
+    if (this.setup) {
+      const limits = this.process.clampLimits(this.workpiece, this.edge, this.setup);
+      if (path.some(([, p], i) => i && crossesClamp(path[i-1][1], p, limits))) {
+        this.message = 'Step clamp in sample path';
+        return;
+      }
+    }
     for (const slide of Object.values(this.slides)) {
       if (path.some(([, axes]) => slide.position < slide.minimum(axes, this.workpiece))) {
         this.message = 'Move ' + slide.spec.name.toLowerCase() + ' back for sample cut';

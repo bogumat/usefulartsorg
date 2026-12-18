@@ -1,3 +1,4 @@
+import { Laser } from './laser.js';
 import { Machine } from './machine.js';
 import { Printer } from './printer.js';
 import { materials } from './processes.js';
@@ -34,7 +35,7 @@ function decode({ data, back, volume, bore, backBore, flipped, parted, released 
 }
 
 export function saveSession(id, model) {
-  if (model instanceof Printer) {
+  if (model instanceof Printer || model instanceof Laser) {
     try { sessionStorage.setItem(key(id), JSON.stringify(model.snapshot())); } catch {}
     return;
   }
@@ -47,6 +48,7 @@ export function saveSession(id, model) {
     motors: mapParts(model.motors, motor => motor.target),
     slides: mapParts(model.slides, slide => [slide.position, slide.released, slide.tool?.id, slide.bit?.id]),
     fixture: model.fixture.target, panels: mapParts(model.panels, panel => panel.target),
+    setup: model.setup && { x: model.setup.x, z: model.setup.z, studs: model.setup.clamps.map(c => c.x) },
     surface: stock?.volume || stock?.flipped ? encode(stock) : null,
     undo: stock?.history.length ? encode(stock.history.at(-1)) : null,
     nextId: model.parts.nextId,
@@ -66,6 +68,11 @@ export function saveSession(id, model) {
 }
 
 export function restoreSession(id, spec) {
+  if (spec.laser) {
+    const laser = new Laser(spec);
+    try { laser.restore(JSON.parse(sessionStorage.getItem(key(id)))); } catch { return new Laser(spec); }
+    return laser;
+  }
   if (spec.ams) {
     const printer = new Printer(spec);
     try { printer.restore(JSON.parse(sessionStorage.getItem(key(id)))); } catch {}
@@ -121,6 +128,12 @@ export function restoreSession(id, spec) {
     }
     for (const [id, panel] of Object.entries(model.panels)) panel.set(saved.panels[id]);
     model.fixture.set(saved.fixture);
+    if (saved.setup && model.setup) {
+      const { x, z, studs } = saved.setup;
+      model.setup.move(x, z);
+      model.setup.clamps.forEach((stud, i) => model.setup.moveClamp(stud, studs[i]));
+      if (model.secured) model.setup.seat();
+    }
     model.clearToolOverlap();
     model.parts.nextId = saved.nextId ?? 1;
     for (const { id, spec, nx, nz, shape, position, rotation, velocity, spin } of saved.parts ?? []) {

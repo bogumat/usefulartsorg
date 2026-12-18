@@ -1,4 +1,5 @@
 import { angledEnvelope } from './tool-post.js';
+import { MillSetup } from './mill-setup.js';
 import { clamp } from './mechanics.js';
 
 // A pass is a continuous period of powered cutting. Copy on the first
@@ -114,6 +115,7 @@ function envelope(dx, dz, vx, vz, a, b, tool) {
 export class Block extends Stock {
   constructor(spec, nx = 2 * Math.ceil(spec.length / .5), nz = 2 * Math.ceil(spec.width / .5)) {
     super(spec);
+    this.setup = new MillSetup(spec);
     this.nx = nx;
     this.nz = nz;
     this.dx = spec.length / this.nx;
@@ -194,7 +196,7 @@ export class Block extends Stock {
         const i = queue[j], x = i % stride, z = Math.floor(i / stride);
         x0 = Math.min(x0,x); x1 = Math.max(x1,x);
         z0 = Math.min(z0,z); z1 = Math.max(z1,z);
-        if (Math.min(x, nx-x)*dx < 7.5 && Math.abs(Math.abs(z*dz-spec.width/2)-19.05) < 6) clamped = true;
+        if (!clamped && this.setup.holds(x*dx-spec.length/2, z*dz-spec.width/2)) clamped = true;
         if (x) { visit(i-1); visit(i-1+stride); }
         if (x < nx) { visit(i+1); visit(i+1-stride); }
         visit(i-stride); visit(i+stride);

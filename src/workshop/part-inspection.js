@@ -64,7 +64,9 @@ export function createPartInspection(renderer, scene, workshop, redraw) {
       source = mesh;
       stock = piece.stock;
       source.visible = false;
-      const surface = source.isInstancedMesh
+      // An unremoved workpiece can comprise a rim, a cut-out and a changing
+      // kerf. Keep their relative transforms and share the current textures.
+      const surface = source.isGroup ? source.clone() : source.isInstancedMesh
         ? new InstancedMesh(source.geometry, source.material, 0)
         : new Mesh(source.geometry, source.material);
       if (source.isInstancedMesh) {
@@ -73,6 +75,7 @@ export function createPartInspection(renderer, scene, workshop, redraw) {
         surface.count = source.count;
         surface.boundingSphere = source.boundingSphere;
       }
+      surface.visible = true;
       surface.position.copy((source.boundingSphere ?? source.geometry.boundingSphere).center).negate();
       pivot.add(surface);
       if (stock.innerRadius) {
@@ -98,6 +101,7 @@ export function createPartInspection(renderer, scene, workshop, redraw) {
       last = now;
       amount = clamp(amount + (orbit.enabled ? step : -step), 0, 1);
       if (!source.parent || (!amount && !orbit.enabled)) { release(); return; }
+      source.visible = false;
       const t = amount * amount * (3 - 2 * amount);
       const aspect = workshop.right / workshop.top;
       eye.top = (source.boundingSphere ?? source.geometry.boundingSphere).radius / (.68 * Math.min(aspect, 1));

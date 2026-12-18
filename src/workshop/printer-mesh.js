@@ -7,6 +7,7 @@ import {
   DirectionalLight,
   Mesh,
   MeshStandardMaterial,
+  SphereGeometry,
   TubeGeometry,
   Vector2,
   Vector3,
@@ -295,6 +296,84 @@ function feedLoop(base, printer) {
   };
 }
 
+// Sweep an elliptical section along the material samples. The top ring
+// follows the nozzle. Compressed lines are wider and flatter than free
+// strands. Keep the GPU buffers in place while the live end grows.
+function shapeExtrusion(part, strand) {
+  const path = [];
+  for (let i=strand.points.length-1; i>=0; i--) {
+    const p = strand.points[i], last = path.at(-1);
+    if (!last || Math.hypot(p.x-last.x,p.y-last.y,p.z-last.z) > .005) path.push(p);
+  }
+  part.visible = path.length > 1;
+  if (!part.visible) return;
+  const curve = new CatmullRomCurve3(path.map(p => new Vector3(p.x,p.y,p.z)));
+  curve.arcLengthDivisions = Math.max(200,path.length*2);
+  const tube = part.geometry;
+  const { tubularSegments:n, radialSegments:sides } = tube.parameters;
+  const { position,normal } = tube.attributes;
+  const up = new Vector3(0,1,0), across = new Vector3(1,0,0), high = new Vector3();
+  const centre = new Vector3(), dir = new Vector3(), v = new Vector3();
+  for (let i=0; i<=n; i++) {
+    const t = curve.getUtoTmapping(i/n);
+    curve.getPoint(t,centre);
+    curve.getTangent(t,dir);
+    const u = t*(path.length-1), k = Math.min(path.length-2,Math.floor(u));
+    const a = path[k], b = path[k+1];
+    const w = a.w+(b.w-a.w)*(u-k), h = a.h+(b.h-a.h)*(u-k);
+    centre.y = Math.max(centre.y,h);
+    if (Math.abs(dir.y) < .95) across.crossVectors(up,dir).normalize();
+    high.crossVectors(dir,across).normalize();
+    across.crossVectors(high,dir).normalize();
+    for (let j=0; j<=sides; j++) {
+      const angle = 2*Math.PI*j/sides, index = i*(sides+1)+j;
+      const x = -Math.cos(angle), y = Math.sin(angle);
+      v.copy(across).multiplyScalar(x/w).addScaledVector(high,y/h).normalize();
+      normal.setXYZ(index,v.x,v.y,v.z);
+      v.copy(centre).addScaledVector(across,x*w).addScaledVector(high,y*h);
+      position.setXYZ(index,v.x,v.y,v.z);
+    }
+  }
+  position.needsUpdate = normal.needsUpdate = true;
+  tube.computeBoundingSphere();
+}
+
+function manualStrands(bed, printer) {
+  const root = mount(bed, 'Manual extrusion');
+  const pieces = new Map();
+  const drop = new SphereGeometry(1,24,12);
+  const axis = new CatmullRomCurve3([new Vector3(),new Vector3(0,1,0)]);
+  return () => {
+    for (const [s, part] of pieces) {
+      if (printer.strands.includes(s)) continue;
+      part.removeFromParent();
+      for (const blob of part.userData.blobs) blob.removeFromParent();
+      part.geometry.dispose();
+      part.material.dispose();
+      pieces.delete(s);
+    }
+    for (const s of printer.strands) {
+      let part = pieces.get(s);
+      if (part && part.userData.time === s.time) continue;
+      if (!part) {
+        const tube = new TubeGeometry(axis,384,s.diameter/2,8);
+        part = mesh(root,plastic(s.filament),tube,0,0,0);
+        part.userData.loose = true;
+        part.userData.blobs = [];
+        pieces.set(s,part);
+      }
+      shapeExtrusion(part,s);
+      s.blobs.forEach((b,i) => {
+        const blob = part.userData.blobs[i] ??= mesh(root,part.material,drop,0,0,0);
+        blob.userData.loose = true;
+        blob.scale.set(b.w,b.h,b.w);
+        blob.position.set(b.x,b.h,b.z);
+      });
+      part.userData.time = s.time;
+    }
+  };
+}
+
 function purgeMesh(base, printer) {
   const group = mount(base, 'Purge waste');
   const path = Array.from({ length: 161 }, (_, i) => {
@@ -373,6 +452,7 @@ export function bindPrinter(model, printer) {
   const { updateParts, partMesh } = bindParts(base, printer.parts, targets, stock =>
     stock.path ? sliced.finish(stock) : finishedPrint(stock));
   const waste = purgeMesh(base, printer);
+  const strands = manualStrands(node('Bed'), printer);
   const display = bindDisplay(printer, node, control);
   const fan = node('Blower'),
     gantry = node('Gantry');
@@ -395,6 +475,7 @@ export function bindPrinter(model, printer) {
     updateParts();
     display();
     waste();
+    strands();
     for (const updateReel of spools) updateReel();
     model.updateMatrixWorld(true);
   }

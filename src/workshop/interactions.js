@@ -13,7 +13,7 @@ export function shouldActivate(start, end, moved) {
   return start.pointerType !== 'touch' || end.timeStamp - start.timeStamp < 400;
 }
 
-export function actionHint({ kind, component, mode }, view) {
+export function actionHint({ kind, component, mode, laser, stud, machine }, view) {
   const { spec } = component;
   if (['indicator', 'arm', 'collar', 'probe'].includes(kind) && view !== 'Gauge') {
     return [spec.name, component.active ? 'Click to inspect · Drag to adjust' : 'Click to measure the bar'];
@@ -22,7 +22,17 @@ export function actionHint({ kind, component, mode }, view) {
     case 'display': return ['P1P display','Click to toggle close-up'];
     case 'lcd': return ['P1P display',view==='Display' ? 'Select a menu or control' : 'Click to inspect'];
     case 'printerKey': return [component.key==='Pad' ? 'Direction pad' : component.key, 'Press button'];
-    case 'travel': return [spec.id + ' · ' + spec.name, 'Drag to move · Click to toggle print view'];
+    case 'workpiece': {
+      const number = laser.sheets.length>1 ? ' · '+(laser.sheets.indexOf(component)+1) : '';
+      return [component.blank.name+number, laser.running ? 'Drag while cutting' :
+        'Drag to move · Click to '+(laser.sheet===component?'inspect':'select')];
+    }
+    case 'block': return [component.blank.material+' blank', component.canPosition ?
+      'Drag across the table' : 'Loosen the step clamps to move'];
+    case 'laserControl': return [component.title,component.hint()];
+    case 'travel':
+      if (laser && spec.id==='X') return laser.focusLoose?['Module height','Drag up or down']:['Laser head','Drag in X and Y · Click for head view'];
+      return [spec.id + ' · ' + spec.name, laser ? 'Drag to move · Click for head view' : 'Drag to move · Click to toggle print view'];
     case 'spool': return ['Slot ' + (component.index + 1) + ' · ' + component.label, 'Click to feed this filament'];
     case 'part': return [component.stock.spec.material + ' · ' + (component.stock.spec.label ?? 'Part') + ' ' + component.id, 'Drag to move · Click to inspect or delete'];
     case 'plate': return ['Spring steel plate','Drag the front edge up to release the print'];
@@ -54,7 +64,11 @@ export function actionHint({ kind, component, mode }, view) {
       if (mode === 'off') return [name, 'Click to stop'];
       return [name, 'Click for ' + component.belt[mode] + ' RPM'];
     }
-    case 'grip': return [spec.name, (component.target > 0 ? 'Click to clamp' : 'Click to release') + ' · Drag to adjust'];
+    case 'grip': {
+      if (stud) return ['Step clamp', machine.canPosition ? 'Drag along T-slot · Click to clamp' :
+        component.moving ? 'Moving' : 'Click to release clamps'];
+      return [spec.name, (component.target > 0 ? 'Click to clamp' : 'Click to release') + ' · Drag to adjust'];
+    }
     case 'panel': return [spec.name, (component.target > .5 ? 'Click to close' : 'Click to open') + ' · Drag to adjust'];
     case 'slide': if (spec.angular) return [spec.name, component.released ? 'Drag to swivel' : 'Unbolt to change angle'];
       return [spec.name, component.released ? 'Drag along the bed' : 'Unbolt the base to slide'];

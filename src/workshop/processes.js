@@ -1,6 +1,7 @@
 import { Block, Bar } from './stock.js';
 import { latheChips, millChips } from './chips.js';
 import { latheSupports, millSupports } from './parts.js';
+import { clampLimits, crossesClamp, MillSetup } from './mill-setup.js';
 
 export const materials = {
   Brass: { color: 15973464, metalness: .69, roughness: .33 },
@@ -22,7 +23,7 @@ export const milling = ({ clearance, table, tableOrigin }) => ({
     guide: 'Flip over turns the block about X, swapping the front and back edges. A or B identifies the upper face. Cuts can break through into an opposite pocket.',
   },
   chips: millChips(tableOrigin),
-  stockOrigin: ({ axes }) => [tableOrigin[0]-axes.X.position, tableOrigin[1], tableOrigin[2]+axes.Y.position],
+  stockOrigin: ({ axes, stock }) => [tableOrigin[0]-axes.X.position+stock.setup.x, tableOrigin[1], tableOrigin[2]+axes.Y.position+stock.setup.z],
   supports: millSupports(tableOrigin, clearance),
   cutAngles: [24, 32], drive: 'spindle', depth: 'Z', stock: Block,
   blank: { length: 84, width: 52, height: 14, material: 'Brass' },
@@ -38,25 +39,23 @@ export const milling = ({ clearance, table, tableOrigin }) => ({
   home: b => ({ X: 0, Y: 0, Z: b.height - clearance + .508 }),
   // The last reachable screw graduation represents the table plane. Without
   // this tolerance an 8 µm skin can hold an otherwise complete cutout.
-  point: (p, increment = 0) => ({ x: p.X, y: p.Z + clearance <= increment/2 + 1e-8 ? 0 : p.Z + clearance, z: -p.Y }),
-  focus: b => ({ node: table, offset: [0, b.height, 0], span: Math.max(158, b.length + 78) }),
-  clampLimits(blank, cutter) {
-    // Without a bit, the collet is wider but sits 31.1 mm higher.
-    return { x: blank.length / 2 - (cutter ? 8.7 + cutter.radius : 20), y: cutter ? 12 - cutter.radius : .8,
-      z: blank.height + 16.6 - clearance - (cutter ? 0 : 31.1) };
+  point: (p, increment = 0, setup) => ({ x: p.X - (setup?.x ?? 0),
+    y: p.Z + clearance <= increment/2 + 1e-8 ? 0 : p.Z + clearance, z: -p.Y - (setup?.z ?? 0) }),
+  focus: (b, setup) => ({ node: table, offset: [setup?.x ?? 0, b.height, setup?.z ?? 0], span: Math.max(158, b.length + 78) }),
+  clampLimits(blank, cutter, setup = new MillSetup(blank), open) {
+    return clampLimits(setup, blank.height, cutter, clearance, open);
   },
-  constrain(id, value, p, blank, cutter) {
+  constrain(id, value, p, blank, cutter, setup, open) {
     const proposed = { ...p, [id]: value };
-    const { x, y, z } = this.clampLimits(blank, cutter);
-    if (proposed.Z < z && Math.abs(proposed.X) >= x && Math.abs(proposed.Y) >= y) {
+    if (crossesClamp(p, proposed, this.clampLimits(blank, cutter, setup, open)) && !(id === 'Z' && value > p.Z)) {
       return { value: p[id], message: 'Step clamp in the way. Raise Z first.' };
     }
     return { value: id === 'Z' ? Math.max(value, -clearance) : value };
   },
-  sample(b, cutter) {
-    const start = { ...this.home(b), X: -b.length * .24 };
+  sample(b, cutter, setup) {
+    const start = { ...this.home(b), X: setup.x - b.length * .24, Y: -setup.z };
     const plunge = { ...start, Z: this.datum(b).Z - (cutter.shape === 'vee' ? 2.18 : 2.54) };
-    const feed = { ...plunge, X: -start.X };
+    const feed = { ...plunge, X: setup.x + b.length * .24 };
     return [[0, start], [.5, start], [1.2, plunge], [3.7, feed], [4.3, { ...feed, Z: start.Z }]];
   },
   guide: 'Fit a cutter from Tools or Setup. Start the spindle, jog Z − once to plunge, then feed with X or Y. Raise Z to retract.',

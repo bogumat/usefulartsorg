@@ -3,7 +3,7 @@ import { bindIndicator } from './indicator-mesh.js';
 import { bindMillRack } from './mill-rack.js';
 import { bindCutters, bindPost } from './tool-rack.js';
 import { mm, tau } from './mechanics.js';
-import { clampBolt, discard, fixtures, makeTool, mount } from './tooling.js';
+import { discard, fixtures, makeTool, mount } from './tooling.js';
 import { makeStock } from './stock-mesh.js';
 import { fitStepper } from './stepper.js';
 import { createController } from './controller.js';
@@ -68,7 +68,9 @@ export function bindMachine(model, machine) {
     if (slide.spec.angular) continue;
     const { travel, bolt } = slide.spec;
     const body = node(travel.node);
-    const head = clampBolt(body, node, slide);
+    const head = node(bolt.node);
+    head.name = slide.spec.name + ' bolt';
+    const height = head.position.y;
     translate(travel, () => slide.offset);
     control(body, 'slide', slide);
     control(head, 'bolt', slide);
@@ -77,7 +79,7 @@ export function bindMachine(model, machine) {
     }
     animations.push(() => {
       head.rotation.y = bolt.turns * tau * slide.clamp.value;
-      head.position.y = (bolt.origin[1] + bolt.lift * slide.clamp.value) * mm;
+      head.position.y = height + bolt.lift * slide.clamp.value * mm;
     });
   }
   for (const motor of Object.values(machine.motors)) {
@@ -128,22 +130,30 @@ export function bindMachine(model, machine) {
     }
     if (stock !== machine.stock) {
       if (blank) {
+        targets.delete(blank.mesh);
         blank.mesh.material.dispose();
         discard(blank.mesh);
       }
       if (fixture?.root) {
-        targets.delete(fixture.root);
+        for (const { base } of fixture.straps) targets.delete(base);
         discard(fixture.root);
       }
       stock = machine.stock;
       blank = stock && makeStock(stock, boreSteps);
       if (blank) {
+        if (spec.shadows) blank.mesh.castShadow = blank.mesh.receiveShadow = true;
         work.add(blank.mesh);
         blank.mesh.position.x = spec.fixture.stockOffset ?? 0;
       }
       fixture = fixtures[spec.fixture.type](work, node, spec.fixture, stock);
-      if (fixture?.root) control(fixture.root, 'grip', machine.fixture);
+      if (stock?.setup) {
+        control(blank.mesh, 'block', machine);
+        for (const { base, stud } of fixture.straps) {
+          targets.set(base, { object: base, kind: 'grip', component: machine.fixture, stud, machine });
+        }
+      }
     }
+    if (stock?.setup) blank.mesh.position.set(stock.setup.x, 0, stock.setup.z);
     fixture?.set(machine.fixture.value);
     blank?.update();
     updateParts();

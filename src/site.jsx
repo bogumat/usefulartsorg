@@ -80,7 +80,6 @@ export function Page() {
               <h2 id="machines-heading">Machines</h2>
               <div className="jp" lang="ja">工作機械</div>
               <div className="rail" />
-              <span className="count" />
             </header>
             <div className="grid eu-card-grid" />
             <noscript>Enable JavaScript to view the machine collection.</noscript>

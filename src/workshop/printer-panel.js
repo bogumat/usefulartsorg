@@ -1,4 +1,5 @@
 import { clamp } from './mechanics.js';
+import { feedStep, minExtrusionTemp } from './filament.js';
 import { clock, speeds } from './print-profile.js';
 import { miniRocket, vaseName } from './print-samples.js';
 
@@ -134,13 +135,12 @@ export class PrinterPanel {
       if (p.printing || p.calibration) return this.notice('Motion locked');
       p.jog(id, dir);
     };
-    const feed = n => () => {
-      if (p.printing) return this.notice('Pause before feeding');
-      if (p.nozzle < 170) return this.notice('Heat nozzle to 170+');
-      p.extrude(n);
-      p.loaded = n > 0;
-      this.notice(n > 0 ? 'Extruded 10 mm' : 'Retracted 10 mm');
+    const feed = direction => () => {
+      if (p.feedError) return this.notice(p.feedError);
+      p.jogExtruder(direction);
     };
+    const feedStatus = p.feeding && (p.feeding.direction > 0 ? 'E +' : 'E −') +
+      (feedStep-p.feeding.remaining).toFixed(1) + ' mm';
     const printFile = sample => {
       if (p.reading) return;
       if (p.started || p.calibration) return this.notice('Clear plate first');
@@ -187,9 +187,10 @@ export class PrinterPanel {
         ],
         74,
       );
-      if (this.row < 4 || this.row >= (p.ams ? 7 : 6)) {
-        button(100, 2, 21, '▲', feed(-10));
-        button(100, 32, 21, '▼', feed(10));
+      const firstJog = rows.length;
+      if (this.row < 4 || this.row >= firstJog) {
+        button(100, 2, 21, '▲', feed(-1));
+        button(100, 32, 21, '▼', feed(1));
         button(122, 2, 21, '▲', jog('Z', -1));
         button(122, 32, 21, '▼', jog('Z', 1));
         button(159, 2, 16, '▲', jog('Y', 1));
@@ -202,7 +203,9 @@ export class PrinterPanel {
         });
         text(107, 17, 12, 'E');
         text(129, 17, 12, 'Z');
-        text(106, 48, 78, 'E   Z   X/Y');
+        const hint = this.row === firstJog ? 'Retract ' + feedStep + ' mm' :
+          this.row === firstJog+1 ? 'Extrude ' + feedStep + ' mm' : 'E   Z   X/Y';
+        text(103, 48, 83, feedStatus || hint);
       } else
         text(108, 23, 78, this.row === 6 ? 'Reset ID' : this.row === 5 ? (p.lamp ? 'ON' : 'OFF') : 'Part fan');
     } else if (page === 'adjust') {
@@ -218,7 +221,7 @@ export class PrinterPanel {
       button(119, 42, 36, '−10', step(-10));
       button(119, 21, 36, 'OK', () => {
         p[key] = value;
-        if (key === 'hotend' && value < 170) p.stop();
+        if (key === 'hotend' && value < minExtrusionTemp) p.stop();
         dismiss();
       });
     } else if (page === 'speed') {
@@ -232,21 +235,26 @@ export class PrinterPanel {
       );
     } else if (page === 'feed') {
       text(25, 2, 69, 'Feeding');
-      text(25, 20, 68, p.loaded ? 'Loaded' : 'Empty');
+      text(25, 19, 68, p.loaded ? 'Loaded' : 'Empty');
+      text(25, 35, 70, nozzle);
+      if (feedStatus) text(25, 49, 70, feedStatus);
       const load = enabled => () => {
         if (p.printing) return this.notice('Pause before feeding');
+        if (p.feeding || p.calibration) return this.notice('Printer busy');
         this.retry = enabled;
-        if (p.nozzle < 170) {
+        if (p.nozzle < minExtrusionTemp) {
           p.hotend = p.profile.hotend;
-          return this.notice('Heating · Retry at 170');
+          return this.notice('Heating · Retry at ' + minExtrusionTemp);
         }
+        p.releaseStrand();
         p.loaded = enabled;
         p.extrude(enabled ? 40 : -40);
         this.notice(enabled ? 'Filament loaded' : 'Filament unloaded');
       };
-      button(102, 1, 81, 'Load', load(true));
-      button(102, 23, 81, 'Unload', load(false));
-      button(102, 45, 81, 'Retry', load(this.retry ?? true));
+      button(102, 0, 85, 'Load', load(true));
+      button(102, 16, 85, 'Unload', load(false));
+      button(102, 32, 85, 'Retry', load(this.retry ?? true));
+      button(102, 48, 85, 'Extrude ' + feedStep + ' mm', feed(1));
     } else if (page === 'ams') {
       text(24, 5, 145, 'AMS 1 · Slot ' + (p.slot + 1));
       text(24, 18, 155, p.profile.lcd + ' · ' + p.filament.colours[0].toUpperCase());
@@ -255,7 +263,7 @@ export class PrinterPanel {
         this.notice('AMS ID reset to 1');
       });
     } else if (page === 'settings') {
-      const idle = fn => () => (p.printing || p.calibration ? this.notice('Printer busy') : fn());
+      const idle = fn => () => (p.printing || p.calibration || p.feeding ? this.notice('Printer busy') : fn());
       list([
         ['Account', link('username'), (this.username || 'Not logged in') + ' ›'],
         ['WLAN', link('ssid'), (this.ssid || 'Offline') + ' ›'],
@@ -335,6 +343,7 @@ export class PrinterPanel {
         nozzles.map((v, i) => [
           (this.nozzle === i ? '*' : ' ') + (i < 2 ? 'Stainless' : 'Hardened') + ' steel ' + v + 'mm',
           () => {
+            if (p.feeding) return this.notice('Feeding in progress');
             if (p.started || p.calibration) return this.notice('Clear plate first');
             this.nozzle = i;
             p.nozzleSize = v;

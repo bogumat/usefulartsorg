@@ -76,18 +76,18 @@ export function latheSupports() {
       [0, -8, 0, 4000, 16, 4000],
       [0, 20, -139, 450, 42, 4], [0, 20, 145, 450, 42, 4],
       [-224, 20, 3, 4, 42, 284], [224, 20, 3, 4, 42, 284],
-      [-5, 20, 30, 364, 39, 61],
-      [0, 39, 5, 370, 4, 13], [0, 39, 55, 370, 4, 13],
-      [-145, 64, 30, 66, 100, 83], [-97, 87, 30, 31, 55, 55],
+      [4.5, 27.5, 4, 349, 27, 12.6], [4.5, 27.5, 56, 349, 27, 12.6],
+      ...[-164,-105,-50,14,76,130,173].map(x => [x,20,30,11,10,43]),
+      [-142, 74.75, 30, 56, 67.5, 62], [-97, 87, 30, 31, 57, 57],
     ] },
     { at: m => [-22+m.axes.Z.position,0,0], boxes: [
-      [0,50,41,49,19.8,154], [0,34,55,49,31,18],
+      [0,50.5,37,43,19,138], [0,45.46,30,69,8.92,69], [0,28,75,43,17,13],
     ] },
     { at: m => [-22+m.axes.Z.position,0,30+m.axes.X.position], boxes: [
-      [0,65.7,10.5,49,11.8,69], [-13,85,32,21,27,27],
+      [0,65.8,15.5,48,11.6,65], [-11.5,85.08,31,19.7,26.96,26.8],
     ] },
     { at: m => [m.slides.tailstock.offset,0,0], boxes: [
-      [152,56,30,80,30,71], [147,87,30,76,37,40],
+      [154,48.5,30,44,15,61], [154,65,19,44,18,17], [154,87,28.5,61,28,34],
     ] },
   ];
 }
@@ -173,7 +173,7 @@ function workholding(machine) {
             box[2] += depth/2;
             box[5] += depth;
           } else {
-            box = [(start+x)*dx/2-length/2,top/2,z*dz+depth/2-width/2,(x-start)*dx,top,depth];
+            box = [stock.setup.x+(start+x)*dx/2-length/2,top/2,stock.setup.z+z*dz+depth/2-width/2,(x-start)*dx,top,depth];
             boxes.push(box);
           }
           current.set(key, box);
@@ -185,8 +185,7 @@ function workholding(machine) {
     }
     previous = current;
   }
-  for (const side of [-1,1]) for (const z of [-19.05,19.05]) {
-    const x = side*(length/2+12);
+  for (const { x, z, side } of stock.setup.clamps) {
     boxes.push([x,(height+16)/2,z,6,height+16,6], [x+side*18,height/2,z,13,height,14]);
     if (machine.secured) boxes.push([x,height+3.15,z,40,6.3,13], [x,height+9,z,12,6,12]);
   }
@@ -206,6 +205,7 @@ function colliders(R, stock) {
     return stock.bands.map((radius,i) => R.ColliderDesc.cylinder(half,radius/scale)
       .setTranslation(0,half*(2*i+1),0).setDensity(1/radius));
   }
+  if (stock.laser) return [R.ColliderDesc.cuboid(length/20,height/20,width/20).setTranslation(0,height/20,0)];
   if (!(stock instanceof Bar)) {
     return [milledHull(R, stock) || R.ColliderDesc.cuboid(length/20, height/20, width/20).setTranslation(0,height/20,0)];
   }
@@ -335,11 +335,12 @@ export class LooseParts {
     const { table, R, world } = this;
     if (!table) return;
     const { stock, secured } = machine;
-    if (table.stock === stock && table.secured === secured &&
+    if (table.stock === stock && table.secured === secured && table.placement === stock?.setup.revision &&
         (table.revision === stock?.revision || machine.canCut)) return;
     for (const shape of table.shapes) world.removeCollider(shape, true);
     table.stock = stock;
     table.secured = secured;
+    table.placement = stock?.setup.revision;
     table.revision = stock?.revision;
     table.shapes = workholding(machine).map(([x,y,z,w,h,d]) =>
       world.createCollider(R.ColliderDesc.cuboid(w/20,h/20,d/20)

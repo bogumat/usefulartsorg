@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, type ReactNode } from "react";
 import { markBloomCanvasDirty, registerBloomCanvas } from "./post-sync";
 import { FIELD_SKIN, useEvaTheme } from "./theme";
 import "./styles/evangelion-hex-field.css";
@@ -58,6 +58,8 @@ export interface EvaHexFieldProps {
   frame?: boolean;
   /** pointer glow, click ripples and drag trails */
   interactive?: boolean;
+  /** Track movement over foreground content while keeping clicks on the field local. */
+  pointerTarget?: HTMLElement;
   /** callout tags at the top left */
   tags?: EvaHexFieldTag[];
   /** an alarm plate at the top right */
@@ -157,6 +159,7 @@ export function EvaHexField({
   bands = true,
   frame = true,
   interactive = true,
+  pointerTarget,
   tags = [],
   alarm = null,
   spreadDuration = 8,
@@ -167,6 +170,7 @@ export function EvaHexField({
   className,
 }: EvaHexFieldProps) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const pointerRef = useRef({
     x: 0.5,
@@ -622,11 +626,11 @@ export function EvaHexField({
     };
   }, []);
 
-  const pulse = (x: number, y: number, t: number) => {
+  const pulse = useCallback((x: number, y: number, t: number) => {
     const rings = ripplesRef.current;
     rings.push({ x, y, t });
     if (rings.length > 24) rings.shift();
-  };
+  }, []);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!interactive || motionRef.current?.matches || !e.isPrimary || e.button !== 0) return;
@@ -635,12 +639,13 @@ export function EvaHexField({
     strokeRef.current = { id: e.pointerId, nextPulse: 0, x: e.clientX - rect.left, y: e.clientY - rect.top };
   };
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!interactive || motionRef.current?.matches || !e.isPrimary) return;
-    const rect = e.currentTarget.getBoundingClientRect();
+  const handlePointerMove = useCallback((e: PointerEvent) => {
+    if (!stageRef.current || !interactive || motionRef.current?.matches || !e.isPrimary) return;
+    const stroke = strokeRef.current;
+    if (e.pointerType === "touch" && stroke?.id !== e.pointerId) return;
+    const rect = stageRef.current.getBoundingClientRect();
     const x = e.clientX - rect.left, y = e.clientY - rect.top;
     const now = performance.now();
-    const stroke = strokeRef.current;
     if (stroke?.id === e.pointerId && (stroke.lastPulse !== undefined || Math.hypot(x - stroke.x, y - stroke.y) > 4)) {
       paintTrail(trailRef.current, stroke, { x, y }, rect.width, rect.height, now);
       // Space impacts by distance, carrying the remainder through turns and
@@ -663,11 +668,21 @@ export function EvaHexField({
       active: true,
       movedAt: now,
     };
-  };
+  }, [interactive, pulse]);
 
-  const handlePointerLeave = () => {
-    pointerRef.current.active = false;
-  };
+  useEffect(() => {
+    const target = pointerTarget ?? stageRef.current;
+    if (!target || !interactive) return;
+    const leave = () => { pointerRef.current.active = false; };
+    target.addEventListener("pointermove", handlePointerMove, { passive: true });
+    target.addEventListener("pointerleave", leave);
+    window.addEventListener("blur", leave);
+    return () => {
+      target.removeEventListener("pointermove", handlePointerMove);
+      target.removeEventListener("pointerleave", leave);
+      window.removeEventListener("blur", leave);
+    };
+  }, [pointerTarget, interactive, handlePointerMove]);
 
   const endStroke = (e: React.PointerEvent<HTMLDivElement>) => {
     if (strokeRef.current?.id !== e.pointerId) return;
@@ -677,7 +692,7 @@ export function EvaHexField({
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (strokeRef.current?.id !== e.pointerId) return;
-    handlePointerMove(e);
+    handlePointerMove(e.nativeEvent);
     const { lastPulse, nextPulse } = strokeRef.current;
     const now = performance.now();
     // Finish on a ring, without doubling one just emitted at the endpoint.
@@ -707,13 +722,12 @@ export function EvaHexField({
       )}
 
       <div
+        ref={stageRef}
         className="eu-atf-stage"
         onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={endStroke}
         onLostPointerCapture={endStroke}
-        onPointerLeave={handlePointerLeave}
       >
         <canvas
           ref={canvasRef}

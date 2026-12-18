@@ -79,26 +79,22 @@ export function bindDrills(slide, chuck, holder, node, control) {
   };
 }
 
-// Separate the post and its clamp screw from the imported material batches.
-// Tooling shares their rotation but keeps the original tip coordinates.
+// The tool block and clamp have their own pivots in the Unimat asset.
+// Tooling shares the block rotation but keeps its original tip coordinates.
 export function bindPost(machine, tools, node, control) {
   const slide = machine.slides.post;
   const { pivot, bolt } = slide.spec;
-  const swivel = mount(node('CrossSlide'), 'Tool post');
-  swivel.position.fromArray(pivot).multiplyScalar(mm);
-  const screw = group(swivel, 'Tool post bolt', 0, 45, 0);
-  for (const name of ['CrossSlide_Hub', 'CrossSlide_Black_oxide', 'CrossSlide_Ink']) {
-    const source = node(name);
-    detachPart(screw, source, v => v.y > -8 && Math.abs(v.x) < 5 && Math.abs(v.z) < 5);
-    detachPart(swivel, source, v => v.y > (name === 'CrossSlide_Hub' ? 11.8 : 17) && v.x < 6 && v.z > -15);
-  }
+  const swivel = node('Post'), screw = node('PostBolt');
+  const height = screw.position.y;
+  swivel.name = slide.spec.name;
+  screw.name = swivel.name + ' bolt';
   control(swivel, 'slide', slide);
   control(screw, 'bolt', slide);
   return () => {
     swivel.rotation.y = tools.rotation.y = slide.position*tau/360;
     tools.position.fromArray(pivot).multiplyScalar(-mm).applyQuaternion(tools.quaternion).add(swivel.position);
     screw.rotation.y = bolt.turns*tau*slide.clamp.value;
-    screw.position.y = 45 + bolt.lift*slide.clamp.value;
+    screw.position.y = height + bolt.lift * mm * slide.clamp.value;
   };
 }
 

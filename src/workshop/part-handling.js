@@ -83,7 +83,7 @@ export function createPartHandling(machine, rig, scene, camera, canvas) {
   rig.base.getWorldQuaternion(space.quaternion);
   space.scale.setScalar(mm);
   scene.add(space);
-  const [width,depth,centreX,centreZ] = machine.spec.ams ? [1040,960,0,105] :
+  const [width,depth,centreX,centreZ] = machine.spec.laser ? [920,960,0,130] : machine.spec.ams ? [1040,960,0,105] :
     machine.spec.cnc ? [820,700,55,120] : [680,460,0,40];
   const pad = mat(width,depth,centreX,centreZ), shade = shadowMap(), shadows = new Map();
   space.add(pad);

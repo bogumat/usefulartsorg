@@ -1,4 +1,5 @@
 import { leadscrew, spindle, twoSpeedSpindle, travel, rotation, hinge, leaf } from './mechanics.js';
+import { panel } from './laser-routes.js';
 import { milling, turning } from './processes.js';
 
 // Control IDs belong to the machine. A position refers to the tool relative to
@@ -82,10 +83,7 @@ const tailstock = {
         bits, bit: bits.find(bit => bit.diameter === 3) },
     ],
   },
-  bolt: {
-    parts: ['Tailstock_Hub', 'Tailstock_Ink'], origin: [0, 17.1, 23],
-    radius: 5.6, lift: 2.4, turns: 1.75, duration: .32,
-  },
+  bolt: { node: 'TailClamp', lift: 2.4, turns: 1.75, duration: .32 },
   minimum: tailstockMinimum,
   blankMinimum: (blank, slide) => tailstockMinimum({ Z: chuckLimit, Q: 0 }, blank, slide),
   axisMax: {
@@ -98,7 +96,8 @@ const stockStart = [-81, 87, 30];
 const unimat = {
   asset: 'unimat-3-cabinet',
   base: 'Unimat',
-  camera: [-22, 34],
+  shadows: true,
+  camera: [21, 26],
   slides: [tailstock, {
     id: 'post', name: 'Tool post', angular: true, initial: 0, limits: [-30, 30],
     pivot: [-7, 0, 31], bolt: { duration: .25, turns: 1.5, lift: 1.9 },
@@ -128,7 +127,7 @@ const unimat = {
     shaft: rotation('Chuck', 'x', -1),
     power: {
       node: 'Rocker', axis: 'x',
-      // The moulded I is at local Z = −9 mm, II at +9/+12 mm.
+      // The fixed legend beside the rocker marks −Z as I, +Z as II.
       angle: m => m.mode === 'slow' ? -.25 : m.mode === 'fast' ? .25 : 0,
       contact: ({ z }) => z < -.003 ? 'slow' : z > .003 ? 'fast' : 'off',
     },
@@ -171,4 +170,15 @@ const p1p = {
   },
 };
 
-export const definitions = { 'sherline-5400': sherline, 'unimat-3': unimat, 'bambu-p1p': p1p };
+// D1 with the 40 W upgrade rail and controller. Bed coordinates run
+// right and forward from the rear left of the usable optical envelope.
+const d1 = {
+  asset: 'xtool-d1', base: 'D1', camera: [24, 38],
+  laser: { watts: 40, spot: [.10,.15], bed: panel.top, centreZ: 19, rapid: 240, crossY: 21 },
+  axes: [
+    { id: 'X', name: 'Head', initial: 95, limits: [0,430], slide: travel('LaserX','x') },
+    { id: 'Y', name: 'Gantry', initial: 73, limits: [0,348], slide: travel('LaserY','z') },
+  ].map(axis => ({ pitch: 40, divisions: 4000, ...axis })),
+};
+
+export const definitions = { 'xtool-d1': d1, 'sherline-5400': sherline, 'unimat-3': unimat, 'bambu-p1p': p1p };

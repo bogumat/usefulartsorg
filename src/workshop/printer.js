@@ -1,8 +1,9 @@
 import { Actuator, Axis, clamp, tau } from './mechanics.js';
 import { purge, releaseWaste, fall } from './purge.js';
 import { PrinterPanel } from './printer-panel.js';
+import { drawStrand, manualFeedRate, newStrand, nozzlePoint, relaxStrand, restoreStrand } from './extrusion.js';
 import { bedOrigin, LooseParts, plateBoxes, printerSupports } from './parts.js';
-import { defaultFilaments, filamentTypes, hexColour, validFilament } from './filament.js';
+import { defaultFilaments, feedStep, filamentTypes, hexColour, minExtrusionTemp, validFilament } from './filament.js';
 import { PrintRun, prepareReels, releasedPrint } from './print-run.js';
 import { vaseName } from './print-samples.js';
 
@@ -49,6 +50,7 @@ function printedVase(palette, runs, end = segments) {
 }
 
 const ambient = 25;
+const coolingRate = 1.6;
 const transfer = 3,
   ready = purge.duration + purge.wipe + transfer;
 const ease = f => f * f * (3 - 2 * f);
@@ -68,6 +70,7 @@ export class Printer {
     this.jogSize = 10;
     this.timeScale = 1;
     this.waste = [];
+    this.strands = [];
     this.reelTravel = this.filaments.map(() => 0);
     this.nozzle = this.bed = ambient;
     this.hours = this.fanAngle = 0;
@@ -76,7 +79,7 @@ export class Printer {
   }
   get busy() {
     return (
-      this.printing ||
+      this.printing || !!this.feeding || this.strands.some(s => s.falling || s.cold < s.landed) ||
       this.parts.active || this.travel.size > 0 || this.liftingPlate || this.plateLift > 0 ||
       this.fan > 0 ||
       this.lid.moving ||
@@ -94,7 +97,7 @@ export class Printer {
       this.layers.length + this.fraction > 0;
   }
   get canFlex() {
-    return this.started && !this.printing && !this.calibration && this.hasDeposit;
+    return this.started && !this.printing && !this.feeding && !this.calibration && this.hasDeposit;
   }
   get progress() {
     return this.run ? clamp(this.elapsed/this.plan.duration,0,1) : this.layers.length / segments;
@@ -147,7 +150,8 @@ export class Printer {
     return this.parts.items.some(part => !part.body || this.onPlate(part,256));
   }
   get canClearPlate() {
-    return !this.printing && (this.started || this.parts.items.some(part => this.onPlate(part)));
+    return !this.printing && !this.feeding &&
+      (this.started || this.strands.some(s => s.landed) || this.parts.items.some(part => this.onPlate(part)));
   }
   limitBedTravel(distance, rising) {
     const gap = .15, [,bed] = bedOrigin(this);
@@ -227,7 +231,7 @@ export class Printer {
     return filamentTypes[this.filament.material];
   }
   get nozzleTarget() {
-    if (this.hotend >= 170) return this.hotend;
+    if (this.hotend >= minExtrusionTemp) return this.hotend;
     return (this.banks && this.plan.hotend) || this.profile.hotend;
   }
   get bedTarget() {
@@ -285,6 +289,7 @@ export class Printer {
     return preparation + Math.max(0, ready - this.prime) + (this.printDuration - this.elapsed) / this.rate;
   }
   get status() {
+    if (this.feeding) return this.feeding.direction > 0 ? 'Extruding' : 'Retracting';
     if (this.calibration) return 'Calibrating';
     if (this.done) return 'Print finish';
     if (!this.started) return 'Ready to print';
@@ -297,6 +302,7 @@ export class Printer {
   }
   setAms(enabled) {
     this.stop();
+    this.releaseStrand();
     const previous = this.profile;
     this.ams = enabled;
     this.updateTargets(previous);
@@ -304,18 +310,23 @@ export class Printer {
     if (!enabled) this.lid.set(0);
     this.panel.home();
   }
-  move(id, position) {
+  move(id, position, jog = false) {
     if (this.printing || this.calibration) return;
     const height = this.run?.height ?? (this.layers.length ? printPoint(this.layers.length + this.fraction).z : 0);
     const axis = this.axes[id];
     const target = axis.ticksAt(id === 'Z' ? Math.max(position, height) : position)*axis.quantum;
-    if (!this.parts.items.length || this.parts.failed) {
+    if (!this.feeding && (target !== axis.position || (id === 'Y' && this.overtravel))) this.releaseStrand(true);
+    // A button jog should not look like a sharp pull, even if the
+    // filament has just stopped feeding and the bead is still warm.
+    const tail = this.strands.at(-1);
+    const feedingJog = jog && (!!this.feeding || (tail && tail.cold < tail.landed));
+    if (!feedingJog && (!this.parts.items.length || this.parts.failed)) {
       this.travel.delete(axis);
       if (id === 'Y') this.overtravel = 0;
       axis.moveTo(target);
       return;
     }
-    this.travel.set(axis,{ target, speed:this.travel.get(axis)?.speed ?? 0 });
+    this.travel.set(axis,{ target, speed:this.travel.get(axis)?.speed ?? 0, feedingJog });
   }
   // With loose parts present, even a typed coordinate must sweep through
   // the intervening space. Accelerate and brake below gravity so a descending
@@ -324,7 +335,7 @@ export class Printer {
     for (const [axis,move] of this.travel) {
       const id = axis.spec.id;
       const start = axis.position + (id === 'Y' ? this.overtravel : 0);
-      const acceleration = 2000, limit = id === 'Z' ? 120 : 200;
+      const acceleration = 2000, limit = move.feedingJog ? 55 : id === 'Z' ? 120 : 200;
       if (id === 'Z' && move.target !== start) {
         const lookahead = Math.min(Math.abs(start-move.target),limit**2/(2*acceleration)+limit*dt);
         const rising = move.target < start;
@@ -340,6 +351,7 @@ export class Printer {
       move.speed = towards(move.speed, Math.sign(distance)*speed, dv);
       let end = start+move.speed*dt;
       if ((move.target-end)*Math.sign(distance) < axis.quantum) end = move.target;
+      if (!this.feeding && move.feedingJog && end !== start) this.releaseStrand(true);
       axis.moveTo(end);
       if (id === 'Y') this.overtravel = Math.max(0,end-256);
       if (end === move.target) this.travel.delete(axis);
@@ -347,13 +359,14 @@ export class Printer {
   }
   jog(id, direction) {
     const axis = this.axes[id];
-    this.move(id, (this.travel.get(axis)?.target ?? axis.position) + direction * this.jogSize);
+    this.move(id, (this.travel.get(axis)?.target ?? axis.position) + direction * this.jogSize, true);
   }
   command(id, position) {
     this.move(id, position);
   }
   stop() {
     this.printing = false;
+    this.feeding = null;
   }
   reset() {
     this.lid.set(0);
@@ -363,6 +376,7 @@ export class Printer {
   }
   park() {
     this.stop();
+    this.releaseStrand();
     const tall = this.run?.height > 150;
     const targets = tall ? { X:0, Y:256, Z:this.run.height + 40 } : {};
     for (const axis of Object.values(this.axes)) {
@@ -371,8 +385,14 @@ export class Printer {
     }
   }
   clear() {
+    this.strands = this.strands.filter(s => !s.landed);
     for (const part of this.parts.items.filter(part => this.onPlate(part))) this.parts.remove(part);
     if (this.started) this.cancelJob();
+  }
+  clearWaste() {
+    if (this.feeding) return;
+    this.waste = [];
+    this.strands = [];
   }
   cancelJob() {
     this.plateLift = 0;
@@ -421,6 +441,7 @@ export class Printer {
     Z.moveTo(p.z);
   }
   toggle() {
+    if (this.feeding) return this.panel.notice('Feeding in progress');
     if (this.done || this.calibration || this.reading || this.holdingPlate || this.liftingPlate || this.plateLift) return;
     if (!this.plan && !this.started && this.panel.loadSample) return this.panel.loadSample('vase');
     if (this.printing) return this.stop();
@@ -430,6 +451,7 @@ export class Printer {
       this.panel.notice('Load filament first');
       return;
     }
+    this.releaseStrand();
     this.travel.clear();
     // Keep manual preheating settings from the panel.
     if (this.run) this.run.select(this,this.run.tool);
@@ -452,11 +474,67 @@ export class Printer {
   extrude(length, slot = this.feed, ams = this.ams) {
     this.reelTravel[ams ? slot : this.spec.ams.slots.length] += length;
   }
+  get feedError() {
+    if (this.printing) return 'Pause before feeding';
+    if (this.feeding) return 'Feeding in progress';
+    if (this.calibration || this.plateLift || this.liftingPlate) return 'Printer busy';
+    if (!this.loaded) return 'Load filament first';
+    if (this.nozzle < minExtrusionTemp) return 'Heat nozzle to ' + minExtrusionTemp + '°C';
+    return '';
+  }
+  // On release only the hanging portion drops. The laid track stays
+  // in plate coordinates, independent of later moves of the head.
+  releaseStrand(moving = false) {
+    const s = this.strands.at(-1);
+    if (s && !s.resting && !s.falling) {
+      s.falling = true;
+      s.moving = moving;
+    }
+  }
+  jogExtruder(direction = 1) {
+    if (this.feedError || ![1,-1].includes(direction)) return;
+    const prev = this.strands.at(-1);
+    const diameter = this.nozzleSize * 1.15; // approximate swell at the die
+    if (prev && (direction < 0 || prev.filament !== this.filament || prev.diameter !== diameter ||
+        prev.landed)) this.releaseStrand();
+    this.feeding = { direction, diameter, remaining:feedStep, filament:this.filament,
+      slot:this.feed, ams:this.ams, tip:nozzlePoint(this) };
+    this.panel.wake();
+  }
+  advanceFeed(seconds) {
+    const job = this.feeding;
+    for (const s of this.strands) {
+      if (s.falling || (s.cold < s.landed && (s.resting || !job)))
+        relaxStrand(s,seconds,s.moving && nozzlePoint(this));
+    }
+    if (!job || !seconds) return;
+    // A time-lapse frame can span the entire cooling interval.
+    const warm = this.hotend >= minExtrusionTemp ? seconds :
+      clamp((this.nozzle-minExtrusionTemp)/coolingRate, 0, seconds);
+    const amount = Math.min(job.remaining, manualFeedRate*warm);
+    if (warm < seconds) this.feeding = null;
+    if (!amount) return;
+    this.extrude(job.direction*amount, job.slot, job.ams);
+    if (job.direction > 0) {
+      let s = this.strands.at(-1);
+      if (!s || s.falling || s.resting) {
+        s = newStrand(job,this.strands.length*2.4);
+        this.strands.push(s);
+      }
+      // Conserve volume as the drive pushes stock through the smaller orifice.
+      const duration = amount/manualFeedRate;
+      drawStrand(s,nozzlePoint(this),amount*(1.75/s.diameter)**2,duration,this);
+      if (seconds > duration) relaxStrand(s,seconds-duration);
+    }
+    job.remaining -= amount;
+    if (job.remaining < 1e-9) this.feeding = null;
+  }
   advance(dt) {
     if (this.liftingPlate) this.liftPlate(this.plateLift+Math.min(dt,.05)*100);
     else if (!this.holdingPlate) this.plateLift = Math.max(0, this.plateLift-dt*640);
     if (this.travel.size && (!this.parts.items.length || this.parts.failed)) {
-      for (const [axis,{ target }] of this.travel) this.move(axis.spec.id,target);
+      if (this.feeding || [...this.travel.values()].some(move => move.feedingJog)) this.advanceTravel(dt*this.timeScale);
+      else for (const [axis,{ target }] of this.travel) this.move(axis.spec.id,target);
     }
     this.parts.advance(this, dt, this.travel.size ? seconds => this.advanceTravel(seconds) : null);
     this.lid.advance(dt);
@@ -464,10 +542,11 @@ export class Printer {
     const seconds = dt * this.timeScale;
     this.fanAngle = (this.fanAngle + seconds * this.fan * 0.15) % tau;
     const warm = Math.max(this.warming, this.approach);
+    if (this.feeding || this.strands.length) this.advanceFeed(seconds);
     this.nozzle = towards(
       this.nozzle,
       Math.max(ambient, this.hotend),
-      seconds * (this.hotend > this.nozzle ? 5 : 1.6),
+      seconds * (this.hotend > this.nozzle ? 5 : coolingRate),
     );
     this.bed = towards(
       this.bed,
@@ -562,6 +641,7 @@ export class Printer {
       purgeFilament: this.purgeFilament,
       purgeAms: this.purgeAms,
       waste: this.waste,
+      strands: this.strands,
       parts: this.parts.items.filter(p => !p.stock.path || p.stock.vase).map(({ id, position, rotation, velocity, spin, stock }) =>
         ({ id, position, rotation, velocity, spin, palette:stock.path?.palette ?? stock.palette,
           runs:stock.runs, end:stock.end, vase:stock.vase })),
@@ -651,6 +731,7 @@ export class Printer {
     }
     this.spec.axes.forEach(({ id }, i) => this.move(id, saved.position?.[i]));
     this.overtravel = saved.overtravel || 0;
+    if (Array.isArray(saved.strands)) this.strands = saved.strands.map(s => restoreStrand(s,this)).filter(Boolean);
     for (const part of saved.parts ?? []) {
       const { palette, runs, id, position, rotation, velocity, spin, end = segments } = part;
       if (!Array.isArray(palette) || !palette.every(validFilament) ||

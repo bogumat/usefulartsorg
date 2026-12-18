@@ -13,13 +13,14 @@ function duration(seconds) {
 // live marker and the physical table move. Draw air travel beneath the cut.
 function Toolpath({ plan, model, large = false }) {
   const { length, width } = model.blank;
+  const { x, z } = model.setup ?? { x: 0, z: 0 };
   const paths = useMemo(() => {
     const cuts = [],
       travel = [];
-    let left = -length / 2,
-      right = length / 2,
-      bottom = -width / 2,
-      top = width / 2;
+    let left = x - length / 2,
+      right = x + length / 2,
+      bottom = -z - width / 2,
+      top = -z + width / 2;
     const surface = plan.stockZero ? plan.origin.Z : model.process.datum(model.blank).Z;
     for (const { from, to, type, rpm } of plan.moves) {
       if (type !== 'feed' && type !== 'rapid') continue;
@@ -39,12 +40,12 @@ function Toolpath({ plan, model, large = false }) {
       travel: travel.join(''),
       box: [left - 3, -top - 3, right - left + 6, top - bottom + 6].join(' '),
     };
-  }, [plan, length, width]);
+  }, [plan, length, width, x, z]);
   return (
     <svg viewBox={paths.box} role="img" aria-label="Toolpath from above">
       <rect
-        x={-length / 2}
-        y={-width / 2}
+        x={x - length / 2}
+        y={z - width / 2}
         width={length}
         height={width}
         fill="#0e221c"
@@ -126,7 +127,7 @@ export function CncProgram({ model, redraw, showWork, inspect, Modal, usbInput }
           .map(a => a.ticks + '/' + a.datum)
           .join(',');
   const { plan, error } = useMemo(() => {
-    if (!mounted) return {};
+    if (!mounted || !model.secured) return {};
     if (job) return { plan: job.plan };
     if (program.error || !pose) return { error: program.error };
     try {
@@ -134,7 +135,7 @@ export function CncProgram({ model, redraw, showWork, inspect, Modal, usbInput }
     } catch (e) {
       return { error: e.message };
     }
-  }, [mounted, program, job, stock, tool, pose, job ? 0 : drive.target]);
+  }, [mounted, program, job, stock, tool, pose, model.secured, model.setup?.revision, job ? 0 : drive.target]);
   const ready = plan && tool && stock && model.secured && !locked;
   const line = job?.current.line;
   const blocks = useMemo(() => program.source?.split(/\r\n?|\n/), [program]);
@@ -172,7 +173,7 @@ export function CncProgram({ model, redraw, showWork, inspect, Modal, usbInput }
         : !stock
           ? 'Load a blank'
           : !model.secured
-            ? 'Close step clamps'
+            ? model.canPosition ? 'Drag stock or a step clamp' : 'Close step clamps'
             : !tool
               ? 'Choose a tool in Setup'
               : program.suggestedTool && tool.name !== program.suggestedTool

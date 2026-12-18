@@ -47,7 +47,7 @@ export function millChips([cx, cy, cz]) {
       const { spec, field, nx, dx, dz } = stock;
       const x = cx - axes.X.position, z = cz + axes.Y.position;
       const planes = [
-        plate(x,cy,z,spec.length,spec.width, (u,v) => {
+        plate(x+stock.setup.x,cy,z+stock.setup.z,spec.length,spec.width, (u,v) => {
           const col = Math.round((u+spec.length/2)/dx), row = Math.round((v+spec.width/2)/dz);
           const height = field[row*(nx+1) + col];
           return height - stock.bottom(col,row) > 1e-6 ? height : -Infinity;
@@ -55,9 +55,8 @@ export function millChips([cx, cy, cz]) {
         plate(x,cy,z,330,70),
         plate(0,44,0,94,304),
       ];
-      for (const side of [-1,1]) for (const row of [-1,1]) {
-        planes.push(plate(x + side*(spec.length/2+12), cy+spec.height+6.3,
-          z+row*19.05, fixture.value ? 0 : 39, 12));
+      for (const stud of stock.setup.clamps) {
+        planes.push(plate(x + stud.x, cy+spec.height+6.3, z+stud.z, fixture.value ? 0 : 39, 12));
       }
       return planes;
     },
@@ -84,12 +83,12 @@ export function latheChips([cx, cy, cz]) {
     supports({ axes }) {
       const x = -22 + axes.Z.position, z = cz + axes.X.position;
       return [
-        plate(x-13,98.5,z+32,21,27),
-        plate(x,71.6,z+10.5,49,69),
-        plate(x,59.9,41,43,154),
-        plate(x,50,30,69,71),
-        plate(0,41,5,370,13),
-        plate(0,41,55,370,13),
+        plate(x-11.5,98.56,z+31,19.7,26.8),
+        plate(x,71.6,z+15.5,48,65),
+        plate(x,59.98,37,34,138),
+        plate(x,49.92,30,69,69),
+        plate(4.5,41,4,349,12.6),
+        plate(4.5,41,56,349,12.6),
       ];
     },
   };
