@@ -47,7 +47,14 @@ h1, h2 { font: 400 31px/1 var(--eva-display); letter-spacing: .04em; text-transf
 .identity span, .footnote, .pitch, small, .status { text-transform: uppercase; font: 14px/1.2 var(--eva-mono); color: var(--eu-muted); }
 .utilities { margin-left: auto; gap: 7px; }
 .utilities button { min-width: 34px; color: var(--eu-accent); }
-.workspace { flex: 1; min-height: 0; align-items: stretch; }
+.workspace {
+  --panel-width: clamp(304px, 28vw, 390px);
+  --slide: 320ms cubic-bezier(.22,.75,.22,1);
+  flex: 1;
+  min-height: 0;
+  align-items: stretch;
+  overflow: clip;
+}
 .scene {
   position: relative;
   isolation: isolate;
@@ -63,6 +70,32 @@ h1, h2 { font: 400 31px/1 var(--eva-display); letter-spacing: .04em; text-transf
     linear-gradient(transparent, #000 20%, #000 83%, transparent);
   mask-composite: intersect;
 }
+/* Pan a single contour map as the view expands, without rebuilding it each frame. */
+.workspace .scene { overflow: clip; }
+.workspace .terrain { width: 100vw; left: 50%; translate: -50% 0; }
+.controls-tab {
+  position: absolute;
+  z-index: 3;
+  top: 50%;
+  right: 0;
+  transform: translateY(-50%);
+  width: 34px;
+  height: 106px;
+  padding: 0;
+  border: 0;
+  color: var(--eu-accent);
+  background: transparent;
+  touch-action: manipulation;
+  outline-offset: -2px;
+}
+.controls-tab svg { width: 100%; height: 100%; }
+.controls-tab .tab-edge { fill: var(--eu-surface); stroke: var(--eu-border); }
+.controls-tab .tab-grip { opacity: .42; stroke-width: 1.5; }
+.controls-tab .tab-arrow { transform-origin: center; transition: transform var(--slide); }
+.controls-tab[aria-expanded=false] .tab-arrow { transform: scaleX(-1); }
+.controls-tab:not(:disabled):is(:hover,:active) { background: transparent; }
+.controls-tab:is(:hover,:focus-visible) .tab-edge { fill: #29180c; stroke: currentColor; }
+.controls-tab:is(:hover,:focus-visible) .tab-grip { opacity: .8; }
 .viewbar { padding: var(--edge) var(--edge) 0; gap: 8px; }
 .zoom { margin-left: auto; }
 .zoom button { height: 34px; width: 34px; padding: 0; font: 20px/1 var(--eva-mono); }
@@ -134,7 +167,14 @@ h1, h2 { font: 400 31px/1 var(--eva-display); letter-spacing: .04em; text-transf
 .enclosure input { touch-action: none; }
 .cnc-controls { padding: 0 8px var(--edge); justify-content: center; color: var(--eu-muted); text-transform: uppercase; }
 .cnc-controls > button { color: var(--eu-accent); }
-aside { flex: none; width: clamp(304px, 28vw, 390px); border-left: 1px solid var(--line); overflow-y: auto; background: var(--eu-surface); }
+aside { flex: none; width: var(--panel-width); border-left: 1px solid var(--line); overflow-y: auto; background: var(--eu-surface); }
+@media (min-width: 741px) {
+  aside { transition: margin-right var(--slide); }
+  .workspace[data-controls-open=false] aside { margin-right: calc(-1 * var(--panel-width)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .workspace { --slide: 0s; }
+}
 fieldset { border: none; padding: 0; min-width: 0; display: flex; flex-direction: column; min-height: 100%; }
 section { padding: var(--gap) var(--edge); }
 section + section { border-top: 1px solid var(--line); }
@@ -289,7 +329,7 @@ dialog::backdrop { background: #040203db; }
 }
 @media (max-width: 740px) {
   .workshop { --edge: 12px; --gap: 14px; height: auto; }
-  .workspace { display: block; }
+  .workspace { display: block; --full-height: calc(100svh - clamp(58px, 8.8dvh, 82px)); }
   .topbar { gap: 10px; }
   .identity { padding-left: 10px; }
   h1 { font-size: clamp(19px, 5.5vw, 27px); }
@@ -299,7 +339,15 @@ dialog::backdrop { background: #040203db; }
   .scene { position: sticky; z-index: 2; top: 0; height: clamp(255px, 49svh, 590px); border-bottom: 1px solid var(--line); }
   .scene.inspection { height: calc(100svh - clamp(58px, 8.8dvh, 82px)); }
   .footnote { display: none; }
-  aside { width: 100%; border: 0; overflow: visible; }
+  .workspace .scene { transition: height var(--slide); }
+  .workspace[data-controls-open=false] .scene { height: var(--full-height); }
+  .workspace .terrain { width: 100%; height: var(--full-height); top: 50%; translate: -50% -50%; }
+  .controls-tab { top: auto; right: 50%; bottom: 0; transform-origin: right center; transform: translateY(50%) rotate(90deg); }
+  .scene:has(.cnc-controls, .enclosure, .gauge-controls, .lcd-keys) { padding-bottom: 32px; }
+  .scene .part-readout { bottom: 38px; }
+  aside { display: grid; grid-template-rows: 1fr; transition: grid-template-rows var(--slide); width: 100%; border: 0; overflow: clip; }
+  aside > fieldset { min-height: 0; }
+  .workspace[data-controls-open=false] aside { grid-template-rows: 0fr; }
   .zoom { position: absolute; right: 10px; bottom: 8px; z-index: 2; }
   .scene:has(.enclosure, .cnc-controls) .zoom { position: static; }
   .scene:has(.enclosure, .cnc-controls, .gauge-controls) .world { margin-bottom: 0; }
@@ -470,10 +518,34 @@ dialog::backdrop { background: #040203db; }
   .lcd-keys button { min-width: 34px; padding-inline: 6px; }
 }
 
+/* Sliced printer jobs */
+.printer-job .section-title h2 { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.printer-job .section-title small, .printer-job .parts-button { flex: none; }
+.printer-job .parts-button { min-height: 26px; }
+.printer-job .pass-status small { flex: none; white-space: nowrap; }
+.printer-job .pass-status { gap: 4px; }
+.printer-job .row:has(> button:nth-child(3)) > .primary { flex: 1; }
+.printer-job .pass-status :is(.status, small) { font-size: 13px; }
+.print-file { margin-bottom: 7px; gap: 5px; }
+.print-file > :last-child { margin-left: auto; }
+.printer-job .print-file button { flex: none; }
+.printer-job .print-file :is(button,select) { min-height: 28px; padding: 4px 7px; font-size: 14px; }
+.print-file select { flex: 1; }
+.print-file:has(select) button { padding-inline: 4px; letter-spacing: .01em; }
+.print-credit { display: block; font-size: 12px; margin-bottom: 7px; }
+.print-credit a { color: inherit; text-underline-offset: 2px; }
+.print-credit a:hover { color: var(--eu-mint); }
+.print-tools { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 7px; }
+.print-tools small { display: flex; align-items: center; gap: 5px; }
+.print-tools i { width: 12px; height: 12px; border: 1px solid #fff3; }
+.print-tools [data-active=true] { color: var(--eu-mint); }
+.printer-job .program-error { margin: 7px 0; font-size: 14px; }
+.spools button:disabled { opacity: .85; }
+
 /* Sherline program and toolpath */
 .gcode { padding-block: 12px; }
 .gcode h2 { margin-right: auto; }
-.gcode .program-title button { flex: none; min-height: 28px; font-size: 14px; padding: 4px 8px; }
+.gcode .program-title button { flex: none; min-height: 28px; font-size: 14px; padding: 4px 5px; letter-spacing: .02em; }
 .program-strip { margin: 9px 0; }
 .gcode .program-file { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; }
 .gcode .program-thumb { flex: none; width: 70px; height: 52px; flex-direction: column; gap: 1px; padding: 2px; }
@@ -487,12 +559,11 @@ dialog::backdrop { background: #040203db; }
 .usb-empty { flex: 1; min-height: 52px; display: flex; align-items: center; font-size: 14px; color: var(--eu-muted); }
 .gcode .program-title { flex-wrap: wrap; gap: 5px; }
 .gcode .program-title .usb-eject { color: var(--eu-mint); }
-.program-speed { text-align: right; }
-.program-speed select { display: block; width: 60px; min-height: 28px; margin-top: 4px; padding: 2px 4px; }
-.program-speed small { display: block; color: var(--eu-ink); }
+.usb-picker .program-time { flex: none; margin-left: auto; color: var(--eu-muted); }
+.gcode .time-scale { margin-bottom: 7px; }
 .gcode .status { font-size: 13px; overflow-wrap: anywhere; }
 .gcode .pass-status { min-height: 22px; margin-bottom: 7px; }
-.gcode progress { margin: -6px 0 2px; }
+.gcode progress { margin: 0 0 5px; }
 .program-preview .row { justify-content: space-between; }
 .program-preview b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .program-preview span { flex: none; }
@@ -516,7 +587,8 @@ dialog::backdrop { background: #040203db; }
   .workspace:has(.gcode) .section-title { margin-bottom: 4px; }
   .workspace:has(.gcode) .pitch { margin-top: 5px; }
   .workspace:has(.gcode) .axis .jog { min-height: 28px; }
-  .program-strip { margin-block: 6px; }
+  .program-strip { margin-block: 4px; }
+  .gcode .time-scale, .gcode .pass-status { margin-bottom: 4px; }
   .workspace:has(.gcode) .setting + .setting { margin-top: 4px; }
-  .workspace:has(.gcode) .axis-track { height: 9dvh; }
+  .workspace:has(.gcode) .axis-track { height: clamp(48px, 100dvh - 673px, 9dvh); }
 }

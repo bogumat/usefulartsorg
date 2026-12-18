@@ -82,7 +82,7 @@ uses gravity with a 5 mm collision radius, a sloped deflector and a damped
 bounce on the bench. Clear plate preserves these curls. Clear waste removes them.
 
 Each AMS reel and the rear spool have independent [filament settings](../src/workshop/filament.js).
-Select the reel, choose PLA, PETG or multi-colour silk, then use the swatch
+Select the reel, choose a material, then use the swatch
 or enter a three- or six-digit hex colour. The silk preview blends four
 pigments according to the wall direction, approximating a co-extruded strand.
 The printer saves each deposited colour and finish with the job so editing a
@@ -93,17 +93,62 @@ The [screen and keys](../src/workshop/printer-panel.js) follow the
 Use **Display** for a close-up. The arrow keys, Enter, Backspace and P
 operate the pad, OK, Back and Pause. Direct taps on LCD items also work.
 Account linking, WLAN, calibration, firmware information and SD storage
-are local simulations. The SD card has one example file. The language
+are local simulations. The SD card shows the selected print file. The language
 option translates menu labels and job states. Some prompts remain in English.
 
-[The printer](../src/workshop/printer.js) integrates the length of a spiral
-with 432 turns at 0.2 mm each. The model assumes 40 mm/s on the first lap,
-100 mm/s thereafter and linear warm-up from 25 °C. Standard mode takes
-about 20 minutes including preparation. The time slider scales the whole
-simulation from 1× to 600×. Printer speed mode independently scales the
-print feed. The sidebar estimates wall time at the slider setting and the
-LCD shows time on the printer clock. Colours change instantly. Switching
-tabs pauses printing and reloading restores the work paused.
+The default [spiral vase](spiral-vase.zip) contains Bambu Studio 2.9.2
+G-code for an original seven-fluted vase sliced for the P1P. A 0.4 mm
+nozzle prints four solid base layers and a continuous 0.48 mm wall rising
+0.2 mm per turn to 86.4 mm. The slicer reports 433 layers and 62 min 24 s
+of model time. The vase uses the selected reel. The time slider runs from
+1× to 600×. Printer speed mode independently scales the print feed.
+The sidebar estimates wall time at the slider setting and the LCD shows
+time on the printer clock. Switching tabs pauses printing. Reloading
+restores paused and loose vases from the stored position and colour changes.
+
+After the first extrusion, pause and lift the front edge or use **Flex
+plate** to take off a partial print. A shallow bend still allows **Resume**.
+Release ends the job and keeps only deposited strands, including the
+printed portion of a move in progress. The LCD stop confirmation can
+also release the print. **Clear plate** discards the attached job and
+loose pieces touching the sheet.
+
+**Mini rocket · AMS** loads a four-filament sample from the sidebar or the
+printer's Files screen. [Cute Mini Rocket](https://makerworld.com/en/models/2635909-cute-mini-rocket#profileId-2911512)
+by Dimensions Expanded is [CC0](https://creativecommons.org/publicdomain/zero/1.0/).
+The [simulator archive](mini-rocket.zip) contains a P1P slice of MakerWorld's
+painted plate 4 mesh, rotated to face the camera and scaled to 108% so
+the five support bases stay separate. Bambu Studio 2.9.2 sliced it at
+0.20 mm with a 0.4 mm nozzle. White and red use PLA Basic, orange
+uses PLA Silk+ and blue uses PLA Translucent. The G-code comments identify
+the individual PLA profiles. The 64 mm rocket prints with four trees under
+the fins and a smaller support under the exhaust. Flexing the sheet releases
+these five supports, the rocket and the prime tower as seven independent pieces.
+
+**Upload G-code** accepts text G-code (including `.3mf.gcode`) and sliced
+Bambu Studio archives (`.gcode.3mf` or `.3mf`). Choose a plate if the
+archive contains several. The [reader](../src/workshop/print-file.js)
+extracts just that plate and its settings in a local worker. Unsliced
+projects need slicing first. Uploaded jobs and their loose pieces last
+until reload. Files stay in the browser and never go to a real printer.
+The simulator limits each plate to 256 MiB of uncompressed G-code and
+fewer than eight million moves after arc subdivision.
+
+[Playback](../src/workshop/print-run.js) follows coordinated moves, arcs,
+relative and absolute extrusion, feed rates, pauses and AMS tool changes.
+The slicer's model-time estimate, if available, scales the path timing.
+The simulator uses its own warm-up, purge and park routines and skips
+firmware-only instructions. Multi-material jobs enable the AMS. The
+visible four spools switch banks when a job uses additional logical tools.
+The file's material and colour settings initialise the spools. Each
+object tagged by the slicer and the prime tower lift off separately.
+The [support reader](../src/workshop/print-supports.js) groups touching
+support, transition and interface paths so each support can be moved,
+inspected or deleted independently. Uploads need supports enabled in the
+slicer wherever required. Untagged geometry stays together. Collisions use
+strips sampled from the printed paths, with clearance beneath overhangs.
+Flex or clear the plate before changing files. Choose
+**Vase** to return to the built-in example.
 
 The regular site build uses the checked-in GLB. To regenerate the model,
 install `cadquery-ocp-novtk==8.0.1.1.0` in a Python environment. Run these
@@ -177,7 +222,8 @@ work zero. **Clear chips** reveals the engraving.
 All files use the [same interpreter](../src/workshop/gcode.js) and the fitted
 cutter. The initial origin is the centre of the upper face. **Zero all**
 changes the work origin for subsequent runs. G-code units default to mm
-independently of the readout. Playback scales simulated time from 1× to 20×.
+independently of the readout. The **Time-lapse** slider adjusts playback
+from 1× to 20×, including during a run. The time remaining updates with it.
 
 | Commands | Behaviour in this simulator |
 | --- | --- |
@@ -331,13 +377,22 @@ regions underneath them. Any isolated cutout rests on the table.
 On the P1P, finish the print and drag upwards on the front edge of the
 spring steel sheet. A small bend springs back. At 32 mm of lift the print
 comes free and settles on the bed. **Flex plate** performs the same motion.
-Move the piece through the front opening before starting the next print.
-Each detached vase keeps its deposited colours and materials.
+Move pieces you want to keep through the front opening onto the bench.
+**Clear plate** removes the attached print and every loose piece touching
+the spring sheet or its tab, including supports and prime towers. It leaves
+the bench, airborne pieces and purge waste alone. A piece resting only on
+another piece falls when the lower one is cleared.
+
+With loose pieces present, manual axis commands travel through the scene
+at a controlled speed, independent of the print time slider. The bed carries
+its load, and the head can push a print over. Z stops if the load meets the
+head or gantry, or if a piece underneath obstructs the descending bed.
 
 Use **Bench** for a wider view. Drag any loose piece to pick it up, scroll
 while holding to raise or lower it, then release to set it down. Pick near
 the centre for a steady lift, or near an edge to let the weight turn it.
-The grip stays at the precise point selected on the mesh.
+The grip stays at the precise point selected on the mesh. A short vertical
+lift helps clear nearby supports and pockets before the part moves sideways.
 
 Click a loose piece or use **Parts** to bring it forward in the
 workshop. Drag to rotate and scroll or pinch to zoom. Click again or press

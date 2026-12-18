@@ -318,6 +318,28 @@ test('P1P · real time, simulated time and speed mode are independent', () => {
   assert.equal(p.waste.length, 1);
 });
 
+test('P1P · the rear winding feeds upwards towards the inlet and reverses on retraction', async () => {
+  const p = new Printer(spec), rig = await bind(p);
+  p.setAms(false);
+  rig.update();
+  const reel = rig.node('ExternalSpool');
+  // Track the actual take-off point on the rim in the rear bracket frame.
+  const start = rig.node('RearHolder').localToWorld(new Vector3(-.088,-.006,-.053));
+  const rim = reel.worldToLocal(start.clone());
+  p.extrude(9);
+  rig.update();
+  assert.ok(reel.localToWorld(rim.clone()).y > start.y);
+  p.extrude(-9);
+  rig.update();
+  near(reel.localToWorld(rim).distanceTo(start),0,1e-6);
+  p.setAms(true);
+  p.slot = 0;
+  p.extrude(9);
+  rig.update();
+  near(rig.node('Spool1').rotation.x,.1);
+  near(reel.rotation.x,0);
+});
+
 test('P1P · fresh starts purge once at the chute, deflect, fall, bounce and settle at the rear', async () => {
   const p = new Printer(spec),
     rig = await bind(p);
@@ -328,7 +350,7 @@ test('P1P · fresh starts purge once at the chute, deflect, fall, bounce and set
   assert.equal(p.status, 'Purging');
   near(world(rig.node('Toolhead')).z, -136, 0.02);
   assert.equal(p.layers.length, 0);
-  assert.ok(rig.node('ExternalSpool').rotation.x > 0);
+  assert.ok(rig.node('ExternalSpool').rotation.x < 0);
   assert.equal(rig.node('Spool1').rotation.x, 0);
   p.stop();
   const resumed = new Printer(spec);
@@ -451,6 +473,60 @@ test('P1P · all ten setting rows open, sleep wakes, SD and factory actions stay
   panel.tap(65, 54);
   panel.press('OK');
   assert.equal(panel.cached, false);
+});
+
+test('P1P · Clear plate checks direct contact including the tab, overhangs and the bottom of a stack', async () => {
+  const p = new Printer(spec), { parts } = p;
+  const block = (position,offset = 0) => {
+    const stock = { path:{piece:{top:12}}, boxes:[[offset,6,0,8,12,6]], spec:{length:8,height:12,width:6} };
+    parts.create(stock,position,{x:0,y:0,z:0,w:1});
+    return parts.items.at(-1);
+  };
+  const bottom = block([0,125,15]), upper = block([0,138,15]);
+  const tab = block([0,125,148]), overhang = block([136,125,15],-12);
+  const bench = block([0,0,365]);
+  await parts.ready;
+  const settle = () => {
+    for (let i=0; i<180 && (parts.active || p.travel.size); i++) p.advance(1/60);
+  };
+  settle();
+  assert.ok(p.onPlate(tab) && p.onPlate(overhang) && p.onPlate(bottom));
+  assert.ok(!p.onPlate(upper) && !p.onPlate(bench));
+  p.selectPrint(null);
+  assert.equal(parts.items.length,5);
+  p.clear();
+  assert.deepEqual(parts.items.map(o => o.id),[upper.id,bench.id]);
+  assert.ok(!p.canClearPlate && p.occupied);
+  settle();
+  assert.ok(p.onPlate(upper) && p.canClearPlate);
+  p.jog('Z',1);
+  p.jog('Z',1);
+  settle();
+  near(p.axes.Z.position,211);
+  near(upper.position[1],105,.2);
+  p.clear();
+  assert.deepEqual(parts.items.map(o => o.id),[bench.id]);
+  assert.ok(!p.occupied && !p.canClearPlate);
+  near(p.axes.Z.position,211);
+});
+
+test('P1P · lowering Z stops before crushing a piece on the chassis floor', async () => {
+  const p = new Printer(spec), rig = await bind(p), { parts } = p;
+  parts.createScene = () => sceneContacts(rig.base,rig.base,parts,rig.update);
+  parts.create({ bands:[14],palette:[p.filament],runs:[[0,1]],spec:{length:28,height:35,width:28} },
+    [0,35,30],{x:0,y:0,z:0,w:1});
+  await parts.ready;
+  for (let i=0; i<160 && parts.active; i++) p.advance(1/60);
+  const [part] = parts.items, y = part.position[1];
+  p.move('Z',256);
+  for (let i=0; i<120 && p.travel.size; i++) p.advance(1/60);
+  assert.equal(p.travel.size,0);
+  near(part.position[1],y,.1);
+  near(316-p.axes.Z.position,y+35+19.5,.4);
+  assert.ok(!p.canClearPlate && !p.occupied);
+  p.move('Z',191);
+  for (let i=0; i<120 && p.travel.size; i++) p.advance(1/60);
+  near(p.axes.Z.position,191);
 });
 
 test('P1P · flex only releases a finished vase, preserving its bands, contacts and pose', async () => {

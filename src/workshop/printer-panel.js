@@ -1,5 +1,6 @@
 import { clamp } from './mechanics.js';
-import { clock, segments, speeds } from './print-profile.js';
+import { clock, speeds } from './print-profile.js';
+import { miniRocket, vaseName } from './print-samples.js';
 
 // Menu order and key functions follow Bambu Lab's P1 Series Printers
 // Screen Operation Guide. This machine has the original, non-drying AMS.
@@ -140,8 +141,10 @@ export class PrinterPanel {
       p.loaded = n > 0;
       this.notice(n > 0 ? 'Extruded 10 mm' : 'Retracted 10 mm');
     };
-    const printFile = () => {
+    const printFile = sample => {
+      if (p.reading) return;
       if (p.started || p.calibration) return this.notice('Clear plate first');
+      if (sample) return this.loadSample?.(sample);
       this.go('print');
     };
     const run = () => {
@@ -156,11 +159,13 @@ export class PrinterPanel {
       if (p.ams) text(158, 16, 31, 'AMS');
       text(23, 32, 107, p.status);
       if (p.started || p.calibration) text(134, 32, 52, clock(p.calibration || p.remaining));
-      ink.push({ progress: p.layers.length / segments });
+      ink.push({ progress: p.progress });
       button(155, 48, 16, p.printing ? 'Ⅱ' : '▶', run);
       button(173, 48, 16, '■', () =>
-        this.confirm('Stop printing?', () => {
-          p.clear();
+        this.confirm(p.hasDeposit ? 'Stop and release?' : 'Stop printing?', () => {
+          p.stop();
+          if (p.canFlex) p.liftingPlate = true;
+          else p.cancelJob();
         }),
       );
     } else if (page === 'controls') {
@@ -261,7 +266,7 @@ export class PrinterPanel {
         [
           'Calibration',
           idle(() =>
-            p.started
+            p.started || p.occupied
               ? this.notice('Clear plate first')
               : this.confirm('Calibrate? ~26 min', () => {
                   p.park();
@@ -352,17 +357,22 @@ export class PrinterPanel {
         },
       );
     } else if (page === 'files' || page === 'cache') {
-      const file = ['G Spiral vase.gcode', printFile];
+      const file = ['G ' + p.fileName, printFile];
       if (!this.inserted) text(30, 16, 150, 'No SD card');
-      else if (page === 'files') list([['F cache', open('cache')], file]);
+      else if (page === 'files') {
+        const files = [['F cache', open('cache')], file];
+        if (p.plan && p.plan.sample !== 'vase') files.push(['G ' + vaseName, () => printFile('vase')]);
+        if (p.plan?.sample !== 'rocket') files.push(['G ' + miniRocket.name, () => printFile('rocket')]);
+        list(files);
+      }
       else if (this.cached) list([file]);
       else text(30, 16, 150, 'Empty folder');
     } else if (page === 'print' || page === 'confirm') {
       lines(
         page === 'print'
           ? [
-              'Spiral vase.gcode',
-              p.profile.lcd + '   ' + p.nozzleSize + 'mm   ' + clock(p.remaining),
+              p.fileName,
+              (p.filament.label || p.profile.lcd) + '   ' + (p.plan?.nozzle ?? p.nozzleSize) + 'mm   ' + clock(p.remaining),
               p.ams ? 'AMS 1 · Slot ' + (p.slot + 1) : 'External spool',
             ]
           : [state.message],

@@ -96,16 +96,22 @@ export function createPartHandling(machine, rig, scene, camera, canvas) {
     const { component: part, local, point } = action;
     const inset = machine.stock && machine.axes.Y &&
       Math.abs(part.position[1]-machine.process.stockOrigin(machine)[1]) < 1;
-    if (!parts.grab(part, local.toArray(), point.toArray(), inset ? machine.blank.height+8 : 0)) return;
-    const { length, width, diameter } = part.stock.spec;
+    const { length, width, height, diameter } = part.stock.spec;
     const span = Math.max(length,width ?? diameter);
-    const carry = Math.max(local.y,span*.56) + (machine.spec.ams ? 26 : 12);
-    drag = { part, local, point, span, carry, lift: 0 };
+    const margin = span*.6 + 5;
+    const start = heightAt(machine,point.x,point.z,0);
+    const pickup = clamp(point.y-start,0,Math.max(height ?? diameter,span));
+    const carry = Math.max(pickup,span*.56,(height ?? diameter)*.58) + (machine.spec.ams ? 32 : 16);
+    const lift = inset ? machine.blank.height+8 : machine.spec.ams && machine.onPlate(part) ? 36 : 0;
+    const hold = { part, local, point, margin, start, lift:0 };
+    hold.floor = (x,z) => clamp(heightAt(machine,x,z,margin)+carry+hold.lift,1,920);
+    if (!parts.grab(part,local.toArray(),point.toArray(),lift,hold.floor)) return;
+    drag = hold;
     canvas.style.cursor = 'grabbing';
   }
   function move(dx, dy) {
     if (!drag || parts.grip?.part !== drag.part) return;
-    const { point, span, carry } = drag;
+    const { point, margin, start, floor } = drag;
     drag.dx = dx;
     drag.dy = dy;
     // Resolve screen displacement in the horizontal plane through the
@@ -117,11 +123,9 @@ export function createPartHandling(machine, rig, scene, camera, canvas) {
     const delta = right.multiplyScalar(dx*scale).addScaledVector(up,dy*scale);
     const slope = Math.abs(forward.y) < .22 ? .22*Math.sign(forward.y || 1) : forward.y;
     delta.addScaledVector(forward, -delta.y/slope);
-    const margin = span*.55;
     // Project the intended landing spot onto the reachable surface under
     // the cursor. Ease down as the piece moves past the table edge.
     const x0 = point.x+delta.x, z0 = point.z+delta.z;
-    const start = heightAt(machine,point.x,point.z,0);
     let lo = 0, hi = Math.max(0,start);
     for (let i=0; i<8; i++) {
       const h = (lo+hi)/2;
@@ -132,8 +136,7 @@ export function createPartHandling(machine, rig, scene, camera, canvas) {
     const shift = (hi-start)/slope;
     const x = clamp(x0+forward.x*shift, centreX-width/2+margin, centreX+width/2-margin);
     const z = clamp(z0+forward.z*shift, centreZ-depth/2+margin, centreZ+depth/2-margin);
-    const height = heightAt(machine,x,z,margin);
-    parts.moveGrip([x,clamp(height+carry+drag.lift, 1, 920),z]);
+    parts.moveGrip([x,floor(x,z),z]);
   }
   function lift(delta) {
     if (!drag) return;
@@ -141,9 +144,8 @@ export function createPartHandling(machine, rig, scene, camera, canvas) {
     move(drag.dx,drag.dy);
   }
   function drop(finish = false) {
-    if (!drag) return;
-    if (finish && parts.grip?.path?.length) parts.advance(machine,0);
-    parts.drop();
+    if (!drag && !parts.grip?.finishing) return;
+    parts.drop(finish);
     drag = null;
     marker.hidden = true;
     canvas.style.cursor = '';
@@ -159,7 +161,7 @@ export function createPartHandling(machine, rig, scene, camera, canvas) {
     }
     for (const part of parts.items) {
       const mesh = rig.partMesh(part);
-      const centre = mesh.geometry.boundingSphere.center.clone().applyQuaternion(mesh.quaternion).add(mesh.position);
+      const centre = (mesh.boundingSphere ?? mesh.geometry.boundingSphere).center.clone().applyQuaternion(mesh.quaternion).add(mesh.position);
       let shadow = shadows.get(part);
       if (!shadow) {
         shadow = new Mesh(new PlaneGeometry(1,1), new MeshBasicMaterial({

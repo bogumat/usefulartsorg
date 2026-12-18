@@ -1,12 +1,14 @@
 import { Actuator, Axis, clamp, tau } from './mechanics.js';
 import { purge, releaseWaste, fall } from './purge.js';
 import { PrinterPanel } from './printer-panel.js';
-import { bedOrigin, LooseParts, printerSupports } from './parts.js';
+import { bedOrigin, LooseParts, plateBoxes, printerSupports } from './parts.js';
 import { defaultFilaments, filamentTypes, hexColour, validFilament } from './filament.js';
+import { PrintRun, prepareReels, releasedPrint } from './print-run.js';
+import { vaseName } from './print-samples.js';
 
-// One full revolution per 0.20 mm layer. Time is integrated along the
-// fluted contour, including a slower first lap for bed adhesion.
-import { around, layerHeight, segments, speeds, timeScales } from './print-profile.js';
+// Legacy tab snapshots contain turns of the old preview instead of a
+// G-code cursor. Allow these jobs to finish or be taken off the bed.
+import { around, layerHeight, segments, speeds, timeScales, turns } from './print-profile.js';
 export { around, clock, turns, segments, timeScales } from './print-profile.js';
 export function printPoint(step) {
   const phase = Math.max(0, step) / segments,
@@ -33,17 +35,17 @@ export const releaseLift = 32;
 // The back of the spring sheet stays seated. At the vase, use the
 // displacement and tangent of the sheet's parabolic bend.
 export const plateRise = (lift, z) => lift * ((z+128)/265)**2;
-export const plateAngle = lift => -Math.atan(2*lift*128/(265*265));
+export const plateAngle = (lift,z=0) => -Math.atan(2*lift*(128+z)/(265*265));
 
-function printedVase(palette, runs) {
-  const height = printPoint(segments).z;
+function printedVase(palette, runs, end = segments) {
+  const height = printPoint(end).z;
   const bands = Array.from({ length: 8 }, (_,i) => {
-    const phase = (i+.5)/8;
+    const phase = (i+.5)/8 * end/segments;
     return 42 + 10*Math.sin(phase*tau);
   });
   const types = runs.map(([index]) => filamentTypes[palette[index].material].name);
   return { spec: { length:104, width:104, height, material:[...new Set(types)].join(' / ') },
-    bands, palette, runs };
+    bands, palette, runs, end };
 }
 
 const ambient = 25;
@@ -59,6 +61,7 @@ export class Printer {
     this.axes = Object.fromEntries(spec.axes.map(axis => [axis.id, new Axis(axis)]));
     this.lid = new Actuator(spec.ams.lid);
     this.parts = new LooseParts(printerSupports());
+    this.travel = new Map();
     this.filaments = defaultFilaments(spec);
     this.ams = true;
     this._slot = 3;
@@ -69,12 +72,12 @@ export class Printer {
     this.nozzle = this.bed = ambient;
     this.hours = this.fanAngle = 0;
     this.panel = new PrinterPanel(this);
-    this.clear();
+    this.cancelJob();
   }
   get busy() {
     return (
       this.printing ||
-      this.parts.active || this.liftingPlate || this.plateLift > 0 ||
+      this.parts.active || this.travel.size > 0 || this.liftingPlate || this.plateLift > 0 ||
       this.fan > 0 ||
       this.lid.moving ||
       this.calibration > 0 ||
@@ -84,27 +87,117 @@ export class Printer {
     );
   }
   get done() {
-    return this.layers.length === segments;
+    return this.run ? this.run.index === this.plan.count : this.layers.length === segments;
+  }
+  get hasDeposit() {
+    return this.run ? this.run.index + Math.ceil(this.fraction) >= this.plan.firstEnd :
+      this.layers.length + this.fraction > 0;
+  }
+  get canFlex() {
+    return this.started && !this.printing && !this.calibration && this.hasDeposit;
+  }
+  get progress() {
+    return this.run ? clamp(this.elapsed/this.plan.duration,0,1) : this.layers.length / segments;
+  }
+  get layer() {
+    return this.run ? this.run.layer : Math.min(turns, Math.ceil(this.layers.length / around));
+  }
+  get totalLayers() {
+    return this.plan?.layers ?? turns;
+  }
+  get fileName() {
+    return this.plan?.name ?? vaseName;
+  }
+  get printDuration() {
+    return this.plan?.duration ?? duration;
+  }
+  get needsAms() {
+    return this.plan?.filaments.length > 1 && !this.ams;
+  }
+  selectPrint(plan) {
+    if (this.started || this.calibration) return;
+    const initial = !this.plan && plan?.sample === 'vase';
+    if (plan?.filaments.length > 1 && !this.ams) this.setAms(true);
+    if (plan?.sample === 'vase') this.vasePlan = plan;
+    this.plan = plan;
+    this.bank = null;
+    // The vase takes the user's selected reel, including the external one.
+    this.banks = plan && plan.sample !== 'vase' ? prepareReels(this,plan) : null;
+    if (initial) {
+      this.run = new PrintRun(this,plan);
+      if (this.pendingVase) {
+        const saved = this.pendingVase;
+        this.pendingVase = null;
+        this.restore(saved);
+      }
+      return;
+    }
+    this.cancelJob();
+    this.panel.cached = false;
+  }
+  // Test the whole rotated piece against the spring sheet and its pull tab.
+  // Allow 0.1 mm for solver separation and the raised lettering. A piece
+  // suspended over the sheet blocks printing, but must survive Clear plate.
+  onPlate(part, clearance = 0) {
+    const [x,y,z] = bedOrigin(this);
+    return plateBoxes.some(([u,v,w,b,h,d]) =>
+      this.parts.intersectsBox(part,[x+u,y+v+clearance/2,z+w],[b,h+clearance,d],.1));
   }
   get occupied() {
-    const [,y,z] = bedOrigin(this);
-    return this.parts.items.some(({ position: [px,py,pz] }) =>
-      Math.abs(px) < 177 && Math.abs(pz-z) < 177 && py > y-45);
+    return this.parts.items.some(part => !part.body || this.onPlate(part,256));
+  }
+  get canClearPlate() {
+    return !this.printing && (this.started || this.parts.items.some(part => this.onPlate(part)));
+  }
+  limitBedTravel(distance, rising) {
+    const gap = .15, [,bed] = bedOrigin(this);
+    for (const part of this.parts.items) {
+      if (!part.body) continue;
+      const { length,width,height } = part.stock.spec;
+      const radius = Math.hypot(length/2,width/2,part.stock.path?.piece.top ?? height);
+      const y = part.position[1], reach = y+radius+distance+gap;
+      if (rising) {
+        if (reach < 316 || !this.onPlate(part,1)) continue;
+      } else if (y > bed-1 || reach < bed-30) continue;
+      const allowed = this.parts.verticalClearance(part,distance+gap,rising);
+      if (allowed < distance+gap) distance = Math.max(0,allowed-gap);
+    }
+    return distance;
   }
   liftPlate(lift) {
-    if (!this.done) return;
+    if (!this.canFlex) return;
+    // A paused nozzle is still touching the last bead. Make room before
+    // bending the sheet, keeping the cursor intact for a shallow flex.
+    if (!this.done && lift > 0 && !this.plateLift) this.park();
     this.plateLift = clamp(lift,0,releaseLift);
     this.holdingPlate = true;
     if (this.plateLift < releaseLift) return;
+    if (this.run) {
+      for (const stock of releasedPrint(this.run.deposited(this.fraction))) {
+        const part = stock.path;
+        if (this.plan === this.vasePlan) stock.vase = this.run.cursor(this.fraction);
+        const position = bedOrigin(this);
+        position[0] += part.x;
+        position[1] += plateRise(releaseLift,part.z);
+        position[2] += part.z;
+        const half = plateAngle(releaseLift,part.z)/2;
+        this.parts.create(stock,position,{ x:Math.sin(half), y:0, z:0, w:Math.cos(half) });
+      }
+      this.clearJob();
+      this.releasePlate();
+      return;
+    }
     const runs = [];
-    for (const index of this.layers) {
+    const end = this.layers.length + this.fraction;
+    for (let i = 0; i < end; i++) {
+      const index = this.layers[i] ?? this.partialIndex;
       if (runs.at(-1)?.[0] === index) runs.at(-1)[1]++;
       else runs.push([index,1]);
     }
     const position = bedOrigin(this);
     position[1] += plateRise(releaseLift,0);
     const half = plateAngle(releaseLift)/2;
-    this.parts.create(printedVase(this.palette, runs), position, { x:Math.sin(half), y:0, z:0, w:Math.cos(half) });
+    this.parts.create(printedVase(this.palette, runs, end), position, { x:Math.sin(half), y:0, z:0, w:Math.cos(half) });
     // Clear only the deposition path. Parking here would move the bed
     // under a newly released print if it had been jogged after finishing.
     this.clearJob();
@@ -118,6 +211,7 @@ export class Printer {
     return this._slot;
   }
   set slot(index) {
+    if (this.banks && this.started) return;
     if (!Number.isInteger(index) || !this.spec.ams.slots[index]) return;
     const previous = this.profile;
     this._slot = index;
@@ -132,6 +226,14 @@ export class Printer {
   get profile() {
     return filamentTypes[this.filament.material];
   }
+  get nozzleTarget() {
+    if (this.hotend >= 170) return this.hotend;
+    return (this.banks && this.plan.hotend) || this.profile.hotend;
+  }
+  get bedTarget() {
+    if (this.heatbed) return this.heatbed;
+    return this.banks || this.filament.material === 'pla' ? this.plan?.heatbed ?? this.profile.bed : this.profile.bed;
+  }
   updateTargets(previous) {
     if (previous !== this.profile && this.started && !this.done) {
       this.hotend = this.profile.hotend;
@@ -139,9 +241,9 @@ export class Printer {
     }
   }
   setMaterial(material) {
-    if (typeof material !== 'string' || !Object.hasOwn(filamentTypes, material) || material === this.filament.material) return;
+    if (typeof material !== 'string' || !Object.hasOwn(filamentTypes, material) || (!this.filament.label && material === this.filament.material)) return;
     const previous = this.profile;
-    this.filaments[this.reel] = { ...this.filament, material };
+    this.filaments[this.reel] = { colours:this.filament.colours, material };
     this.updateTargets(previous);
   }
   setColour(index, value) {
@@ -156,7 +258,7 @@ export class Printer {
   depositionIndex() {
     const f = this.filament;
     if (this.lastFilament !== f) {
-      const index = this.palette.findIndex(p => p.material === f.material &&
+      const index = this.palette.findIndex(p => p.material === f.material && p.label === f.label &&
         p.colours[0] === f.colours[0] && (p.material !== 'silk' || p.colours.every((c, i) => c === f.colours[i])));
       this.lastIndex = index === -1 ? this.palette.push(f) - 1 : index;
       this.lastFilament = f;
@@ -168,6 +270,7 @@ export class Printer {
   }
   get warming() {
     if (!this.started || this.done) return 0;
+    if (this.banks && this.prime >= ready) return 0;
     return Math.max(0, (this.hotend - this.nozzle) / 5, (this.heatbed - this.bed) / 1.25);
   }
   get remaining() {
@@ -175,32 +278,22 @@ export class Printer {
       ? Math.max(this.warming, this.approach)
       : Math.max(
           0,
-          ((this.hotend < 170 ? this.profile.hotend : this.hotend) - this.nozzle) / 5,
-          ((this.heatbed || this.profile.bed) - this.bed) / 1.25,
+          (this.nozzleTarget - this.nozzle) / 5,
+          (this.bedTarget - this.bed) / 1.25,
           Math.abs(this.axes.Z.position - 36) / 12,
         );
-    return preparation + Math.max(0, ready - this.prime) + (duration - this.elapsed) / this.rate;
+    return preparation + Math.max(0, ready - this.prime) + (this.printDuration - this.elapsed) / this.rate;
   }
   get status() {
-    return this.calibration
-      ? 'Calibrating'
-      : this.done
-        ? 'Print finish'
-        : !this.started
-          ? 'Ready to print'
-          : !this.printing
-            ? 'Paused'
-            : this.warming
-              ? 'Heating'
-              : this.approach
-                ? 'Positioning'
-                : this.prime < purge.duration
-                  ? 'Purging'
-                  : this.prime < purge.duration + purge.wipe
-                    ? 'Wiping'
-                    : this.prime < ready
-                      ? 'Positioning'
-                      : 'Printing';
+    if (this.calibration) return 'Calibrating';
+    if (this.done) return 'Print finish';
+    if (!this.started) return 'Ready to print';
+    if (!this.printing) return 'Paused';
+    if (this.warming) return 'Heating';
+    if (this.approach) return 'Positioning';
+    if (this.prime < purge.duration || this.run?.purgeFraction(this.fraction) > 0) return 'Purging';
+    if (this.prime < purge.duration + purge.wipe) return 'Wiping';
+    return this.prime < ready ? 'Positioning' : 'Printing';
   }
   setAms(enabled) {
     this.stop();
@@ -213,12 +306,48 @@ export class Printer {
   }
   move(id, position) {
     if (this.printing || this.calibration) return;
-    if (id === 'Y') this.overtravel = 0;
-    const height = this.layers.length ? printPoint(this.layers.length + this.fraction).z : 0;
-    this.axes[id].moveTo(id === 'Z' ? Math.max(position, height) : position);
+    const height = this.run?.height ?? (this.layers.length ? printPoint(this.layers.length + this.fraction).z : 0);
+    const axis = this.axes[id];
+    const target = axis.ticksAt(id === 'Z' ? Math.max(position, height) : position)*axis.quantum;
+    if (!this.parts.items.length || this.parts.failed) {
+      this.travel.delete(axis);
+      if (id === 'Y') this.overtravel = 0;
+      axis.moveTo(target);
+      return;
+    }
+    this.travel.set(axis,{ target, speed:this.travel.get(axis)?.speed ?? 0 });
+  }
+  // With loose parts present, even a typed coordinate must sweep through
+  // the intervening space. Accelerate and brake below gravity so a descending
+  // plate keeps its load and a rising one doesn't throw it at the stop.
+  advanceTravel(dt) {
+    for (const [axis,move] of this.travel) {
+      const id = axis.spec.id;
+      const start = axis.position + (id === 'Y' ? this.overtravel : 0);
+      const acceleration = 2000, limit = id === 'Z' ? 120 : 200;
+      if (id === 'Z' && move.target !== start) {
+        const lookahead = Math.min(Math.abs(start-move.target),limit**2/(2*acceleration)+limit*dt);
+        const rising = move.target < start;
+        const allowed = this.limitBedTravel(lookahead,rising);
+        if (allowed < lookahead) {
+          move.target = axis.ticksAt(start+(rising ? -allowed : allowed))*axis.quantum;
+          if (this.panel.state?.message !== 'Z blocked by part') this.panel.notice('Z blocked by part');
+        }
+      }
+      const distance = move.target-start;
+      const dv = acceleration*dt;
+      const speed = Math.min(limit, Math.sqrt(2*acceleration*Math.abs(distance)+dv*dv/4)-dv/2);
+      move.speed = towards(move.speed, Math.sign(distance)*speed, dv);
+      let end = start+move.speed*dt;
+      if ((move.target-end)*Math.sign(distance) < axis.quantum) end = move.target;
+      axis.moveTo(end);
+      if (id === 'Y') this.overtravel = Math.max(0,end-256);
+      if (end === move.target) this.travel.delete(axis);
+    }
   }
   jog(id, direction) {
-    this.move(id, this.axes[id].position + direction * this.jogSize);
+    const axis = this.axes[id];
+    this.move(id, (this.travel.get(axis)?.target ?? axis.position) + direction * this.jogSize);
   }
   command(id, position) {
     this.move(id, position);
@@ -234,10 +363,18 @@ export class Printer {
   }
   park() {
     this.stop();
-    this.overtravel = 0;
-    for (const axis of Object.values(this.axes)) axis.moveTo(axis.spec.initial);
+    const tall = this.run?.height > 150;
+    const targets = tall ? { X:0, Y:256, Z:this.run.height + 40 } : {};
+    for (const axis of Object.values(this.axes)) {
+      const id = axis.spec.id;
+      this.move(id,targets[id] ?? axis.spec.initial);
+    }
   }
   clear() {
+    for (const part of this.parts.items.filter(part => this.onPlate(part))) this.parts.remove(part);
+    if (this.started) this.cancelJob();
+  }
+  cancelJob() {
     this.plateLift = 0;
     this.releasePlate();
     this.clearJob();
@@ -254,6 +391,11 @@ export class Printer {
     this.origin = null;
     this.approach = this.prime = this.elapsed = this.fraction = 0;
     this.hotend = this.heatbed = 0;
+    this.run = this.plan && new PrintRun(this,this.plan);
+    if (this.run) {
+      this.run.select(this,this.run.tool);
+      this.fan = 0;
+    }
   }
   followPath() {
     const { X, Y, Z } = this.axes;
@@ -264,7 +406,7 @@ export class Printer {
       const f = 1 - this.approach / time;
       const wipe = clamp((this.prime - purge.duration) / purge.wipe, 0, 1);
       const travel = clamp((this.prime - purge.duration - purge.wipe) / transfer, 0, 1);
-      const first = printPoint(0);
+      const first = this.run?.point(0) ?? printPoint(0);
       X.moveTo(mix(mix(x, 128 + purge.x, f * 5), 128 + first.x, travel * 2) + 31 * Math.sin(wipe * Math.PI));
       const gantry = mix(mix(y, 143 - purge.z, f * 5), 128 + first.y, travel * 2);
       Y.moveTo(gantry);
@@ -272,24 +414,29 @@ export class Printer {
       Z.moveTo(mix(mix(z, 36, f), first.z, travel));
       return;
     }
-    const p = printPoint(this.layers.length + this.fraction);
-    this.overtravel = 0;
+    const p = this.run?.point(this.fraction) ?? printPoint(this.layers.length + this.fraction);
+    this.overtravel = clamp(p.y - 128,0,23);
     X.moveTo(128 + p.x);
     Y.moveTo(128 + p.y);
     Z.moveTo(p.z);
   }
   toggle() {
-    if (this.done || this.calibration) return;
+    if (this.done || this.calibration || this.reading || this.holdingPlate || this.liftingPlate || this.plateLift) return;
+    if (!this.plan && !this.started && this.panel.loadSample) return this.panel.loadSample('vase');
     if (this.printing) return this.stop();
+    if (this.needsAms) return this.panel.notice('Connect AMS first');
     if (this.occupied) return this.panel.notice('Move print off plate');
     if (!this.loaded) {
       this.panel.notice('Load filament first');
       return;
     }
+    this.travel.clear();
     // Keep manual preheating settings from the panel.
-    if (this.hotend < 170) this.hotend = this.profile.hotend;
+    if (this.run) this.run.select(this,this.run.tool);
+    this.hotend = this.nozzleTarget;
     if (!this.started) {
-      this.heatbed = this.heatbed || this.profile.bed;
+      this.heatbed = this.bedTarget;
+      if (this.plan) this.fan = this.plan.fan;
       const { X, Y, Z } = this.axes;
       this.approach = Math.max(1.5, Math.abs(Z.position - 36) / 12);
       this.origin = { x: X.position, y: Y.position, z: Z.position, time: this.approach };
@@ -308,7 +455,10 @@ export class Printer {
   advance(dt) {
     if (this.liftingPlate) this.liftPlate(this.plateLift+Math.min(dt,.05)*100);
     else if (!this.holdingPlate) this.plateLift = Math.max(0, this.plateLift-dt*640);
-    this.parts.advance(this, dt);
+    if (this.travel.size && (!this.parts.items.length || this.parts.failed)) {
+      for (const [axis,{ target }] of this.travel) this.move(axis.spec.id,target);
+    }
+    this.parts.advance(this, dt, this.travel.size ? seconds => this.advanceTravel(seconds) : null);
     this.lid.advance(dt);
     if (this.printing || this.calibration) this.panel.wake();
     const seconds = dt * this.timeScale;
@@ -339,7 +489,7 @@ export class Printer {
     }
     if (!this.printing) return;
     this.approach = Math.max(0, this.approach - seconds);
-    this.hours += Math.min(seconds, warm + ready - this.prime + (duration - this.elapsed) / this.rate) / 3600;
+    this.hours += Math.min(seconds, warm + ready - this.prime + (this.printDuration - this.elapsed) / this.rate) / 3600;
     let left = Math.max(0, seconds - warm);
     if (this.prime < ready) {
       if (!this.prime) {
@@ -359,6 +509,15 @@ export class Printer {
       left -= next - this.prime;
       this.prime = next;
     }
+    if (this.run) this.run.advance(this, Math.max(0,left)*this.rate);
+    else this.advanceVase(left);
+    this.followPath();
+    if (this.done) {
+      this.park();
+      this.hotend = this.heatbed = this.fan = 0;
+    }
+  }
+  advanceVase(left) {
     const start = this.layers.length;
     this.elapsed = Math.min(duration, this.elapsed + Math.max(0, left) * this.rate);
     if (left > 0) {
@@ -375,13 +534,10 @@ export class Printer {
     this.extrude(
       ((distances[n] - distances[start]) * layerHeight * this.nozzleSize * 1.05) / (Math.PI * 0.875 ** 2),
     );
-    this.followPath();
-    if (this.done) {
-      this.park();
-      this.hotend = this.heatbed = this.fan = 0;
-    }
   }
   snapshot() {
+    if (this.pendingVase) return this.pendingVase;
+    const local = this.run && this.plan !== this.vasePlan;
     return {
       version: 3,
       ams: this.ams,
@@ -393,21 +549,25 @@ export class Printer {
       palette: this.palette.slice(),
       partialIndex: this.partialIndex,
       layers: this.layers.slice(),
-      prime: this.prime,
-      approach: this.approach,
-      origin: this.origin,
-      started: this.started,
-      elapsed: this.elapsed,
-      overtravel: this.overtravel,
+      // Local files can be hundreds of MB. Never save a sliced cursor
+      // without its path, or restore it as progress on the sample vase.
+      vase: this.started && this.plan?.sample === 'vase' ? this.run.cursor(this.fraction) : undefined,
+      prime: local ? 0 : this.prime,
+      approach: local ? 0 : this.approach,
+      origin: local ? null : this.origin,
+      started: !local && this.started,
+      elapsed: local ? 0 : this.elapsed,
+      overtravel: local ? 0 : this.overtravel,
       purgeSlot: this.purgeSlot,
       purgeFilament: this.purgeFilament,
       purgeAms: this.purgeAms,
       waste: this.waste,
-      parts: this.parts.items.map(({ id, position, rotation, velocity, spin, stock }) =>
-        ({ id, position, rotation, velocity, spin, palette:stock.palette, runs:stock.runs })),
+      parts: this.parts.items.filter(p => !p.stock.path || p.stock.vase).map(({ id, position, rotation, velocity, spin, stock }) =>
+        ({ id, position, rotation, velocity, spin, palette:stock.path?.palette ?? stock.palette,
+          runs:stock.runs, end:stock.end, vase:stock.vase })),
       nextId: this.parts.nextId,
       reelTravel: this.reelTravel,
-      settings: this.panel.snapshot(),
+      settings: { ...this.panel.snapshot(), ...(local && { hotend:0, heatbed:0, fan:0, cached:false }) },
       timeScale: this.timeScale,
       hours: this.hours,
     };
@@ -419,6 +579,10 @@ export class Printer {
       !this.spec.ams.slots[saved.slot]
     )
       return;
+    if (!this.vasePlan && (saved.vase || saved.parts?.some(p => p.vase))) {
+      this.pendingVase = saved;
+      return;
+    }
     if (saved.version === 3) {
       const validIndex = i => Number.isInteger(i) && i >= 0 && i < saved.palette.length;
       if (!Array.isArray(saved.filaments) || saved.filaments.length !== this.filaments.length ||
@@ -456,12 +620,17 @@ export class Printer {
       this.origin = saved.origin;
       this.approach = saved.approach;
       this.prime = clamp(saved.prime, 0, ready);
-      const n = this.layers.length;
-      this.elapsed = clamp(saved.elapsed, times[n], times[n + 1] ?? duration);
-      this.fraction =
-        this.done || this.elapsed - times[n] < 1e-10
-          ? 0
-          : (this.elapsed - times[n]) / (times[n + 1] - times[n]);
+      if (this.vasePlan) this.run = new PrintRun(this,this.vasePlan);
+      if (saved.vase) {
+        if (!this.run.seek(saved.vase)) return this.cancelJob();
+        this.elapsed = clamp(saved.elapsed,0,this.plan.duration);
+        this.fraction = saved.vase.fraction;
+      } else {
+        const n = this.layers.length;
+        this.elapsed = clamp(saved.elapsed, times[n], times[n + 1] ?? duration);
+        this.fraction = this.done || this.elapsed - times[n] < 1e-10
+          ? 0 : (this.elapsed - times[n]) / (times[n + 1] - times[n]);
+      }
       this.purgeSlot = saved.purgeSlot;
       this.purgeFilament = saved.purgeFilament ?? this.palette[this.purgeSlot];
       this.purgeAms = saved.purgeAms;
@@ -483,12 +652,23 @@ export class Printer {
     this.spec.axes.forEach(({ id }, i) => this.move(id, saved.position?.[i]));
     this.overtravel = saved.overtravel || 0;
     for (const part of saved.parts ?? []) {
-      const { palette, runs, id, position, rotation, velocity, spin } = part;
-      if (!Array.isArray(palette) || !palette.every(validFilament) || !Array.isArray(runs) ||
-          !runs.every(([index,n]) => palette[index] && Number.isInteger(n) && n > 0) ||
-          runs.reduce((total,[,n]) => total+n,0) !== segments ||
+      const { palette, runs, id, position, rotation, velocity, spin, end = segments } = part;
+      if (!Array.isArray(palette) || !palette.every(validFilament) ||
           ![id,...position,...velocity,...Object.values(rotation),...Object.values(spin)].every(Number.isFinite)) continue;
-      this.parts.add({ id, position, rotation, velocity, spin, stock:printedVase(palette,runs) });
+      if (part.vase) {
+        const run = new PrintRun({palette},this.vasePlan);
+        if (!run.seek(part.vase)) continue;
+        const [stock] = releasedPrint(run.deposited(part.vase.fraction));
+        if (stock) {
+          stock.vase = part.vase;
+          this.parts.add({id, position, rotation, velocity, spin, stock});
+        }
+        continue;
+      }
+      if (!Array.isArray(runs) ||
+          !runs.every(([index,n]) => palette[index] && Number.isInteger(n) && n > 0) ||
+          !(end > 0 && end <= segments) || runs.reduce((total,[,n]) => total+n,0) !== Math.ceil(end)) continue;
+      this.parts.add({ id, position, rotation, velocity, spin, stock:printedVase(palette,runs,end) });
     }
     if (Number.isInteger(saved.nextId)) this.parts.nextId = Math.max(this.parts.nextId, saved.nextId);
   }

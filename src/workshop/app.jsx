@@ -7,10 +7,12 @@ import { definitions } from './definitions.js';
 import { restoreSession, saveSession } from './session.js';
 import { createViewer } from './viewer.js';
 import { MotorSound } from './audio.js';
-import { around, clock, segments, timeScales, turns } from './printer.js';
+import { PrintFile } from './print-file.jsx';
+import { clock, timeScales } from './printer.js';
 import { filamentLabel, filamentTypes, hexColour } from './filament.js';
 import { materials } from './processes.js';
 import { CncProgram } from './cnc-program.jsx';
+import { TimeLapse } from './time-lapse.jsx';
 
 const selected = new URLSearchParams(location.search).get('id');
 const entry = machines.find(machine => machine.id === selected);
@@ -222,7 +224,7 @@ function PartControls({ part, parts, inspect, remove, viewer }) {
     <div className="row part-actions">
       <button onClick={() => inspect(null)} title="Return to machine (Esc)">← Return</button>
       {parts.length > 1 && <button aria-label="Previous part" onClick={() => inspect(parts[(index+parts.length-1)%parts.length])}>‹</button>}
-      <span aria-live="polite">Part {String(part.id).padStart(2,'0')}</span>
+      <span aria-live="polite">{stock.spec.label ?? 'Part'} {String(part.id).padStart(2,'0')}</span>
       {parts.length > 1 && <button aria-label="Next part" onClick={() => inspect(parts[(index+1)%parts.length])}>›</button>}
       <button className="delete-part" onClick={() => remove(part)}>Delete part</button>
     </div>
@@ -276,14 +278,14 @@ function Guide({ model }) {
     <p>Drag the print head along X, the rails along Y or the bed along Z. You can also type a position or choose a jog distance and press − or +. Increasing Z lowers the bed.</p>
     <p>AMS pauses printing and swaps the four-spool unit for the rear holder. Select a reel by number or open the lid and click it. Each reel remembers its own material and colours.</p>
     <p>Click a swatch or type a hex colour. Multi-colour silk uses four colours in one strand. Orbit the print to see how they follow the flutes. Changes only affect new plastic.</p>
-    <p>Start a sample print and switch colours to add stripes. Pause to move the axes. Resume returns the nozzle to the end of the last pass. Reset parks the head and keeps the part. Clear plate removes it.</p>
-    <p>When the print finishes, drag the front edge of the plate upwards to flex it. Use Bench to drag the loose print out through the front. An off-centre grip turns it. Scroll while holding to change height, or click to inspect.</p>
+    <p>Upload a sliced .gcode, .3mf.gcode or .gcode.3mf file. Choose a plate if the file contains several. Filament changes follow the file and multi-material jobs connect the AMS. Use Vase to return to the sample. Pause to move the axes. Resume returns the nozzle to the end of the last pass. Reset parks the head and keeps the part. Clear plate removes the attached print and any loose pieces touching the sheet. Move anything you want to keep to the bench first.</p>
+    <p>Pause after the first strand or wait for the print to finish. Drag the front edge of the plate upwards or choose Flex plate. Releasing a partial print ends the job and keeps everything printed so far. Use Bench to drag it out through the front. An off-centre grip turns it. Scroll while holding to change height, or click to inspect.</p>
     <p>Drag the background to orbit, right-drag to pan and scroll or pinch to zoom.</p>
     <p><b>F</b> Fit · <b>C</b> Print view · <b>H</b> Highlights · <b>Space</b> Print or pause</p>
     <p>Display zooms in on the P1P. Use the physical keys, the screen itself or the arrow keys, Enter and Backspace. The four tabs show the job, controls, settings and files. Back returns to the tab strip. Pause stops a running job.</p>
     <p>Rear shows the spool holder or the AMS connections. The nozzle heats, purges into the chute and wipes before printing. Clear waste removes the curls behind the printer.</p>
-    <p>At 1× each turn adds 0.2 mm. The simulation clock speeds up heating, motion and gravity. The printer’s Silent, Standard, Sport and Ludicrous modes affect the print feed independently.</p>
-    <p className="note">Simulated temperatures and calibration. The SD card and pairing screens are local. The only print file is the spiral vase. Slot changes are instant.</p>
+    <p>The spiral vase uses P1P G-code sliced in Bambu Studio. After four solid base layers the wall rises continuously by 0.2 mm per turn. The simulation clock speeds up heating, motion and gravity. The printer’s Silent, Standard, Sport and Ludicrous modes affect the print feed independently.</p>
+    <p className="note">Files run locally in the simulator and clear on reload. Slicer times are estimates. Heating, purging and calibration are simulated. Unsliced 3MF projects need slicing first.</p>
   </>;
   return <>
     <p>{model.process.guide}</p>
@@ -486,9 +488,10 @@ function FilamentControls({ model, redraw }) {
   const silk = filament.material === 'silk';
   return <section className="filament">
     <div className="row section-title">
-      <h2>Filament</h2>
-      <select value={filament.material} aria-label={source + ' material'}
+      <h2>Filament{model.bank > 0 ? ' · AMS '+(model.bank+1) : ''}</h2>
+      <select value={filament.label || filament.material} aria-label={source + ' material'}
         onChange={e => { model.setMaterial(e.target.value); redraw(); }}>
+        {filament.label && <option value={filament.label}>{filament.label}</option>}
         {Object.entries(filamentTypes).map(([id, type]) => <option key={id} value={id}>{type.name}</option>)}
       </select>
     </div>
@@ -497,7 +500,7 @@ function FilamentControls({ model, redraw }) {
         const f = model.filaments[i], label = 'Slot ' + (i + 1) + ' · ' + filamentLabel(f);
         const background = f.material === 'silk' ? 'linear-gradient(115deg,' + f.colours.join(',') + ')' : f.colours[0];
         return <button key={i} aria-label={label} title={label}
-          aria-pressed={reel === i} onClick={() => { model.slot = i; redraw(); }}>
+          disabled={!!model.banks && model.started} aria-pressed={reel === i} onClick={() => { model.slot = i; redraw(); }}>
           <span style={{ background }}/>{i+1}
         </button>;
       })}
@@ -520,9 +523,12 @@ function FilamentControls({ model, redraw }) {
 }
 
 function PrinterControls({ model, redraw, inspect }) {
-  const { axes, printing, done, layers } = model;
-  const percent = Math.floor(layers.length * 100 / segments);
-  const { status, timeScale, started, calibration } = model;
+  const { axes, printing, done, plan, canFlex } = model;
+  const percent = Math.floor(model.progress * 100);
+  const { status, timeScale, started, calibration, occupied, canClearPlate } = model;
+  const awaitingFile = !plan && !started;
+  const blocked = awaitingFile || !!calibration || !model.loaded || occupied || model.reading ||
+    model.needsAms || model.liftingPlate || !!model.plateLift;
   const temperature = (value,target) => Math.round(value) + '/' + target + '°C';
   return <>
     <section>
@@ -542,36 +548,47 @@ function PrinterControls({ model, redraw, inspect }) {
     </section>
     <FilamentControls {...{model, redraw}}/>
     <section className="pass printer-job">
-      <div className="row section-title"><h2>Spiral vase</h2>
+      <div className="row section-title"><h2 title={model.fileName}>{plan ? model.fileName : 'Spiral vase'}</h2>
         {!!model.parts.items.length && <button className="parts-button"
           onClick={() => inspect(model.parts.items.at(-1))}>Parts · {model.parts.items.length}</button>}
-        <small>{Math.min(turns, Math.ceil(layers.length / around))} / {turns} layers</small></div>
-      <div className="row setting time-scale">
-        <label htmlFor="time-scale">Time-lapse</label>
-        <input id="time-scale" type="range" aria-label="Simulation speed" min="0" max={timeScales.length-1}
-          value={timeScales.indexOf(timeScale)} aria-valuetext={timeScale+'×'}
-          onChange={e=>{model.timeScale=timeScales[e.target.value]; redraw();}}/>
-        <output htmlFor="time-scale">{timeScale===1?'1× Real time':timeScale+'×'}</output>
-      </div>
+        {!awaitingFile && <small>{model.layer} / {model.totalLayers} layers</small>}</div>
+      <PrintFile {...{model, redraw}}/>
+      <TimeLapse label="Simulation speed" speeds={timeScales} value={timeScale}
+        onChange={speed => { model.timeScale = speed; redraw(); }}/>
       <div className="row temperatures">
         <span>Nozzle {temperature(model.nozzle,model.hotend)}</span><span>Bed {temperature(model.bed,model.heatbed)}</span>
       </div>
-      <progress aria-label="Print progress" value={layers.length} max={segments}/>
+      <progress aria-label="Print progress" value={model.progress} max={1}/>
       <div className="row pass-status">
-        <div className="status" data-ready={!started || done}>{done ? 'Drag front edge up' :
-          model.occupied ? 'Drag print off plate' : !model.loaded ? 'Load filament' : status}</div>
-        <small title="Time left at the current simulation speed">{percent}% · {clock((calibration || model.remaining) / timeScale)} left</small>
+        <div className="status" data-ready={!started || done}>{awaitingFile ? (model.reading ? 'Loading vase' : 'Choose a file') : done ? 'Drag front edge up' :
+          occupied && !printing ? canClearPlate ? 'Move or clear parts' : 'Move print off plate' : model.needsAms ? 'Connect AMS' : !model.loaded ? 'Load filament' : status}</div>
+        {!awaitingFile && <small title="Time left at the current simulation speed">{percent}% · {clock((calibration || model.remaining) / timeScale)} left</small>}
       </div>
       <div className="row">
-        {done ? <button className="primary" onClick={() => { model.liftingPlate = true; redraw(); }}>Flex plate</button> :
-        <button className="primary" disabled={!!calibration || !model.loaded || model.occupied} onClick={() => { model.toggle(); redraw(); }}>
-          {printing ? 'Pause' : started && !done ? '▶ Resume' : '▶ Sample print'}
+        {!done && <button className="primary" disabled={!printing && blocked} onClick={() => { model.toggle(); redraw(); }}>
+          {printing ? 'Pause' : started ? '▶ Resume' : '▶ Print'}
         </button>}
-        <button disabled={printing || !started} onClick={() => { model.clear(); redraw(); }}>Clear plate</button>
+        {canFlex && <button className={done ? 'primary' : ''} disabled={model.liftingPlate}
+          title={done ? 'Release the print' : 'End this job and keep the partial print'}
+          onClick={() => { model.liftingPlate = true; redraw(); }}>Flex plate</button>}
+        <button disabled={!canClearPlate} title="Remove the print and any loose pieces touching the plate"
+          onClick={() => { model.clear(); redraw(); }}>Clear plate</button>
       </div>
       {!!model.waste.length && <button className="clear-waste" onClick={()=>{model.waste=[]; redraw();}}>Clear waste · {model.waste.length}</button>}
     </section>
   </>;
+}
+
+function ControlsTab({ open, onClick }) {
+  const label = open ? 'Hide controls' : 'Show controls';
+  return <button className="controls-tab" aria-label={label} title={label}
+    aria-expanded={open} aria-controls="machine-controls" onClick={onClick}>
+    <svg aria-hidden="true" viewBox="0 0 34 106" fill="none" stroke="currentColor">
+      <path className="tab-edge" d="M34 1H13L1 13v80l12 12h21"/>
+      <path className="tab-grip" d="M12 25l12-8m-12 14 12-8m-12 14 12-8M12 77l12-8m-12 14 12-8m-12 14 12-8"/>
+      <path className="tab-arrow" d="M14 45l8 8-8 8" strokeWidth="2.5"/>
+    </svg>
+  </button>;
 }
 
 function Workshop() {
@@ -581,6 +598,7 @@ function Workshop() {
   const stage = useRef(), viewer = useRef(), schedule = useRef(() => {});
   const [view, setView] = useState('Machine');
   const [highlights, setHighlights] = useState(!spec.ams);
+  const [controlsOpen, setControlsOpen] = useState(true);
   const [dialog, setDialog] = useState(null);
   const [part, setPart] = useState(null);
   const [ready, setReady] = useState(false);
@@ -715,11 +733,11 @@ function Workshop() {
         <button aria-label="Help" onClick={() => openDialog('Help')}>?</button>
       </div>
     </header>
-    <div className="workspace">
+    <div className="workspace" data-controls-open={controlsOpen}>
       <div className="scene">
         <Terrain/>
         <Camera view={view} select={select} highlights={highlights} toggleHighlights={toggleHighlights} zoom={by => viewer.current?.zoom(by)}
-          hasParts={!!model.parts?.items.length || model.done}
+          hasParts={!!model.parts?.items.length || model.canFlex}
           ams={model.ams} toggleAms={() => { model.setAms(!model.ams); select(view === 'Rear' || view === 'Display' ? view : 'Machine'); redraw(); }}
           cnc={model.cnc} toggleCnc={() => { model.setCnc(!model.cnc); select('Machine'); redraw(); }}/>
         <div ref={stage} className="world">
@@ -734,8 +752,9 @@ function Workshop() {
         </div> : view === 'Gauge' ? <GaugeControls {...{ model, select, redraw }}/> :
           model.cnc ? <CncControls model={model} redraw={redraw}/> : view === 'Cabinet' ? <Enclosure panels={Object.values(model.panels)} redraw={redraw}/> :
           <div className="footnote"><span>Drag to orbit</span><span>Scroll to zoom</span><span>Hover for actions</span></div>}
+        <ControlsTab open={controlsOpen} onClick={() => setControlsOpen(open => !open)}/>
       </div>
-      <aside aria-label="Machine controls">
+      <aside id="machine-controls" aria-label="Machine controls" inert={!controlsOpen}>
         <fieldset disabled={!ready || !!part}>
           {spec.ams ? <PrinterControls {...{ model, redraw, inspect }}/> :
             <CuttingControls {...{ model, redraw, inspect, power, showWork, openDialog, view, select, usbInput }}/>}

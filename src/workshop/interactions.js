@@ -24,7 +24,7 @@ export function actionHint({ kind, component, mode }, view) {
     case 'printerKey': return [component.key==='Pad' ? 'Direction pad' : component.key, 'Press button'];
     case 'travel': return [spec.id + ' · ' + spec.name, 'Drag to move · Click to toggle print view'];
     case 'spool': return ['Slot ' + (component.index + 1) + ' · ' + component.label, 'Click to feed this filament'];
-    case 'part': return [component.stock.spec.material + ' · Part ' + component.id, 'Drag to move · Click to inspect or delete'];
+    case 'part': return [component.stock.spec.material + ' · ' + (component.stock.spec.label ?? 'Part') + ' ' + component.id, 'Drag to move · Click to inspect or delete'];
     case 'plate': return ['Spring steel plate','Drag the front edge up to release the print'];
     case 'indicator': return [spec.name, 'Drag across or up · Click to zero'];
     case 'collar': return ['Stand collar', 'Drag up or down along the post'];

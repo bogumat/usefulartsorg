@@ -2,6 +2,10 @@
 export const filamentTypes = {
   pla:  { name: 'PLA', lcd: 'PLA', hotend: 220, bed: 55, roughness: 0.43, metalness: 0 },
   petg: { name: 'PETG', lcd: 'PETG', hotend: 250, bed: 75, roughness: 0.24, metalness: 0 },
+  abs:  { name: 'ABS', lcd: 'ABS', hotend: 260, bed: 90, roughness: .47, metalness: 0 },
+  asa:  { name: 'ASA', lcd: 'ASA', hotend: 260, bed: 90, roughness: .5, metalness: 0 },
+  tpu:  { name: 'TPU', lcd: 'TPU', hotend: 230, bed: 40, roughness: .55, metalness: 0 },
+  pva:  { name: 'PVA', lcd: 'PVA', hotend: 220, bed: 55, roughness: .45, metalness: 0 },
   silk: { name: 'Multi-colour silk', lcd: 'Silk PLA', hotend: 225, bed: 55, roughness: 0.26, metalness: 0.46 },
 };
 
@@ -26,5 +30,5 @@ export function defaultFilaments(spec) {
 
 export function filamentLabel(filament) {
   const { material, colours } = filament;
-  return material === 'silk' ? filamentTypes.silk.name : filamentTypes[material].name + ' · ' + colours[0].toUpperCase();
+  return material === 'silk' ? filamentTypes.silk.name : (filament.label || filamentTypes[material].name) + ' · ' + colours[0].toUpperCase();
 }

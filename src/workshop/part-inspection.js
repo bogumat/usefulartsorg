@@ -1,5 +1,5 @@
 import {
-  CylinderGeometry, FullScreenQuad, Group, Mesh, MeshBasicMaterial, OrbitControls,
+  CylinderGeometry, FullScreenQuad, Group, InstancedMesh, Mesh, MeshBasicMaterial, OrbitControls,
   OrthographicCamera, Scene, Vector3,
 } from '../three.js';
 import { clamp } from './mechanics.js';
@@ -8,7 +8,7 @@ import { clamp } from './mechanics.js';
 // pan, rotation and zoom. Orthographic projection needs an explicit scale
 // change to make a piece grow as it comes towards the eye.
 export function liftPart(pivot, source, workshop, eye, t) {
-  const centre = source.localToWorld(source.geometry.boundingSphere.center.clone()).project(workshop);
+  const centre = source.localToWorld((source.boundingSphere ?? source.geometry.boundingSphere).center.clone()).project(workshop);
   const span = (eye.top - eye.bottom) / eye.zoom;
   const scale = source.getWorldScale(new Vector3()).x * span * workshop.zoom / (workshop.top - workshop.bottom);
   pivot.scale.setScalar(scale + (1 - scale) * t);
@@ -54,7 +54,7 @@ export function createPartInspection(renderer, scene, workshop, redraw) {
     if (!stock?.innerRadius) return;
     const radius = stock.field[i] + .045;
     ring.position.x = i * stock.dx;
-    ring.scale.set(radius, source.geometry.boundingSphere.radius * .01, radius);
+    ring.scale.set(radius, (source.boundingSphere ?? source.geometry.boundingSphere).radius * .01, radius);
     redraw();
   }
   return {
@@ -64,8 +64,16 @@ export function createPartInspection(renderer, scene, workshop, redraw) {
       source = mesh;
       stock = piece.stock;
       source.visible = false;
-      const surface = new Mesh(source.geometry, source.material);
-      surface.position.copy(source.geometry.boundingSphere.center).negate();
+      const surface = source.isInstancedMesh
+        ? new InstancedMesh(source.geometry, source.material, 0)
+        : new Mesh(source.geometry, source.material);
+      if (source.isInstancedMesh) {
+        surface.instanceMatrix = source.instanceMatrix;
+        surface.instanceColor = source.instanceColor;
+        surface.count = source.count;
+        surface.boundingSphere = source.boundingSphere;
+      }
+      surface.position.copy((source.boundingSphere ?? source.geometry.boundingSphere).center).negate();
       pivot.add(surface);
       if (stock.innerRadius) {
         surface.add(ring);
@@ -92,7 +100,7 @@ export function createPartInspection(renderer, scene, workshop, redraw) {
       if (!source.parent || (!amount && !orbit.enabled)) { release(); return; }
       const t = amount * amount * (3 - 2 * amount);
       const aspect = workshop.right / workshop.top;
-      eye.top = source.geometry.boundingSphere.radius / (.68 * Math.min(aspect, 1));
+      eye.top = (source.boundingSphere ?? source.geometry.boundingSphere).radius / (.68 * Math.min(aspect, 1));
       eye.right = eye.top * aspect;
       eye.left = -eye.right;
       eye.bottom = -eye.top;

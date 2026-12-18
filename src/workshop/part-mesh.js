@@ -10,6 +10,7 @@ export function bindParts(base, parts, targets, createMesh) {
       targets.delete(mesh);
       pieces.delete(part);
       for (const material of [mesh.material].flat()) material.dispose();
+      if (mesh.isInstancedMesh) mesh.dispose();
       discard(mesh);
     }
     for (const part of parts.items) {

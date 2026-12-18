@@ -68,6 +68,12 @@ await copyFile(rapier + 'LICENSE', 'vendor/rapier-LICENSE.txt');
 const physics = '../vendor/rapier.js?v=' + await hash('vendor/rapier.js');
 const entries = '../machines/catalogue.js?v=' + createHash('sha256').update(catalogue).digest('hex').slice(0, 10);
 await build({
+  entryPoints: ['src/workshop/print-worker.js'], bundle: true, minify: true,
+  format: 'esm', outfile: 'assets/print-worker.js',
+});
+const printWorker = './assets/print-worker.js?v=' + await hash('assets/print-worker.js');
+await build({
+  define: { PRINT_WORKER: JSON.stringify(printWorker) },
   entryPoints: ['src/workshop/app.jsx'], bundle: true, minify: true, jsx: 'automatic',
   format: 'esm', outfile: 'assets/workshop.js',
   plugins: [{ name: 'shared-modules', setup(builder) {

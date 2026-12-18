@@ -112,10 +112,11 @@ export async function createViewer(container, machine, actions) {
     camera.top = offset + h / 2; camera.bottom = offset - h / 2;
     camera.updateProjectionMatrix();
   }
+  let resizePending = false;
   function resize() {
     width = Math.max(1, container.clientWidth);
     height = Math.max(1, container.clientHeight);
-    renderer.setSize(width, height, false);
+    resizePending = true;
     project();
     actions.redraw();
   }
@@ -269,7 +270,7 @@ export async function createViewer(container, machine, actions) {
         return { ...control, local, point };
       }
       if (control?.kind === 'travel' && machine.printing) return;
-      if (control?.kind === 'plate' && !machine.done) continue;
+      if (control?.kind === 'plate' && !machine.canFlex) continue;
       // Resolve a click in the switch's own coordinates so orbiting the
       // camera or tilting the rocker never swaps its two ends.
       if (control?.kind === 'lcd') return {...control,x:192*hit.uv.x,y:64*(1-hit.uv.y)};
@@ -457,7 +458,10 @@ export async function createViewer(container, machine, actions) {
     };
     const end = e => {
       if (e.pointerId !== event.pointerId) return;
-      if (kind === 'part') handling?.drop(e.type === 'pointerup');
+      if (kind === 'part') {
+        if (moved && e.type === 'pointerup') handling?.move(e.clientX-startX,startY-e.clientY);
+        handling?.drop(e.type === 'pointerup');
+      }
       if (kind === 'plate') machine.releasePlate();
       held = null;
       clearHover();
@@ -544,6 +548,12 @@ export async function createViewer(container, machine, actions) {
       camera.updateProjectionMatrix(); actions.redraw();
     },
     render() {
+      // Resizing clears WebGL. Do it in the same frame as the next draw,
+      // so a sliding sidebar never leaves a blank canvas between frames.
+      if (resizePending) {
+        renderer.setSize(width, height, false);
+        resizePending = false;
+      }
       if (lidHeight !== lidLift() || gap !== printGap()) project();
       // Inspect the rack with an open sight line, preserving the door settings.
       rig.update(current === 'Tools' ? 1 : undefined);

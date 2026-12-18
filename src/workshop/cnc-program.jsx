@@ -1,5 +1,8 @@
 import { useMemo, useState } from 'react';
 import { planGcode } from './gcode.js';
+import { TimeLapse } from './time-lapse.jsx';
+
+const playbackSpeeds = [1, 2, 5, 10, 20];
 
 function duration(seconds) {
   const s = Math.ceil(seconds);
@@ -206,7 +209,14 @@ export function CncProgram({ model, redraw, showWork, inspect, Modal, usbInput }
               <small>Preview ↗</small>
             </button>
             <div className="usb-picker">
-              <small>{job ? blocks[line - 1].trim() : 'USB · ' + usb.files.length + ' files'}</small>
+              <div className="row">
+                <small>{job ? blocks[line - 1].trim() : 'USB · ' + usb.files.length + ' files'}</small>
+                {plan && (
+                  <small className="program-time" title="Time left at the current playback speed">
+                    {complete ? '0:00' : duration((plan.seconds - (job?.elapsed ?? 0)) / playback)} left
+                  </small>
+                )}
+              </div>
               <select aria-label="USB G-code file" value={usb.files.indexOf(program)}
                 title={program.name} disabled={locked}
                 onChange={e => { usb.select(usb.files[+e.target.value]); redraw(); }}>
@@ -214,26 +224,9 @@ export function CncProgram({ model, redraw, showWork, inspect, Modal, usbInput }
               </select>
             </div>
           </div> : <div className="usb-empty">Insert the USB stick to browse G-code.</div>}
-          <div className="program-speed">
-            {plan && (
-              <small>{complete ? '0:00' : duration((plan.seconds - (job?.elapsed ?? 0)) / playback)}</small>
-            )}
-            <select
-              aria-label="Playback speed"
-              value={playback}
-              onChange={e => {
-                model.playback = +e.target.value;
-                redraw();
-              }}
-            >
-              {[1, 2, 5, 10, 20].map(n => (
-                <option key={n} value={n}>
-                  {n}×
-                </option>
-              ))}
-            </select>
-          </div>
         </div>
+        <TimeLapse label="Playback speed" speeds={playbackSpeeds} value={playback}
+          onChange={speed => { model.playback = speed; redraw(); }}/>
         {job && <progress aria-label="Program progress" max={job.plan.seconds} value={job.elapsed} />}
         <div className="row pass-status">
           <div

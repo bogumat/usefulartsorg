@@ -7,6 +7,16 @@ const vector = ([x,y,z]) => ({ x: x/scale, y: y/scale, z: z/scale });
 const position = ({ x,y,z }) => [x*scale, y*scale, z*scale];
 const identity = () => ({ x:0, y:0, z:0, w:1 });
 
+// Let the hand slide a piece along an obstruction without sticking to it.
+// Keep normal contact forces and restore the resting grip on release.
+function heldFriction(R, body, held) {
+  for (let i=0; i<body.numColliders(); i++) {
+    const shape = body.collider(i);
+    shape.setFrictionCombineRule(held ? R.CoefficientCombineRule.Min : R.CoefficientCombineRule.Average);
+    shape.setFriction(held ? .09 : .42);
+  }
+}
+
 // Swarf is much lighter than a machined part. Push individual curls out
 // of its swept volume without turning a pile of chips into a rigid wall.
 function displaceChips(chips, part) {
@@ -96,6 +106,7 @@ export function millSupports([x,y,z], clearance) {
 }
 
 export const bedOrigin = m => [0,316-m.axes.Z.position,15];
+export const plateBoxes = [[0,-.45,0,257,.9,257], [0,-.5,132,60,.9,10]];
 export function printerSupports() {
   return [
     { boxes: [
@@ -103,8 +114,8 @@ export function printerSupports() {
       [0,428,0,386,56,390],
       ...[-1,1].flatMap(s => [[s*175,217,174,34,370,39], [s*151,171,149,15,283,15]]),
     ] },
-    { at: bedOrigin, bed: true, boxes: [[0,-10,0,261,20,261]] },
-    { at: m => [m.axes.X.position-128,316,143-m.axes.Y.position-m.overtravel],
+    { at: bedOrigin, bed: true, axis:'Z', boxes: [...plateBoxes,[0,-10.45,0,261,19.1,261]] },
+    { at: m => [m.axes.X.position-128,316,143-m.axes.Y.position-m.overtravel], axis:'X',
       boxes: [[0,48,0,75,89,73]] },
   ];
 }
@@ -186,6 +197,8 @@ function workholding(machine) {
 // towards the larger end. The display and picking use the full cut mesh.
 function colliders(R, stock) {
   const { length, width, height } = stock.spec;
+  if (stock.path) return stock.boxes.map(([x,y,z,w,h,d]) =>
+    R.ColliderDesc.cuboid(w/20,h/20,d/20).setTranslation(x/scale,y/scale,z/scale));
   if (stock.bands) {
     // Approximate the fluted vase with stacked sections. Weight by wall
     // circumference rather than treating the hollow print as a solid.
@@ -254,7 +267,11 @@ export class LooseParts {
     if (index < 0) return;
     if (this.grip?.part === part) this.drop();
     this.items.splice(index,1);
-    if (part.body) this.world.removeRigidBody(part.body);
+    if (part.body) {
+      this.world.removeRigidBody(part.body);
+      // Removing the bottom of a stack can wake its neighbours.
+      this.active = true;
+    }
     if (!this.items.length) {
       this.active = false;
       this.world?.free();
@@ -263,6 +280,31 @@ export class LooseParts {
       this.table = null;
       this.elapsed = 0;
     }
+  }
+  intersectsBox({ body }, centre, size, margin = 0) {
+    if (!body) return false;
+    const box = new this.R.Cuboid(...size.map(d => (d/2+margin)/scale));
+    const pos = vector(centre), rot = identity();
+    for (let i=0; i<body.numColliders(); i++) {
+      if (body.collider(i).intersectsShape(box,pos,rot)) return true;
+    }
+    return false;
+  }
+  // A kinematic bed and toolhead both have infinite mass in the solver.
+  // Cast a rising load against the gantry or an obstruction below against
+  // the descending bed. Horizontal head moves still push and tip loose parts.
+  verticalClearance({ body }, distance, rising) {
+    const obstacle = collider => {
+      const axis = collider.parent()?.userData?.axis;
+      return rising ? axis === 'X' || axis === 'Y' : axis === 'Z';
+    };
+    for (let i=0; i<body.numColliders(); i++) {
+      const c = body.collider(i);
+      const hit = this.world.castShape(c.translation(),c.rotation(),{x:0,y:1,z:0},c.shape,
+        distance/scale,true,this.R.QueryFilterFlags.ONLY_KINEMATIC,undefined,undefined,undefined,obstacle);
+      if (hit) distance = Math.min(distance,hit.toi*scale);
+    }
+    return distance;
   }
   setup(machine) {
     const { R } = this;
@@ -276,10 +318,11 @@ export class LooseParts {
       this.world.createCollider(floor.setFriction(.48));
       return;
     }
-    for (const { at, boxes, table, enabled } of this.supports) {
+    for (const { at, boxes, table, enabled, axis } of this.supports) {
       const desc = at ? R.RigidBodyDesc.kinematicPositionBased() : R.RigidBodyDesc.fixed();
       const pos = at ? at(machine) : [0,0,0];
       const body = this.world.createRigidBody(desc.setTranslation(...pos.map(v => v/scale)));
+      if (axis) body.userData = { axis };
       if (at) this.moving.push({ at, body, pos, enabled });
       if (table) this.table = { body, shapes: [] };
       for (const [x,y,z,w,h,d] of boxes) {
@@ -304,7 +347,9 @@ export class LooseParts {
   }
   attach(part) {
     const { R, world } = this;
-    const desc = R.RigidBodyDesc.dynamic().setCcdEnabled(true)
+    // Continuous sweeps of every strip against the CAD triangles stall
+    // on wide prints. Substep these compound bodies instead (see advance).
+    const desc = R.RigidBodyDesc.dynamic().setCcdEnabled(!part.stock.path)
       .setTranslation(...part.position.map(v => v/scale)).setRotation(part.rotation)
       .setLinvel(...part.velocity.map(v => v/scale)).setAngvel(part.spin)
       .setLinearDamping(1.3).setAngularDamping(4.5);
@@ -315,33 +360,40 @@ export class LooseParts {
   }
   // Coordinates at this boundary are millimetres. Retain the actual local
   // point hit on the mesh, including the off-centre origin of a turned bar.
-  grab(part, local, target, lift = 0) {
+  grab(part, local, target, lift = 0, floor) {
+    if (this.grip?.finishing) this.drop();
     if (this.grip || this.failed || !this.items.includes(part)) return false;
-    this.grip = { part, local: vector(local), target:[target[0],target[1]+lift,target[2]], lift };
+    this.grip = { part, local: vector(local), target:vector([target[0],target[1]+lift,target[2]]), lift, floor, age:0 };
     this.active = true;
     part.quiet = 0;
     return true;
   }
   moveGrip(target) {
-    const grip = this.grip;
-    if (!grip) return;
-    const travel = Math.hypot(...target.map((v,i) => v-grip.target[i]));
-    // Pointer events may be coalesced into a single frame. Retain their
-    // path and allow enough small collision steps for a brisk pull.
-    grip.path ??= [];
-    const ticks = Math.ceil(travel / 4);
-    if (ticks) grip.path.push({ from:grip.target, to:target, ticks, i:0 });
-    grip.target = target;
+    // A fast pointer can report hundreds of positions between renders.
+    // Steer towards its latest position on the physics clock.
+    if (this.grip) this.grip.target = vector(target);
   }
-  drop() {
+  drop(finish = false) {
     const grip = this.grip;
     if (!grip) return;
+    // A quick swipe can end during pickup, even before the first render.
+    // Finish that short gesture over real frames. Never replay a long drag
+    // or build up force against a wall after the pointer has stopped.
+    if (finish && grip.age < .12 && grip.part.body) {
+      const p = attachment(grip.part.body,grip.local);
+      const distance = Math.hypot(grip.target.x-p.x,grip.target.z-p.z);
+      if (distance > 2) {
+        grip.finishing = Math.min(.48,.11+distance/105);
+        return;
+      }
+    }
     this.grip = null;
     if (grip.hand) {
       // A controlled set-down. Do not convert the automatic pickup motion
       // or tension against an obstacle into a throw on pointer release.
       this.world.removeRigidBody(grip.hand);
       const { body } = grip.part;
+      heldFriction(this.R,body,false);
       const v = body.linvel(), w = body.angvel();
       const slide = Math.min(1, 9 / Math.hypot(v.x, v.z));
       const spin = Math.min(1, 3 / Math.hypot(w.x, w.y, w.z));
@@ -353,9 +405,10 @@ export class LooseParts {
     }
     this.active = true;
   }
-  pull() {
+  pull(dt = step) {
     const { grip, R, world } = this;
     const { body } = grip.part;
+    grip.age += dt;
     if (!grip.hand) {
       const start = attachment(body, grip.local);
       if (grip.lift) grip.above = { ...start, y: start.y + grip.lift/scale };
@@ -365,48 +418,50 @@ export class LooseParts {
       const mass = body.mass();
       const spring = R.JointData.spring(0, mass*22500, mass*250, vector([0,0,0]), grip.local);
       world.createImpulseJoint(spring, grip.hand, body, true);
+      heldFriction(R,body,true);
       body.setLinearDamping(8);
       // A centred pickup resists tipping from lateral acceleration. The
       // longer the lever arm, the freer the piece is to swing and turn.
       const centre = body.localCom(), { length, width, diameter } = grip.part.stock.spec;
       const offset = scale*Math.hypot((grip.local.x-centre.x)/length,(grip.local.z-centre.z)/(width ?? diameter));
-      body.setAngularDamping(28 + 180*Math.max(0,1-offset*4));
+      grip.damping = 38 + 170*Math.max(0,1-offset*4);
+      body.setAngularDamping(grip.above ? 700 : grip.damping);
     }
     const hand = grip.hand.translation(), point = attachment(body, grip.local);
     // Let an inset part clear its pocket first. A trapped part must still
     // respond to sideways pulls if it cannot rise vertically.
     if (grip.above) {
-      grip.time = (grip.time ?? 0) + step;
-      if (point.y > grip.above.y-.2 || grip.time > .065) grip.above = null;
+      if (point.y > grip.above.y-.2 || grip.age > .10) {
+        grip.above = null;
+        body.setAngularDamping(grip.damping);
+      }
     }
-    const segment = grip.path?.[0];
-    let goal = grip.above;
-    if (!goal && segment) {
-      const t = ++segment.i/segment.ticks;
-      goal = vector(segment.from.map((v,i) => v + t*(segment.to[i]-v)));
-      if (t === 1) grip.path.shift();
-    }
-    goal ??= vector(grip.target);
+    const goal = grip.above ?? grip.target;
+    // Keep the load high until the hand itself has cleared the edge,
+    // even if the cursor is already on the bench.
+    const floor = !grip.above && grip.floor ? grip.floor(point.x*scale,point.z*scale)/scale : -Infinity;
     // Limit both the spring extension and hand speed. A cursor crossing a
     // solid obstacle cannot store an arbitrarily large launch impulse.
-    const x = goal.x-point.x, y = goal.y-point.y, z = goal.z-point.z;
+    const x = goal.x-point.x, y = Math.max(goal.y,floor)-point.y, z = goal.z-point.z;
+    if (grip.finishing) {
+      grip.finishing -= dt;
+      if (grip.finishing <= 0 || (!grip.above && Math.hypot(x,y,z) < .65)) return this.drop();
+    }
     const reach = Math.min(1, 1.4/Math.hypot(x,y,z));
     const dx = point.x+reach*x-hand.x, dy = point.y+reach*y-hand.y, dz = point.z+reach*z-hand.z;
-    const t = Math.min(.45, 150*step/Math.hypot(dx,dy,dz));
+    const t = Math.min(1-Math.exp(-95*dt), (grip.above ? 65 : 120)*dt/Math.hypot(dx,dy,dz));
     grip.hand.setNextKinematicTranslation({ x:hand.x+dx*t, y:hand.y+dy*t, z:hand.z+dz*t });
   }
-  advance(machine, dt) {
+  advance(machine, dt, travel) {
     if (!this.items.length || !this.R) return;
     if (!this.world) this.setup(machine);
     this.updateTable(machine);
     // Follow the pointer in real time, independently of program playback.
-    this.elapsed += Math.min(.1, dt)*(this.grip ? 1 : .57);
-    const elapsed = Math.floor(this.elapsed / step);
-    this.elapsed -= elapsed*step;
-    const path = this.grip?.path;
-    const travel = path?.reduce((n,s) => n+s.ticks-s.i,0) ?? 0;
-    const steps = Math.max(elapsed,Math.min(120,travel));
+    this.elapsed += this.grip || travel ? Math.min(1/30,dt) : Math.min(.1,dt)*.57;
+    const steps = Math.floor(this.elapsed / step);
+    this.elapsed -= steps*step;
     if (!steps) return;
+    travel?.(steps*step);
     for (const support of this.moving) {
       support.goal = support.at(machine);
       if (support.enabled && support.body.isEnabled() !== support.enabled(machine))
@@ -418,12 +473,26 @@ export class LooseParts {
     const moving = this.scene?.sync(steps*step) || this.moving.some(s => s.goal.some((v,i) => v !== s.pos[i]));
     if (!moving) for (const part of pending) this.attach(part);
     for (let i = 1; i <= steps; i++) {
-      this.scene?.step(i/steps);
-      for (const { body, pos, goal } of this.moving) {
-        body.setNextKinematicTranslation(vector(pos.map((v,j) => v+(goal[j]-v)*i/steps)));
+      let divisions = 1;
+      for (const part of this.items) {
+        if (!part.stock.path || !part.body) continue;
+        const v = part.body.linvel();
+        const speed = Math.max(this.grip?.part === part ? 120 : 0, Math.hypot(v.x,v.y,v.z));
+        // A single interrupted bead can be just 0.2 mm thick. Crossing
+        // its full thickness in one step lets it pass through the PEI face.
+        const span = Math.max(.1, Math.min(3,part.stock.spec.height*.65));
+        divisions = Math.max(divisions, Math.min(32,Math.ceil(speed*scale*step/span)));
       }
-      if (this.grip?.part.body) this.pull();
-      this.world.step();
+      this.world.timestep = step/divisions;
+      for (let sub=1; sub<=divisions; sub++) {
+        const t = (i-1+sub/divisions)/steps;
+        this.scene?.step(t);
+        for (const { body, pos, goal } of this.moving) {
+          body.setNextKinematicTranslation(vector(pos.map((v,j) => v+(goal[j]-v)*t)));
+        }
+        if (this.grip?.part.body) this.pull(step/divisions);
+        this.world.step();
+      }
       if (machine.chips?.count && (i === steps || (this.grip && i%2 === 0)))
         for (const part of this.items) displaceChips(machine.chips,part);
     }
@@ -442,7 +511,7 @@ export class LooseParts {
       }
       // Suppress persistent numerical rolling at low speed on flat surfaces.
       const slow = Math.hypot(...part.velocity) < 24 && Math.hypot(...Object.values(part.spin)) < 4;
-      part.quiet = slow ? (part.quiet ?? 0) + steps*step : 0;
+      part.quiet = slow && !travel ? (part.quiet ?? 0) + steps*step : 0;
       if (part.quiet > .32) body.sleep();
       if (!body.isSleeping()) this.active = true;
       else {

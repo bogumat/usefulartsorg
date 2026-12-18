@@ -12,7 +12,9 @@ import {
   Vector3,
 } from '../three.js';
 import { around, plateAngle, plateRise, printPoint, segments } from './printer.js';
+import { bindSlicedPrint } from './print-mesh.js';
 import { bindParts } from './part-mesh.js';
+import { plateBoxes } from './parts.js';
 import { filamentLabel, filamentTypes } from './filament.js';
 import { mm } from './mechanics.js';
 import { box, mesh, mount } from './tooling.js';
@@ -68,7 +70,8 @@ function bindFilament(printer, index, reel, holder) {
   });
   // The external feed is the ivory line on the bracket. Exclude the
   // ivory flanges inside RearReel, which use the same GLB material.
-  const lead = index === printer.spec.ams.slots.length ? 'Ivory' : 'PLA' + (index + 1);
+  const external = index === printer.spec.ams.slots.length;
+  const lead = external ? 'Ivory' : 'PLA' + (index + 1);
   for (const child of holder.children) {
     if (child.name === 'RearReel' || child.name.startsWith('Spool')) continue;
     child.traverse(part => {
@@ -77,7 +80,8 @@ function bindFilament(printer, index, reel, holder) {
   }
   let last;
   return () => {
-    reel.rotation.x = printer.reelTravel[index] / 90;
+    // The rear strand peels upwards to the PTFE inlet. AMS strands feed down.
+    reel.rotation.x = printer.reelTravel[index] / (external ? -90 : 90);
     const filament = printer.filaments[index];
     if (last === filament) return;
     for (const part of meshes) {
@@ -90,15 +94,16 @@ function bindFilament(printer, index, reel, holder) {
   };
 }
 
-function vaseGeometry() {
+function vaseGeometry(end = segments) {
   const positions = [],
     indices = [];
-  for (let i = 0; i <= segments; i++) {
-    const top = printPoint(i),
-      bottom = printPoint(i - around);
+  for (let i = 0; i <= Math.ceil(end); i++) {
+    const step = Math.min(i,end);
+    const top = printPoint(step),
+      bottom = printPoint(step - around);
     positions.push(bottom.x, bottom.z, -bottom.y, top.x, top.z, -top.y);
     const a = 2 * i;
-    if (i < segments) indices.push(a, a + 2, a + 3, a, a + 3, a + 1);
+    if (i < end) indices.push(a, a + 2, a + 3, a, a + 3, a + 1);
   }
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
@@ -111,12 +116,12 @@ function vaseGeometry() {
 // Finished prints share immutable vertex buffers. Each keeps its own
 // colour groups, independent of the live print's fractional endpoint.
 let finished;
-function finishedPrint({ palette, runs }) {
-  finished ??= vaseGeometry();
+function finishedPrint({ palette, runs, end }) {
+  const source = end < segments ? vaseGeometry(end) : (finished ??= vaseGeometry());
   const geometry = new BufferGeometry();
-  geometry.setIndex(finished.index);
-  for (const [name, attr] of Object.entries(finished.attributes)) geometry.setAttribute(name,attr);
-  geometry.boundingSphere = finished.boundingSphere.clone();
+  geometry.setIndex(source.index);
+  for (const [name, attr] of Object.entries(source.attributes)) geometry.setAttribute(name,attr);
+  geometry.boundingSphere = source.boundingSphere.clone();
   let start = 0;
   for (const [index,count] of runs) {
     geometry.addGroup(start,6*count,index);
@@ -134,8 +139,8 @@ function bindPlate(bed, printer, control) {
     if (o.material?.name === 'ABS') ink = o;
   });
   const root = mount(bed,'Spring plate');
-  const steel = mesh(root,sheet.material,new BoxGeometry(257,.9,257,1,1,48),0,-.45,0);
-  const tab = mesh(root,sheet.material,new BoxGeometry(60,.9,10,1,1,2),0,-.5,132);
+  const [steel,tab] = plateBoxes.map(([x,y,z,w,h,d],i) =>
+    mesh(root,sheet.material,new BoxGeometry(w,h,d,1,1,i ? 2 : 48),x,y,z));
   const edge = box(root,sheet.material,0,0,125,254,13,26);
   edge.layers.set(1);
   control(edge,'plate',printer);
@@ -161,9 +166,9 @@ function bindPlate(bed, printer, control) {
   let previous = 0;
   return () => {
     const lift = printer.plateLift;
-    root.visible = printer.done || lift > 0;
+    root.visible = printer.canFlex || lift > 0;
     sheet.visible = !root.visible;
-    edge.visible = printer.done;
+    edge.visible = printer.canFlex;
     if (lift === previous) return;
     previous = lift;
     edge.position.y = plateRise(lift,125);
@@ -195,6 +200,7 @@ function samplePrint(bed, printer) {
   return () => {
     part.position.y = plateRise(printer.plateLift,0);
     part.rotation.x = plateAngle(printer.plateLift);
+    if (printer.run) { part.visible = false; return; }
     const { layers } = printer;
     if (previous === layers && partial === layers.length + printer.fraction) return;
     if (partial % 1) {
@@ -301,14 +307,17 @@ function purgeMesh(base, printer) {
   const pieces = new Map();
   let last;
   return () => {
-    growing.visible = printer.prime > 0 && printer.prime < purge.duration && printer.overtravel > 0;
+    const swap = printer.run?.purgeFraction(printer.fraction);
+    const fraction = swap || printer.prime/purge.duration;
+    growing.visible = fraction > 0 && fraction < 1 && printer.overtravel > 0;
     if (growing.visible) {
-      if (last !== printer.purgeFilament) {
-        last = printer.purgeFilament;
+      const strandFilament = printer.run?.purge?.filament ?? printer.purgeFilament;
+      if (last !== strandFilament) {
+        last = strandFilament;
         growing.material.dispose();
         growing.material = plastic(last);
       }
-      growing.geometry.setDrawRange(0, 36 * Math.ceil((250 * printer.prime) / purge.duration));
+      growing.geometry.setDrawRange(0, 36 * Math.ceil(250 * fraction));
       growing.position.y = purge.tip - 4.5;
       growing.rotation.z = Math.PI;
     }
@@ -339,6 +348,7 @@ export function bindPrinter(model, printer) {
   const moves = Object.values(printer.axes).map(axis => {
     const { initial, slide } = axis.spec;
     const object = node(slide.node);
+    object.userData.axis = axis.spec.id;
     control(object, 'travel', axis);
     const origin = object.position[slide.axis];
     return () => {
@@ -359,7 +369,9 @@ export function bindPrinter(model, printer) {
   const cables = feedLoop(base, printer);
   const flex = bindPlate(node('Bed'), printer, control);
   const deposit = samplePrint(node('Bed'), printer);
-  const { updateParts, partMesh } = bindParts(base, printer.parts, targets, finishedPrint);
+  const sliced = bindSlicedPrint(node('Print'),printer);
+  const { updateParts, partMesh } = bindParts(base, printer.parts, targets, stock =>
+    stock.path ? sliced.finish(stock) : finishedPrint(stock));
   const waste = purgeMesh(base, printer);
   const display = bindDisplay(printer, node, control);
   const fan = node('Blower'),
@@ -379,6 +391,7 @@ export function bindPrinter(model, printer) {
     cables();
     flex();
     deposit();
+    sliced.update();
     updateParts();
     display();
     waste();

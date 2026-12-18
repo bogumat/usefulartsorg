@@ -73,6 +73,12 @@ export function sceneContacts(model, base, parts, prepare) {
         if (!shape) return;
         const body = world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased()
           .setTranslation(shift.x,shift.y,shift.z).setRotation(rotation));
+        for (let node = mesh; node; node = node.parent) {
+          if (node.userData.axis) {
+            body.userData = { axis:node.userData.axis };
+            break;
+          }
+        }
         world.createCollider(shape.setFriction(.45).setRestitution(.02),body);
         entry = { body, geometry:g, version, count:g.drawRange.count, scale:scale.clone(),
           position:shift.clone(), rotation:rotation.clone() };
