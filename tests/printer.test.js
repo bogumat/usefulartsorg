@@ -109,10 +109,25 @@ test('P1P · head, gantry, bed and moving lines follow the 256 mm travel limits'
   near(model.axes.Z.position, 244.9);
 });
 
+test('P1P · framing the empty printer leaves the legacy vase selectable after deposition', async () => {
+  const model = new Printer(spec), rig = await bind(model);
+  const vase = rig.node('Vase');
+  // The viewer sizes its floor shadow before the first print.
+  new Box3().setFromObject(rig.base, true);
+  assert.equal(vase.geometry.attributes.position, undefined);
+  model.toggle();
+  model.advance(90);
+  rig.update();
+  const start = vase.localToWorld(new Vector3(80, .5, 0));
+  const direction = vase.localToWorld(new Vector3(0, .5, 0)).sub(start).normalize();
+  assert.ok(new Raycaster(start, direction).intersectObject(vase).length > 0);
+});
+
 test('P1P · the nozzle follows the last deposited point and previous colours survive AMS changes', async () => {
   const model = new Printer(spec),
     rig = await bind(model);
   const vase = rig.node('Vase');
+  assert.equal(vase.geometry.attributes.position, undefined);
   model.slot = 1;
   model.toggle();
   model.advance(55);
@@ -136,6 +151,7 @@ test('P1P · the nozzle follows the last deposited point and previous colours su
   model.advance(duration);
   rig.update();
   assert.ok(model.done && !model.printing);
+  near(model.elapsed, duration, 1e-8);
   model.advance(180); // cool down
   assert.equal(model.busy, false);
   assert.equal(vase.geometry.drawRange.count, 6 * segments);

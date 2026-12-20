@@ -19,6 +19,23 @@ function triangles(R, geometry, scale) {
   return R.ColliderDesc.trimesh(vertices,indices);
 }
 
+// A tile owns complete faces, including any rim or bore faces. Compact its
+// indices so Rapier only copies the vertices used by this region of stock.
+function tileShape(R, tile, position, scale) {
+  const vertices = [], indices = [], remap = new Map();
+  function vertex(i) {
+    let local = remap.get(i);
+    if (local === undefined) {
+      local = remap.size;
+      remap.set(i,local);
+      vertices.push(position.getX(i)*scale.x,position.getY(i)*scale.y,position.getZ(i)*scale.z);
+    }
+    return local;
+  }
+  tile.forEachTriangle((a,b,c) => { indices.push(vertex(a),vertex(b),vertex(c)); });
+  if (indices.length) return R.ColliderDesc.trimesh(new Float32Array(vertices),new Uint32Array(indices));
+}
+
 export function sceneContacts(model, base, parts, prepare) {
   const { world, R } = parts;
   const bodies = new Map(), moves = [], bounded = new WeakMap();
@@ -26,6 +43,43 @@ export function sceneContacts(model, base, parts, prepare) {
   const rotation = base.quaternion.clone(), shift = new Vector3(), scale = new Vector3();
   const q = rotation.clone(), p = shift.clone();
   let revision = 0;
+
+  function attach(shape, body) {
+    return world.createCollider(shape.setFriction(.45).setRestitution(.02),body);
+  }
+
+  // Keep all tiles on one body. Even a cut during a rapid traverse must
+  // interpolate from the previous table pose, including newly exposed faces.
+  function syncStock(entry, reach) {
+    const { geometry, tiles, body } = entry;
+    let travel = entry.position.distanceTo(shift);
+    if (!entry.rotation.equals(rotation)) {
+      // Bound the chord travelled by the furthest corner during the slerp.
+      const { min, max } = geometry.boundingBox;
+      const radius = Math.hypot(Math.max(-min.x,max.x)*scale.x,
+        Math.max(-min.y,max.y)*scale.y,Math.max(-min.z,max.z)*scale.z);
+      travel += 2*radius*Math.sin(entry.rotation.angleTo(rotation)/2);
+    }
+    const inReach = box => {
+      bounds.copy(box).applyMatrix4(matrix);
+      return reach.some(r => bounds.distanceToPoint(r.point) <= r.distance + travel*.01);
+    };
+    const nearby = inReach(geometry.boundingBox);
+    for (const state of tiles) {
+      const { tile } = state;
+      if (state.version === tile.version) continue;
+      if (state.collider) {
+        world.removeCollider(state.collider,true);
+        state.collider = null;
+      }
+      if (!nearby || !inReach(tile.bounds)) continue;
+      const shape = tileShape(R,tile,geometry.attributes.position,scale);
+      // This body follows a prescribed machine pose. Computing inertia from
+      // the currently loaded subset of tiles is both costly and misleading.
+      if (shape) state.collider = attach(shape.setDensity(0),body);
+      state.version = tile.version;
+    }
+  }
 
   function sync(dt) {
     prepare();
@@ -50,7 +104,9 @@ export function sceneContacts(model, base, parts, prepare) {
       let entry = bodies.get(mesh);
       matrix.multiplyMatrices(frame,mesh.matrixWorld);
       const version = g.attributes.position.version;
-      if (!entry || entry.geometry !== g || entry.version !== version || entry.count !== g.drawRange.count) {
+      const rebuild = !entry || entry.geometry !== g ||
+        (!g.stockTiles && (entry.version !== version || entry.count !== g.drawRange.count));
+      if (!g.stockTiles && rebuild) {
         // Wires and other deforming meshes change bounds with their vertices.
         if (bounded.get(g) !== version) {
           if (!g.boundingBox || version) g.computeBoundingBox();
@@ -62,15 +118,14 @@ export function sceneContacts(model, base, parts, prepare) {
       matrix.decompose(shift,rotation,scale);
       shift.multiplyScalar(100);
       scale.multiplyScalar(100);
-      if (entry && (entry.geometry !== g || entry.version !== version ||
-          entry.count !== g.drawRange.count || entry.scale.distanceToSquared(scale) > 1e-14)) {
+      if (entry && (rebuild || entry.scale.distanceToSquared(scale) > 1e-14)) {
         world.removeRigidBody(entry.body);
         bodies.delete(mesh);
         entry = null;
       }
       if (!entry) {
-        const shape = triangles(R,g,scale);
-        if (!shape) return;
+        const shape = g.stockTiles ? null : triangles(R,g,scale);
+        if (!g.stockTiles && !shape) return;
         const body = world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased()
           .setTranslation(shift.x,shift.y,shift.z).setRotation(rotation));
         for (let node = mesh; node; node = node.parent) {
@@ -79,13 +134,15 @@ export function sceneContacts(model, base, parts, prepare) {
             break;
           }
         }
-        world.createCollider(shape.setFriction(.45).setRestitution(.02),body);
+        if (shape) attach(shape,body);
         entry = { body, geometry:g, version, count:g.drawRange.count, scale:scale.clone(),
           position:shift.clone(), rotation:rotation.clone() };
+        if (g.stockTiles) entry.tiles = g.stockTiles.map(tile => ({ tile }));
         bodies.set(mesh,entry);
       } else if (!entry.position.equals(shift) || !entry.rotation.equals(rotation)) {
         moves.push({ entry, to:shift.clone(), end:rotation.clone() });
       }
+      if (entry.tiles) syncStock(entry,reach);
       entry.seen = revision;
     });
     for (const [mesh,entry] of bodies) {

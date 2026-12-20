@@ -177,8 +177,9 @@ export function bindLaser(model,machine) {
   });
   const root=mount(base,'Laser work');
   node('ParkedLeads').visible=false;
-  const {partMesh,updateParts}=bindParts(base,machine.parts,targets,looseLaserPart);
-  const stock=bindSheet(root,machine,targets), plume=effects(root,machine);
+  const grains=new Map();
+  const {partMesh,updateParts}=bindParts(base,machine.parts,targets,stock=>looseLaserPart(stock,grains));
+  const stock=bindSheet(root,machine,targets,grains), plume=effects(root,machine);
   const sleeve=new MeshStandardMaterial({color:0x222328,roughness:.57,metalness:.17});
   const finishes=laserFinishes(base,machine,sleeve);
   const wire=[sleeve,new MeshStandardMaterial({color:0x006ab7,roughness:.35}),sleeve];

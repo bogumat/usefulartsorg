@@ -21,17 +21,25 @@ export function printPoint(step) {
     z: step < 0 ? 0 : Math.max(layerHeight, (step * layerHeight) / around),
   };
 }
-const times = new Float64Array(segments + 1),
-  distances = new Float64Array(segments + 1);
-let prev = printPoint(0);
-for (let i = 1; i <= segments; i++) {
-  const p = printPoint(i);
-  const d = Math.hypot(p.x - prev.x, p.y - prev.y, p.z - prev.z);
-  times[i] = times[i - 1] + d / (i <= around ? 40 : 100);
-  distances[i] = distances[i - 1] + d;
-  prev = p;
+// Total seconds of the fixed legacy path. The LCD can show this before
+// the worker returns without sampling all 82,944 segments on page load.
+export const duration = 1166.3389150086643;
+let timing;
+function legacyTiming() {
+  if (timing) return timing;
+  const times = new Float64Array(segments + 1),
+    distances = new Float64Array(segments + 1);
+  let prev = printPoint(0);
+  for (let i = 1; i <= segments; i++) {
+    const p = printPoint(i);
+    const d = Math.hypot(p.x - prev.x, p.y - prev.y, p.z - prev.z);
+    times[i] = times[i - 1] + d / (i <= around ? 40 : 100);
+    distances[i] = distances[i - 1] + d;
+    prev = p;
+  }
+  timing = { times, distances };
+  return timing;
 }
-export const duration = times[segments];
 export const releaseLift = 32;
 // The back of the spring sheet stays seated. At the vase, use the
 // displacement and tangent of the sheet's parabolic bend.
@@ -739,8 +747,9 @@ export class Printer {
     }
   }
   advanceVase(left) {
+    const { times, distances } = legacyTiming();
     const start = this.layers.length;
-    this.elapsed = Math.min(duration, this.elapsed + Math.max(0, left) * this.rate);
+    this.elapsed = Math.min(times[segments], this.elapsed + Math.max(0, left) * this.rate);
     if (left > 0) {
       const index = this.depositionIndex();
       // Finish the fractional segment in its original material.
@@ -850,12 +859,13 @@ export class Printer {
         if (!this.run.seek(saved.vase)) return this.cancelJob();
         this.elapsed = clamp(saved.elapsed,0,this.plan.duration);
         this.fraction = saved.vase.fraction;
-      } else {
+      } else if (this.layers.length || saved.elapsed > 0) {
+        const { times } = legacyTiming();
         const n = this.layers.length;
-        this.elapsed = clamp(saved.elapsed, times[n], times[n + 1] ?? duration);
+        this.elapsed = clamp(saved.elapsed, times[n], times[n + 1] ?? times[segments]);
         this.fraction = this.done || this.elapsed - times[n] < 1e-10
           ? 0 : (this.elapsed - times[n]) / (times[n + 1] - times[n]);
-      }
+      } else this.elapsed = this.fraction = 0;
       this.purgeSlot = saved.purgeSlot;
       this.purgeFilament = saved.purgeFilament ?? this.palette[this.purgeSlot];
       this.purgeAms = saved.purgeAms;
@@ -881,7 +891,7 @@ export class Printer {
       this.layers = Array.from({ length: saved.layers.length * 24 }, (_, i) =>
         Number(saved.layers[Math.floor(i / 24)]),
       );
-      this.elapsed = times[this.layers.length];
+      this.elapsed = legacyTiming().times[this.layers.length];
       this.prime = ready;
       this.started = true;
       if (!this.done) this.hotend = 220;

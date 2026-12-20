@@ -121,6 +121,8 @@ export function createPartInspection(renderer, scene, workshop, redraw) {
         renderer.autoClear = false;
         shade.render(renderer);
         renderer.clearDepth();
+        // The foreground uses its own cloned lights and rotating part.
+        if (renderer.shadowMap.enabled) renderer.shadowMap.needsUpdate = true;
         renderer.render(foreground, eye);
       } finally {
         renderer.autoClear = clear;

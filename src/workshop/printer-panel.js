@@ -159,7 +159,6 @@ export class PrinterPanel {
       if (p.ams) text(158, 16, 31, 'AMS');
       text(23, 32, 107, p.status);
       if (p.started || p.calibration) text(134, 32, 52, clock(p.calibration || p.remaining));
-      ink.push({ progress: p.progress });
       button(155, 48, 16, p.printing ? 'Ⅱ' : '▶', run);
       button(173, 48, 16, '■', () =>
         this.confirm(p.hasDeposit ? 'Stop and release?' : 'Stop printing?', () => {
@@ -397,7 +396,7 @@ export class PrinterPanel {
       text(25, 10, 161, state.message);
       button(78, 43, 55, 'OK', dismiss);
     }
-    return { rows, ink };
+    return { rows, ink, progress:page === 'home' ? p.progress : undefined };
   }
   tabAt(i) {
     this.stack = [];

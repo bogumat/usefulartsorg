@@ -10,6 +10,7 @@ class Stock {
     this.history = [];
     this.volume = 0;
     this.revision = 0;
+    this.changes = null;
     this.parted = false;
     this.flipped = false;
     this.endPass();
@@ -42,8 +43,27 @@ class Stock {
       this.flipped = !this.flipped;
     }
     this.parted = false;
+    this.changes = null;
     this.revision++;
     this.endPass();
+  }
+  // A fast CNC frame can cut several segments before the renderer or the
+  // contact solver sees it. Keep the union until a mesh catches up. A new
+  // mesh or one that missed a batch can always rebuild from the field.
+  pendingChanges() {
+    return this.changes ??= { from: this.revision, x0: Infinity, x1: -1, z0: Infinity, z1: -1, bore: false };
+  }
+  changedSample(x, z = 0) {
+    const area = this.pendingChanges();
+    area.x0 = Math.min(x, area.x0);
+    area.x1 = Math.max(x, area.x1);
+    area.z0 = Math.min(z, area.z0);
+    area.z1 = Math.max(z, area.z1);
+  }
+  takeChanges(revision) {
+    const changes = this.changes;
+    this.changes = null;
+    return changes?.from === revision ? changes : null;
   }
   remove(index, depth, volume, x, z = 0) {
     this.recordPass();
@@ -60,6 +80,7 @@ class Stock {
     if (!snapshot) return;
     this.endPass();
     Object.assign(this, snapshot);
+    this.changes = null;
     this.revision++;
   }
   // Test the entire path against the same samples and edge profile as a cut.
@@ -170,6 +191,7 @@ export class Block extends Stock {
         if (depth - bottom < 1e-6) breakthrough = true;
         const area = dx * dz * (x === 0 || x === nx ? .5 : 1) * (z === 0 || z === nz ? .5 : 1);
         this.remove(i, depth, (field[i] - depth) * area, x * dx - spec.length / 2, z * dz - spec.width / 2);
+        this.changedSample(x, z);
       }
     }
     if (breakthrough) return this.separate();
@@ -215,6 +237,8 @@ export class Block extends Stock {
         field[i] = 0;
       }
       released.push({ stock: piece, offset: [(x0+x1-nx)*dx/2, 0, (z0+z1-nz)*dz/2] });
+      this.changedSample(x0, z0);
+      this.changedSample(x1, z1);
     }
     return released;
   }
@@ -335,6 +359,7 @@ export class Bar extends Stock {
     this.recordPass();
     this.bore = { ...steps[0], depth: steps.at(-1).depth, steps };
     this.volume += volume;
+    this.pendingChanges().bore = true;
     this.revision++;
     return { x: this.length, height: radius, point: { y: radius }, volume, drill: true };
   }
@@ -361,6 +386,7 @@ export class Bar extends Stock {
       if (radius >= field[i]) continue;
       if (probe) return true;
       this.remove(i, radius, Math.PI * (field[i] ** 2 - radius ** 2) * dx * (i === 0 || i === nx ? .5 : 1), i * dx);
+      this.changedSample(i);
       if (radius <= inner) {
         if (first < 0) first = i;
         last = i;
@@ -379,6 +405,7 @@ export class Bar extends Stock {
     }
     this.bore = trimBore(this.bore, (nx-first+1)*dx);
     field.fill(0, first);
+    this.changes = null;
     this.parted = true;
     if (piece) return [{ stock: piece, offset: [start*dx, 0, 0] }];
   }

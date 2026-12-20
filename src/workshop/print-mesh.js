@@ -1,4 +1,4 @@
-import { Box3, BoxGeometry, InstancedMesh, MeshStandardMaterial, Vector3 } from '../three.js';
+import { Box3, BoxGeometry, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Ray, Vector3 } from '../three.js';
 import { stride, WIDTH, HEIGHT } from './print-path.js';
 import { plateAngle, plateRise } from './printer.js';
 
@@ -67,6 +67,52 @@ function strands(part) {
   return { mesh, reveal };
 }
 
+// Beads near each other in G-code usually form a short section of wall.
+// Index the final matrices once in part space so the same bounds work
+// during a fall or drag. A hit still uses the actual cube faces and UVs.
+function enablePicking(mesh) {
+  const batch = 64;
+  if (mesh.count <= batch) {
+    delete mesh.raycast;
+    return;
+  }
+  const groups = [], bounds = new Box3(), beadBounds = new Box3();
+  const centre = new Vector3(), size = new Vector3(), m = mesh.instanceMatrix.array;
+  for (let first = 0; first < mesh.count; first += batch) {
+    const box = new Box3(), end = Math.min(first+batch,mesh.count);
+    for (let k = 16*first; k < 16*end; k += 16) {
+      // Absolute row sums give the axis-aligned size of a transformed
+      // unit cube, including slope and the extra overlap at each bend.
+      centre.fromArray(m,k+12);
+      size.set(Math.abs(m[k])+Math.abs(m[k+4])+Math.abs(m[k+8]),
+        Math.abs(m[k+1])+Math.abs(m[k+5])+Math.abs(m[k+9]),
+        Math.abs(m[k+2])+Math.abs(m[k+6])+Math.abs(m[k+10]));
+      box.union(beadBounds.setFromCenterAndSize(centre,size));
+    }
+    box.expandByScalar(1e-6);
+    bounds.union(box);
+    groups.push({ first, end, box });
+  }
+  const ray = new Ray(), matrix = new Matrix4(), bead = new Mesh(mesh.geometry,mesh.material);
+  mesh.raycast = (caster,hits) => {
+    ray.copy(caster.ray).applyMatrix4(matrix.copy(mesh.matrixWorld).invert());
+    if (!ray.intersectsBox(bounds)) return;
+    for (const { first, end, box } of groups) {
+      if (!ray.intersectsBox(box)) continue;
+      for (let i = first; i < end; i++) {
+        mesh.getMatrixAt(i,matrix);
+        bead.matrixWorld.multiplyMatrices(mesh.matrixWorld,matrix);
+        const start = hits.length;
+        bead.raycast(caster,hits);
+        for (let j = start; j < hits.length; j++) {
+          hits[j].object = mesh;
+          hits[j].instanceId = i;
+        }
+      }
+    }
+  };
+}
+
 export function bindSlicedPrint(root, printer) {
   // Hand the same buffers over to the loose part when the plate flexes.
   const live = new Map(), released = new Map();
@@ -103,7 +149,7 @@ export function bindSlicedPrint(root, printer) {
     const entry = released.get(path) ?? strands(path);
     released.delete(path);
     entry.reveal(Infinity,0);
-    delete entry.mesh.raycast;
+    enablePicking(entry.mesh);
     return entry.mesh;
   }
   return { update,finish };

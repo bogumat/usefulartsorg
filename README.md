@@ -14,15 +14,19 @@ Run `npm ci` once. After editing the source, run `npm test` and
   One Web Audio source continues through view changes. The note button in
   `src/music.css` mutes the music independently of the motor sound.
 - `site.css`, `src/field.jsx` and `gallery.js` control the landing page and
-  gallery. All the rotating cards share one WebGL renderer.
+  gallery. All rotating cards share one WebGL renderer. `src/preview.js`
+  batches rigid parts for the gallery while the workshop keeps the original
+  articulated meshes.
 - `src/workshop/` and `workshop.css` implement the full-page
   workshop. Each card links to `machine.html?id=<catalogue-id>`.
 - `topography.js` draws a static green wireframe and contour map seeded by the
   catalogue ID. The preview and workshop share the same terrain. Its noise
   functions and palette come from EVA-UI's `eva-topo-map` component.
 - [The catalogue guide](machines/README.md) covers new machines, geometry and motion.
-- The build generates `index.html`, `machine.html`, browser bundles under `assets/`
-  and the shared Three.js module in `vendor/`. Keep the built output for static hosting.
+- The build generates `index.html`, `machine.html`, browser bundles including
+  `assets/shared-*.js` and the Three.js module in `vendor/`. Keep the built
+  output together for static hosting. Rebuild after replacing any GLB or
+  poster to refresh the asset URLs and gallery framing.
 
 ## Components
 

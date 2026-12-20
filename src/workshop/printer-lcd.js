@@ -1,4 +1,5 @@
 import { CanvasTexture, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace } from '../three.js';
+import { canvasUpdates } from './canvas-updates.js';
 import { mesh, mount } from './tooling.js';
 
 // Logical coordinates match the panel's 192 × 64 pixels. Render at 4× so
@@ -81,23 +82,32 @@ export function bindDisplay(printer, node, control) {
       }
     }
   }
-  let last;
+  const bar = { x:24, y:54, w:121, h:4 };
+  const updates = canvasUpdates(map);
+  glass.material.onBeforeRender = updates.flush;
+  let last, lastProgress;
+  function drawProgress(progress) {
+    rect(bar.x, bar.y, bar.w, bar.h, '#6788ac');
+    rect(bar.x, bar.y, bar.w * progress, bar.h, fg);
+    lastProgress = progress;
+  }
   return () => {
     glass.visible = printer.powered;
-    if (!printer.powered) return;
-    const { rows, ink } = panel.content;
-    const key = JSON.stringify([panel.tab, panel.row, panel.asleep, rows, ink]);
-    if (key === last) return;
+    if (!printer.powered || (panel.asleep && last === 'sleep')) return;
+    const { rows, ink, progress } = panel.content;
+    const key = panel.asleep ? 'sleep' : JSON.stringify([panel.tab, panel.row, rows, ink]);
+    if (key === last) {
+      if (!panel.asleep && progress !== undefined && progress !== lastProgress) {
+        drawProgress(progress);
+        updates.mark(bar.x*4,bar.y*4,(bar.x+bar.w)*4,(bar.y+bar.h)*4);
+      }
+      return;
+    }
     last = key;
     rect(0, 0, 192, 64, panel.asleep ? '#09111a' : bg);
     if (!panel.asleep) {
       nav();
-      function draw({ s, x, y, w, h, detail, progress, scroll, total }, active = false) {
-        if (progress !== undefined) {
-          rect(24, 54, 121, 4, '#6788ac');
-          rect(24, 54, 121 * progress, 4, fg);
-          return;
-        }
+      function draw({ s, x, y, w, h, detail, scroll, total }, active = false) {
         if (scroll !== undefined) {
           rect(189, 2, 1, 60, '#658aba');
           rect(188, 2 + (scroll * 60) / total, 3, 240 / total, fg);
@@ -112,8 +122,9 @@ export function bindDisplay(printer, node, control) {
         else string(s, x + 1, y + h / 2, w - dw - 3, color);
       }
       ink.forEach(t => draw(t));
+      if (progress !== undefined) drawProgress(progress);
       rows.forEach((r, i) => draw(r, i === panel.row));
     }
-    map.needsUpdate = true;
+    updates.full();
   };
 }

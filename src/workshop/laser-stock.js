@@ -4,6 +4,7 @@ import { focusError, heatLoad, media, penetration, scorching } from './laser.js'
 import { touches } from './laser-placement.js';
 import { plan, sectors, traceRecord } from './laser-paths.js';
 import { tau } from './mechanics.js';
+import { canvasUpdates } from './canvas-updates.js';
 
 function noise(seed=5263) {
   return () => ((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
@@ -11,11 +12,16 @@ function noise(seed=5263) {
 
 // The grain lives in stock coordinates so the cut-out and its surround
 // always match, even after a part has been moved or restored from storage.
-function grain(kind,w,h) {
-  const canvas=document.createElement('canvas');
-  canvas.width=w*5; canvas.height=h*5;
-  const ctx=canvas.getContext('2d'), rand=noise();
-  ctx.scale(5,5);
+function grain(ctx,kind,w,h,grains) {
+  // Keep the pristine pixels for this viewer. Each sheet and loose part
+  // paints its own burn history on a separate canvas.
+  const cached=grains.get(kind);
+  if(cached) {
+    if(kind==='cork') ctx.drawImage(cached,0,0,w,h);
+    else ctx.putImageData(cached,0,0);
+    return;
+  }
+  const rand=noise();
   if(kind==='cork') {
     ctx.fillStyle='#c48a52';
     ctx.fillRect(0,0,w,h);
@@ -32,11 +38,17 @@ function grain(kind,w,h) {
       ctx.fill();
     }
     ctx.globalAlpha=1;
+    // Cork is painted with canvas paths. Keep a copy on the canvas
+    // instead of forcing a synchronous readback of all 61,000 flecks.
+    const copy=document.createElement('canvas');
+    copy.width=ctx.canvas.width; copy.height=ctx.canvas.height;
+    copy.getContext('2d').drawImage(ctx.canvas,0,0);
+    grains.set(kind,copy);
   } else {
-    const pine=kind==='pine', img=ctx.createImageData(canvas.width,canvas.height);
-    for(let i=0;i<canvas.width;i++) {
+    const pine=kind==='pine', img=ctx.createImageData(ctx.canvas.width,ctx.canvas.height);
+    for(let i=0;i<img.width;i++) {
       const x=i/5, sway=Math.sin(x*.04)*1.3, long=Math.sin(x*.013);
-      for(let j=0;j<canvas.height;j++) {
+      for(let j=0;j<img.height;j++) {
         const y=j/5, knot=Math.hypot((x-w*.78)*.51,y-h*.68);
         const warp=y+(pine?1:.45)*(sway+long*4*Math.cos(y*.1)+7*Math.exp(-knot/18)*Math.sin((y-h*.68)*.12));
         const phase=warp*1.45+3*Math.sin(.19*warp)+.27*Math.sin(.05*x+.23*y);
@@ -44,18 +56,16 @@ function grain(kind,w,h) {
         let value=10*Math.sin(.172*warp)+6*Math.sin(phase*.56)-late*(pine?33:16)
           +3*Math.cos(warp*17)+rand()*14-7;
         if(pine) value-=Math.exp(-knot/8)*(110+36*Math.cos(knot*2));
-        const p=4*(j*canvas.width+i);
+        const p=4*(j*img.width+i);
         img.data[p]=(pine?231:225)+value;
         img.data[p+1]=(pine?183:190)+value;
         img.data[p+2]=(pine?116:141)+value;
         img.data[p+3]=255;
       }
     }
+    grains.set(kind,img);
     ctx.putImageData(img,0,0);
   }
-  ctx.translate(w/2,h/2);
-  ctx.lineCap=ctx.lineJoin='round';
-  return canvas;
 }
 
 // ACES turns a bright single-wavelength red into white on pale wood.
@@ -77,12 +87,20 @@ export function receiveProjection(material) {
   };
 }
 
-function surface(sheet) {
-  const {length,width}=media[sheet.material], canvas=grain(sheet.material,length,width);
+function surface(sheet,grains) {
+  const {length,width}=media[sheet.material];
+  const canvas=document.createElement('canvas');
+  canvas.width=length*5; canvas.height=width*5;
   const ctx=canvas.getContext('2d'), map=new CanvasTexture(canvas);
+  ctx.scale(5,5);
+  grain(ctx,sheet.material,length,width,grains);
+  ctx.translate(length/2,width/2);
+  ctx.lineCap=ctx.lineJoin='round';
   map.colorSpace=SRGBColorSpace;
   map.anisotropy=4;
   const face=new MeshStandardMaterial({map,roughness:.89,color:0xaca8a5,bumpMap:map,bumpScale:.039});
+  const updates=canvasUpdates(map);
+  face.onBeforeRender=updates.flush;
   face.addEventListener('dispose',()=>map.dispose());
   // Keep an unmarked sample for the back and wrap its grain around the
   // edge. On ply, alternate light and dark veneer layers across the edge.
@@ -146,7 +164,7 @@ function surface(sheet) {
     if(record!==previous) {last=0;previous=record;}
     const {elapsed,settings:s}=record;
     if(elapsed===last) return;
-    let active,amount=0,marked=false,tail;
+    let active,amount=0,tail,minX,minY,maxX,maxY;
     function stroke() {
       if(!active) return;
       const {op,pass}=active, profile=s[op];
@@ -163,7 +181,11 @@ function surface(sheet) {
       ctx.lineWidth=width;
       ctx.strokeStyle=amount>.25?'#100907':'rgba(28,11,5,'+Math.min(1,Math.sqrt(depth)*5.1)+')';
       ctx.stroke();
-      marked=true;
+      // Round caps and joins, the largest possible soot stamp and an
+      // extra two pixels for antialiasing, all in the same stock frame.
+      const pad=5*Math.max(width*1.45,(.38+amount*2.38)*1.37)+2;
+      updates.mark(canvas.width/2+5*minX-pad,canvas.height/2+5*minY-pad,
+        canvas.width/2+5*maxX+pad,canvas.height/2+5*maxY+pad);
       active=null;
     }
     traceRecord(record,last,seg=>{
@@ -174,15 +196,17 @@ function surface(sheet) {
         stroke();
         ctx.beginPath();
         ctx.moveTo(x,y);
+        minX=maxX=x; minY=maxY=y;
         active=seg;
         amount=scorching(heatLoad(sheet.material,s,op,seg.pass));
       }
       scorch(seg,amount);
+      minX=Math.min(minX,u,x); minY=Math.min(minY,v,y);
+      maxX=Math.max(maxX,u,x); maxY=Math.max(maxY,v,y);
       ctx.lineTo(u,v);
       tail=seg;
     });
     stroke();
-    if(marked) map.needsUpdate=true;
     last=elapsed;
   }
   return {materials:[face,edge,back,char],burn};
@@ -259,6 +283,7 @@ function channel(sheet,s,materials) {
   geo.setIndex(idx);
   geo.computeVertexNormals();
   const material=materials[0].clone();
+  material.onBeforeRender=materials[0].onBeforeRender;
   receiveProjection(material);
   material.side=DoubleSide;
   const mesh=new Mesh(geo,material);
@@ -287,9 +312,9 @@ function channel(sheet,s,materials) {
   return {mesh,advance};
 }
 
-export function looseLaserPart(stock) {
+export function looseLaserPart(stock,grains) {
   const {laser:sheet}=stock,{settings:s,disc}=sheet;
-  const {materials,burn}=surface(sheet);
+  const {materials,burn}=surface(sheet,grains);
   if(sheet.history) {
     for(const record of sheet.history) burn(record);
   } else {
@@ -300,8 +325,8 @@ export function looseLaserPart(stock) {
   return solid(sheet,s,materials,disc?'disc':'blank');
 }
 
-function sheetMesh(sheet,machine) {
-  const work=new Group(), skin=surface(sheet);
+function sheetMesh(sheet,machine,grains) {
+  const work=new Group(), skin=surface(sheet,grains);
   let painted=0,grooves=[];
   function clear() {
     work.traverse(child=>child.geometry?.dispose());
@@ -339,7 +364,7 @@ function sheetMesh(sheet,machine) {
   return {work,update,dispose};
 }
 
-export function bindSheet(root,machine,targets) {
+export function bindSheet(root,machine,targets,grains) {
   const work=new Group(), meshes=new Map();
   root.add(work);
   function update() {
@@ -352,7 +377,7 @@ export function bindSheet(root,machine,targets) {
     for(const sheet of machine.sheets) {
       let mesh=meshes.get(sheet);
       if(!mesh) {
-        mesh=sheetMesh(sheet,machine);
+        mesh=sheetMesh(sheet,machine,grains);
         meshes.set(sheet,mesh);
         work.add(mesh.work);
         targets.set(mesh.work,{object:mesh.work,kind:'workpiece',component:sheet,laser:machine});

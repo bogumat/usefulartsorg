@@ -1,4 +1,7 @@
 import { bindLaser } from './laser-mesh.js';
+import { modelUrl } from '../model-assets.js';
+import { cacheShadows } from './depth-cache.js';
+import { acceleratePicking } from './picking.js';
 import {
   ACESFilmicToneMapping, Box3, CanvasTexture, DirectionalLight, GLTFLoader, Mesh,
   MeshBasicMaterial, MeshoptDecoder, OrbitControls, OrthographicCamera, PlaneGeometry,
@@ -49,6 +52,7 @@ function workshopLighting(canvas, scene, { laser, shadows, ams }) {
     renderer.toneMappingExposure = ams ? 1.04 : shadows ? .96 : 1.04;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = PCFSoftShadowMap;
+    cacheShadows(renderer, scene);
     key.castShadow = true;
     key.shadow.mapSize.set(1536,1536);
     Object.assign(key.shadow.camera,{left:-span,right:span,top:span,bottom:-span,near:7.4,far:9.1});
@@ -71,11 +75,12 @@ export async function createViewer(container, machine, actions) {
   const canvas = container.querySelector('canvas');
   const scene = new Scene();
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  const { scene: model } = await loader.loadAsync('./machines/' + spec.asset + '.glb' + new URL(import.meta.url).search);
+  const { scene: model } = await loader.loadAsync(modelUrl(spec.asset));
   // The visitor may have returned to the catalogue while the GLB was in flight.
   if (!container.isConnected) return;
   const rig = spec.laser ? bindLaser(model, machine) : spec.ams ? bindPrinter(model, machine) : spec.process ? bindMachine(model, machine)
     : { base: model, targets: new Map(), update() { model.updateMatrixWorld(true); } };
+  if (rig.targets.size) acceleratePicking(model);
   const { renderer, environment } = workshopLighting(canvas, scene, spec);
   if (spec.shadows) model.traverse(child => {
     if (!child.isMesh || child.isInstancedMesh || child.material.transparent) return;
@@ -92,8 +97,9 @@ export async function createViewer(container, machine, actions) {
   controls.zoomToCursor = true;
   const highlight = rig.targets.size ? createHighlights(renderer, model, rig.targets) : null;
   const tooltip = container.querySelector('.part-tip');
-  let hover, held, pointer, focused, inspection, tap, handling;
-  controls.addEventListener('change', () => { clearHover(); actions.redraw(); });
+  const repaint = actions.repaint ?? actions.redraw;
+  let hover, held, pointer, pendingPointer, focused, inspection, tap, handling;
+  controls.addEventListener('change', () => { clearHover(false); repaint(); });
   let width, height, framing, current = 'Machine', overview = 'Machine', highlights = !spec.ams;
   const tablePosition = vector(), delta = vector();
   let trackedTable;
@@ -151,7 +157,7 @@ export async function createViewer(container, machine, actions) {
     height = Math.max(1, container.clientHeight);
     resizePending = true;
     project();
-    actions.redraw();
+    repaint();
   }
   function view(name, focusObject) {
     handling?.drop();
@@ -275,11 +281,13 @@ export async function createViewer(container, machine, actions) {
     resize();
     controls.update();
     actions.view(name);
+    // A preset may deploy the probe, open doors or change machine variant.
+    actions.redraw();
   }
 
   function clearHover(redraw = true) {
-    if (hover && redraw) actions.redraw();
-    pointer = hover = null;
+    if (hover && redraw) repaint();
+    pendingPointer = pointer = hover = null;
     canvas.style.cursor = '';
     if (tooltip) tooltip.hidden = true;
   }
@@ -297,27 +305,32 @@ export async function createViewer(container, machine, actions) {
     tooltip.style.transform = 'translate(' + Math.round(clamp(left, 6, width - w - 6)) + 'px,'
       + Math.round(clamp(top, 6, height - h - 6)) + 'px)';
   }
-  function hoverAt(event, redraw = true) {
+  function queueHover(event) {
+    if (inspection?.active || current === 'Camera') return;
+    pendingPointer = { clientX: event.clientX, clientY: event.clientY };
+    (actions.requestHover ?? repaint)();
+  }
+  function hoverAt(event) {
+    pendingPointer = null;
     const hit = pick(event);
-    if (!hit) { clearHover(redraw); return; }
+    if (!hit) { clearHover(false); return; }
     if (current==='Display' && ['lcd','display','printerKey'].includes(hit.kind)) {
-      clearHover(redraw);
+      clearHover(false);
       canvas.style.cursor=hit.kind==='display'?'zoom-out':'pointer';
       return;
     }
     if (hit.kind === 'controller' && current === 'Controller') {
-      clearHover(redraw);
+      clearHover(false);
       canvas.style.cursor = 'zoom-out';
       return;
     }
     if (hit.kind === 'cncScreen' && current === 'Controller') {
-      clearHover(redraw);
+      clearHover(false);
       canvas.style.cursor = machine.usb.locked ? 'default' : 'pointer';
       return;
     }
-    if (redraw && hover?.object !== hit.object) actions.redraw();
     hover = hit;
-    pointer = { clientX: event.clientX, clientY: event.clientY };
+    pointer = event;
     const { kind, component } = hit;
     canvas.style.cursor = kind === 'part' || kind === 'workpiece' || kind === 'purge' ? 'grab'
       : kind === 'block' ? machine.canPosition ? 'grab' : 'not-allowed'
@@ -334,16 +347,18 @@ export async function createViewer(container, machine, actions) {
     showHint(hit, pointer);
   }
 
-  const ray = new Raycaster();
+  const ray = new Raycaster(), cursor = new Vector2(), candidates = [], hits = [];
   ray.layers.enable(1);
   function pick(event) {
     if (inspection?.active || current === 'Camera') return;
     const rect = canvas.getBoundingClientRect();
-    ray.setFromCamera(new Vector2((event.clientX - rect.left) / width * 2 - 1, 1 - (event.clientY - rect.top) / height * 2), camera);
-    for (const hit of ray.intersectObject(current === 'Cabinet' || current === 'Tools' ? model : rig.base)) {
-      let object = hit.object;
-      while (object?.visible) object = object.parent;
-      if (object) continue;
+    ray.setFromCamera(cursor.set((event.clientX - rect.left) / width * 2 - 1, 1 - (event.clientY - rect.top) / height * 2), camera);
+    const root = current === 'Cabinet' || current === 'Tools' ? model : rig.base;
+    // Keep opaque obstructions and layer-1 handles. Hidden assemblies should
+    // never consume triangle tests or intercept a click.
+    candidates.length = hits.length = 0;
+    root.traverseVisible(object => { if (object.isMesh) candidates.push(object); });
+    for (const hit of ray.intersectObjects(candidates, false, hits)) {
       const control = controlFor(hit.object, rig.targets);
       if (control?.kind === 'sheet' && !machine.sheetOff && control.object.name === 'Coating')
         return machine.motionLocked ? undefined : rig.targets.get(rig.node('Bed'));
@@ -441,8 +456,8 @@ export async function createViewer(container, machine, actions) {
     const button = document.createElement('button');
     button.className = 'inspect-control';
     button.textContent = 'Inspect ' + actionHint(action)[0];
-    button.addEventListener('focus', () => { clearHover(); focused = action; actions.redraw(); });
-    button.addEventListener('blur', () => { focused = null; actions.redraw(); });
+    button.addEventListener('focus', () => { clearHover(); focused = action; repaint(); });
+    button.addEventListener('blur', () => { focused = null; repaint(); });
     button.addEventListener('click', () => { button.blur(); activate(action); });
     container.append(button);
   }
@@ -628,7 +643,7 @@ export async function createViewer(container, machine, actions) {
       el.removeEventListener('lostpointercapture', end);
       clearTimeout(holdTimer);
       if (!heldToStop && shouldActivate(event, e, moved)) activate(action);
-      if (e.type === 'pointerup' && e.pointerType !== 'touch' && (moved || (!rotary && kind !== 'controller'))) hoverAt(e);
+      if (e.type === 'pointerup' && e.pointerType !== 'touch' && (moved || (!rotary && kind !== 'controller'))) queueHover(e);
     };
     el.addEventListener('pointermove', move, true);
     el.addEventListener('pointerup', end, true);
@@ -636,6 +651,7 @@ export async function createViewer(container, machine, actions) {
     el.addEventListener('lostpointercapture', end);
   }
   canvas.addEventListener('pointerdown', e => {
+    pendingPointer = null;
     if (inspection?.active) {
       tap = !controls.enabled && e.isPrimary && e.button === 0 ? e : null;
       return;
@@ -649,7 +665,7 @@ export async function createViewer(container, machine, actions) {
   canvas.addEventListener('pointercancel', () => { tap = null; });
   canvas.addEventListener('pointermove', e => {
     if (tap && Math.hypot(e.clientX - tap.clientX, e.clientY - tap.clientY) > 3) tap = null;
-    if (!e.buttons && e.pointerType !== 'touch' && highlight) hoverAt(e);
+    if (!e.buttons && e.pointerType !== 'touch' && highlight) queueHover(e);
   });
   canvas.addEventListener('pointerleave', () => clearHover());
   container.addEventListener('wheel', e => {
@@ -696,6 +712,7 @@ export async function createViewer(container, machine, actions) {
       observer.disconnect();
       window.removeEventListener('blur', blur);
       inspection?.dispose();
+      highlight?.dispose();
       controls.dispose();
       environment.dispose();
       renderer.dispose();
@@ -707,7 +724,7 @@ export async function createViewer(container, machine, actions) {
       tap = null;
       if (part) {
         if (current === 'Camera') view('Machine');
-        inspection ??= createPartInspection(renderer, scene, camera, actions.redraw);
+        inspection ??= createPartInspection(renderer, scene, camera, repaint);
         if (part.live) rig.update();
         inspection.show(rig.partMesh(part), part);
       } else inspection.close();
@@ -715,12 +732,20 @@ export async function createViewer(container, machine, actions) {
       actions.redraw();
     },
     section(i) { inspection?.section(i); },
-    setHighlights(value) { highlights = value; actions.redraw(); },
+    setHighlights(value) { highlights = value; repaint(); },
     zoom(factor) {
       camera.zoom = clamp(camera.zoom * factor, controls.minZoom, controls.maxZoom);
-      camera.updateProjectionMatrix(); actions.redraw();
+      camera.updateProjectionMatrix(); repaint();
     },
-    render() {
+    render(hoverOnly = false) {
+      if (hoverOnly) {
+        // No model or camera changes. Moving a tooltip within the same
+        // control (or over empty space) requires no WebGL draw at all.
+        if (!pendingPointer || held) return;
+        const previous = hover?.object;
+        hoverAt(pendingPointer);
+        if (previous === hover?.object) return;
+      }
       if (current === 'Camera') {
         rig.monitor(renderer,scene,width,height,resizePending);
         resizePending = false;
@@ -755,7 +780,8 @@ export async function createViewer(container, machine, actions) {
         inspection.draw();
         return;
       }
-      if (hover && !held) hoverAt(pointer, false);
+      // Use the final pose, even if the control moved under a still pointer.
+      if (!hoverOnly && !held && (pendingPointer || pointer)) hoverAt(pendingPointer ?? pointer);
       if (highlight) highlight(camera, highlights, held || hover || focused);
     },
   };

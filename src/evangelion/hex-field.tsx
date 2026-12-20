@@ -121,6 +121,44 @@ const RIPPLE_MS = 1100;
 const RIPPLE_SPACING = 0.16;
 const fieldColumns = (w: number) => Math.max(14, Math.min(24, Math.round(w / 20)));
 
+function hexagon(path: CanvasPath, x: number, y: number, r: number) {
+  for (let i = 0; i < 6; i++) {
+    const angle = (Math.PI / 3) * i - Math.PI / 2;
+    const px = x + r * Math.cos(angle), py = y + r * Math.sin(angle);
+    if (i === 0) path.moveTo(px, py);
+    else path.lineTo(px, py);
+  }
+  path.closePath();
+}
+
+// Geometry is in CSS pixels. Changing colours or the device scale only
+// changes how these paths are painted, not their layout.
+function fieldPaths(w: number, h: number, spread: boolean) {
+  const cols = spread ? Math.max(26, Math.min(64, Math.round(w / 10))) : fieldColumns(w);
+  const dx = w / cols, r = dx / Math.sqrt(3), dy = r * 1.5;
+  const rows = Math.ceil(h / dy) + 2;
+  const wire = new Path2D(), ruler = new Path2D();
+  const grille = new Path2D(), scanlines = new Path2D();
+  for (let row = -1; row <= rows; row++) {
+    const y = row * dy + (spread ? 0 : r * 0.4);
+    const xOff = row % 2 === 0 ? 0 : dx * 0.5;
+    for (let col = -1; col <= cols + 1; col++) hexagon(wire, col * dx + xOff, y, r);
+  }
+  if (!spread) {
+    const left = Math.round(w * 0.026) + 0.5, right = Math.round(w * 0.974) - 0.5;
+    ruler.moveTo(left, 0); ruler.lineTo(left, h);
+    ruler.moveTo(right, 0); ruler.lineTo(right, h);
+    for (let y = 6, i = 0; y < h - 4; y += 9, i++) {
+      const length = i % 5 === 0 ? 9 : 4.5;
+      ruler.moveTo(left, y); ruler.lineTo(left + length, y);
+      ruler.moveTo(right, y); ruler.lineTo(right - length, y);
+    }
+    for (let x = 0; x < w; x += 3) grille.rect(x, 0, 1, h);
+  }
+  for (let y = 0; y < h; y += 3) scanlines.rect(0, y, w, 1);
+  return { w, h, spread, cols, dx, r, dy, rows, wire, ruler, grille, scanlines };
+}
+
 // Stamp every hex along the segment, even when a quick flick skips several cells.
 // Each cell keeps just one expiry time, so long strokes have a bounded cost.
 function paintTrail(trail: Map<number, number>, from: Point, to: Point, w: number, h: number, now: number) {
@@ -239,30 +277,14 @@ export function EvaHexField({
     io.observe(wrap);
 
     let spreadTable: { key: string; sorted: Float32Array } | null = null;
-
-    const drawHexPath = (cx: number, cy: number, r: number) => {
-      ctx.beginPath();
-      for (let i = 0; i < 6; i++) {
-        // Pointy-top hexagon: vertices at -90deg, -30deg, 30deg, 90deg, 150deg, 210deg
-        const angle = (Math.PI / 3) * i - Math.PI / 2;
-        const px = cx + r * Math.cos(angle);
-        const py = cy + r * Math.sin(angle);
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
-      ctx.closePath();
-    };
+    let paths: ReturnType<typeof fieldPaths> | undefined;
 
     // The battlefield: a dense neutral mesh and contamination that grows from a
     // seed. `reach` (0..1) only moves forward, so the front never falls back.
-    const drawSpread = (w: number, h: number, age: number, reach01: number, skin: (typeof FIELD_SKIN)[keyof typeof FIELD_SKIN]) => {
+    const drawSpread = (grid: ReturnType<typeof fieldPaths>, age: number, reach01: number, skin: (typeof FIELD_SKIN)[keyof typeof FIELD_SKIN]) => {
+      const { w, h, cols, dx, r, dy, rows } = grid;
       ctx.fillStyle = skin.spreadBg;
       ctx.fillRect(0, 0, w, h);
-      const cols = Math.max(26, Math.min(64, Math.round(w / 10)));
-      const dx = w / cols;
-      const r = dx / Math.sqrt(3);
-      const dy = r * 1.5;
-      const rows = Math.ceil(h / dy) + 2;
       const seedX = 0.62, seedY = 0.34;
       // Each cell is taken once the reach passes its threshold: its distance
       // from the seed, roughened by fixed noise. Sorting the on-screen
@@ -298,7 +320,8 @@ export function EvaHexField({
           const n = fbm(nx * 5, ny * 4);
           const e = reach - dist * 1.35 + (n - 0.5) * 0.9;
           if (e > 0) {
-            drawHexPath(x, y, r * 0.9);
+            ctx.beginPath();
+            hexagon(ctx, x, y, r * 0.9);
             // cells flicker by their own hash so the body boils without the whole field blinking
             const k = hash2(col + 99, row + 7);
             const boil = Math.floor(age * 9 + k * 5) % 7 === 0;
@@ -309,24 +332,9 @@ export function EvaHexField({
       }
       // mesh on top
       ctx.strokeStyle = skin.spreadWire;
-      ctx.beginPath();
-      for (let row = -1; row <= rows; row++) {
-        const y = row * dy;
-        const xOff = row % 2 === 0 ? 0 : dx * 0.5;
-        for (let col = -1; col <= cols + 1; col++) {
-          const x = col * dx + xOff;
-          for (let i = 0; i < 6; i++) {
-            const a = (Math.PI / 3) * i - Math.PI / 2;
-            const px = x + r * Math.cos(a), py = y + r * Math.sin(a);
-            if (i === 0) ctx.moveTo(px, py);
-            else ctx.lineTo(px, py);
-          }
-          ctx.closePath();
-        }
-      }
-      ctx.stroke();
+      ctx.stroke(grid.wire);
       ctx.fillStyle = `rgba(0, 0, 0, ${skin.grille[1]})`;
-      for (let yy = 0; yy < h; yy += 3) ctx.fillRect(0, yy, w, 1);
+      ctx.fill(grid.scanlines);
     };
 
     const draw = (now: number) => {
@@ -346,6 +354,8 @@ export function EvaHexField({
       const { mode: curMode, intensity: rawInt, theme: curTheme } = propsRef.current;
       const skin = FIELD_SKIN[curTheme];
       const strength = Math.max(0.15, Math.min(1, rawInt / 100));
+      const spread = curMode === "spread";
+      if (!paths || paths.w !== w || paths.h !== h || paths.spread !== spread) paths = fieldPaths(w, h, spread);
 
       if (curMode === "spread") {
         const p = propsRef.current;
@@ -370,7 +380,7 @@ export function EvaHexField({
           const curve = typeof p.spreadCurve === "function" ? p.spreadCurve : CURVES[p.spreadCurve] ?? CURVES.linear;
           reach = clamp01(curve(clock.t));
         }
-        drawSpread(w, h, t, reach, skin);
+        drawSpread(paths, t, reach, skin);
         markBloomCanvasDirty(canvas);
         return;
       }
@@ -384,11 +394,7 @@ export function EvaHexField({
       ctx.fillRect(0, 0, w, h);
 
       // 2. Pointy-top hex lattice (~22 columns across width, matching measured 447px frame)
-      const cols = fieldColumns(w);
-      const dx = w / cols;
-      const r = dx / Math.sqrt(3);
-      const dy = r * 1.5;
-      const rows = Math.ceil(h / dy) + 2;
+      const { cols, dx, r, dy, rows } = paths;
 
       // Vertical phosphor wireframe gradient (#2c35a8 -> #1c7c88 -> #26b842)
       const wireGrad = ctx.createLinearGradient(0, 0, 0, h);
@@ -471,7 +477,8 @@ export function EvaHexField({
           }
 
           if (e > 0.08) {
-            drawHexPath(x, y, r * 0.92);
+            ctx.beginPath();
+            hexagon(ctx, x, y, r * 0.92);
             if (curMode === "operation") {
               if (e > 0.68) {
                 ctx.fillStyle = skin.operation[0];
@@ -516,56 +523,19 @@ export function EvaHexField({
       ctx.strokeStyle = wireGrad;
       ctx.lineWidth = skin.wireWidth;
       ctx.globalAlpha = skin.wireAlpha;
-      ctx.beginPath();
-      for (let row = -1; row <= rows; row++) {
-        const y = row * dy + r * 0.4;
-        const xOff = row % 2 === 0 ? 0 : dx * 0.5;
-        for (let col = -1; col <= cols + 1; col++) {
-          const x = col * dx + xOff;
-          for (let i = 0; i < 6; i++) {
-            const a = (Math.PI / 3) * i - Math.PI / 2;
-            const px = x + r * Math.cos(a);
-            const py = y + r * Math.sin(a);
-            if (i === 0) ctx.moveTo(px, py);
-            else ctx.lineTo(px, py);
-          }
-          ctx.closePath();
-        }
-      }
-      ctx.stroke();
+      ctx.stroke(paths.wire);
 
       // 5. Left & right vertical calibrated tick rulers (2.6% inset)
-      const leftX = Math.round(w * 0.026) + 0.5;
-      const rightX = Math.round(w * 0.974) - 0.5;
       ctx.globalAlpha = skin.rulerAlpha;
       ctx.lineWidth = skin.rulerWidth;
-      ctx.beginPath();
-      ctx.moveTo(leftX, 0);
-      ctx.lineTo(leftX, h);
-      ctx.moveTo(rightX, 0);
-      ctx.lineTo(rightX, h);
-      const tickStep = 9;
-      let idx = 0;
-      for (let y = 6; y < h - 4; y += tickStep) {
-        const len = idx % 5 === 0 ? 9 : 4.5;
-        ctx.moveTo(leftX, y);
-        ctx.lineTo(leftX + len, y);
-        ctx.moveTo(rightX, y);
-        ctx.lineTo(rightX - len, y);
-        idx++;
-      }
-      ctx.stroke();
+      ctx.stroke(paths.ruler);
       ctx.globalAlpha = 1;
 
       // 6. Subtle 1995 CRT vertical phosphor grille & scanline modulation
       ctx.fillStyle = `rgba(0, 0, 0, ${skin.grille[0]})`;
-      for (let x = 0; x < w; x += 3) {
-        ctx.fillRect(x, 0, 1, h);
-      }
+      ctx.fill(paths.grille);
       ctx.fillStyle = `rgba(0, 0, 0, ${skin.grille[1]})`;
-      for (let y = 0; y < h; y += 3) {
-        ctx.fillRect(0, y, w, 1);
-      }
+      ctx.fill(paths.scanlines);
       markBloomCanvasDirty(canvas);
     };
 

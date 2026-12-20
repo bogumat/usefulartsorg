@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { zipSync, strToU8 } from 'three/addons/libs/fflate.module.js';
 import { readFile } from 'node:fs/promises';
-import { GLTFLoader, MeshoptDecoder } from '../src/three.js';
+import { GLTFLoader, Group, InstancedMesh, MeshoptDecoder, Raycaster, Vector3 } from '../src/three.js';
 import { definitions } from '../src/workshop/definitions.js';
 import { Printer, releaseLift } from '../src/workshop/printer.js';
 import { purge } from '../src/workshop/purge.js';
@@ -11,6 +11,7 @@ import { miniRocket, spiralVase } from '../src/workshop/print-samples.js';
 import { parsePrint } from '../src/workshop/print-gcode.js';
 import { E, stride, TOOL, WIDTH } from '../src/workshop/print-path.js';
 import { bindPrinter } from '../src/workshop/printer-mesh.js';
+import { bindDisplay } from '../src/workshop/printer-lcd.js';
 import { sceneContacts } from '../src/workshop/scene-contacts.js';
 
 const make = () => new Printer(definitions['bambu-p1p']);
@@ -218,6 +219,7 @@ test('P1P · the Studio spiral vase rises continuously, follows the chosen reel 
   assert.ok(p.canFlex);
   const current = p.run.point(p.fraction);
   rig.update();
+  assert.equal(rig.node('Vase').geometry.attributes.position,undefined);
   const count = rig.node('Printed '+plan.pieces[0].key).count;
   assert.ok(count>1000 && count<plan.deposits);
   function reload(p) {
@@ -237,6 +239,21 @@ test('P1P · the Studio spiral vase rises continuously, follows the chosen reel 
   rig.update();
   const [part] = p.parts.items;
   assert.equal(rig.partMesh(part).count,count);
+  // The sheet is still curved. Check both layers of a tilted, hollow
+  // vase, rays through its centre and misses against Three's exhaustive pick.
+  const loose = rig.partMesh(part);
+  let hits = 0;
+  for (const [x,y,z] of [[0,0.41,1],[29,0.55,1],[-9,0.87,-1],[65,0.2,1]]) {
+    const origin = loose.localToWorld(new Vector3(x,part.stock.spec.height*y,150*z));
+    const direction = new Vector3(0,0,-z).transformDirection(loose.matrixWorld);
+    const caster = new Raycaster(origin,direction);
+    const active = [], exhaustive = [];
+    loose.raycast(caster,active);
+    InstancedMesh.prototype.raycast.call(loose,caster,exhaustive);
+    assert.deepEqual(active,exhaustive);
+    hits += active.length;
+  }
+  assert.ok(hits >= 4);
   near(part.stock.spec.height,current.z);
   assert.ok(part.stock.spec.height<plan.height);
   assert.equal(part.stock.vase.changes.length,2);
@@ -554,6 +571,51 @@ test('P1P · the LCD runs the loaded plate and reload never reinterprets it as t
   assert.equal(q.started,false);
   assert.equal(q.hotend,0);
   assert.equal(q.fileName,'Spiral vase.gcode');
+});
+
+test('P1P · fractional progress redraws only the 4× LCD bar until the next clock tick', () => {
+  const p = make(), rectangles = [];
+  p.selectPrint(parsePrint(simple));
+  p.toggle();
+  p.advance(p.remaining-12.35);
+  const ctx = {
+    scale() {}, beginPath() {}, moveTo() {}, lineTo() {}, fill() {}, strokeRect() {}, fillText() {}, drawImage() {},
+    fillRect(...args) { rectangles.push([...args,this.fillStyle]); },
+  };
+  const previous = globalThis.document;
+  globalThis.document = { createElement:() => ({ getContext:() => ctx }) };
+  try {
+    let glass;
+    const update = bindDisplay(p,() => new Group(),(node,kind) => { if (kind === 'lcd') glass = node; });
+    const { map } = glass.material;
+    const copies = [];
+    const renderer = { copyTextureToTexture(source,target,region,offset) {
+      assert.equal(target,map);
+      copies.push([offset.x,offset.y,source.image.width,source.image.height]);
+    } };
+    update();
+    assert.deepEqual([map.image.width,map.image.height],[768,256]);
+    glass.material.onBeforeRender(renderer);
+    map.onUpdate?.(map);
+    const version = map.version;
+    rectangles.length = 0;
+    p.advance(.01);
+    update();
+    assert.equal(map.version,version);
+    assert.deepEqual(rectangles,[[24,54,121,4,'#6788ac'],[24,54,121*p.progress,4,'#d1faff']]);
+    glass.material.onBeforeRender(renderer);
+    rectangles.length = 0;
+    update();
+    glass.material.onBeforeRender(renderer);
+    assert.equal(rectangles.length,0);
+    assert.deepEqual(copies,[[96,24,484,16]]);
+    p.advance(1);
+    update();
+    assert.ok(map.version > version);
+  } finally {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  }
 });
 
 test('P1P · deposited strands match the toolhead, keep their material and release as independent parts', async () => {

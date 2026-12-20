@@ -115,7 +115,7 @@ export function Page({ workshop = false }) {
         </main>
       </div>
       <script type="module" src="./music.js" data-loop="./assets/cruel-angels-thesis.mp3" />
-      <script type="module" src="./navigation.js" data-gallery="./gallery.js"
+      <script type="module" src="./navigation.js" data-gallery="./assets/gallery.js"
         data-field="./assets/field.js" data-workshop="./assets/workshop.js" />
     </body>
   </html>;

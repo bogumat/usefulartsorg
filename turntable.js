@@ -1,8 +1,12 @@
 import {
-  ACESFilmicToneMapping, Box3, CanvasTexture, DirectionalLight, GLTFLoader,
+  ACESFilmicToneMapping, CanvasTexture, DirectionalLight, GLTFLoader,
   Group, Mesh, MeshBasicMaterial, MeshoptDecoder, OrthographicCamera, PlaneGeometry,
-  PMREMGenerator, RoomEnvironment, Scene, Vector3, WebGLRenderer,
-} from './vendor/three.js';
+  PMREMGenerator, RoomEnvironment, Scene, WebGLRenderer,
+} from './src/three.js';
+import { modelUrl } from './src/model-assets.js';
+import { batchPreview, preparePreview, previewFit } from './src/preview.js';
+
+const fits = typeof PREVIEW_FITS === 'undefined' ? {} : JSON.parse(PREVIEW_FITS);
 
 // All gallery cards share one WebGL context and one lighting rig.
 const renderer = new WebGLRenderer({ alpha: true, antialias: true });
@@ -40,26 +44,11 @@ function makeShadow() {
 const shadowMaterial = makeShadow();
 
 export async function loadMachine(id) {
-  const { scene: model } = await loader.loadAsync('./machines/' + id + '.glb' + new URL(import.meta.url).search);
-  model.getObjectByName('RearHolder')?.removeFromParent(); // gallery shows the AMS configuration
-  const bounds = new Box3().setFromObject(model, true);
-  const size = bounds.getSize(new Vector3());
-  const centre = bounds.getCenter(new Vector3());
+  const { scene: model } = await loader.loadAsync(modelUrl(id));
+  preparePreview(model);
+  const { size, centre, diameter } = fits[id] ?? previewFit(model);
+  batchPreview(model);
   model.position.sub(centre);
-
-  // Measure the swept radius once, so the framing stays fixed through a full turn.
-  let radiusSq = 0;
-  const point = new Vector3();
-  model.updateMatrixWorld(true);
-  model.traverse(child => {
-    if (!child.isMesh) return;
-    const vertices = child.geometry.attributes.position;
-    for (let i = 0; i < vertices.count; i++) {
-      point.fromBufferAttribute(vertices, i).applyMatrix4(child.matrixWorld);
-      radiusSq = Math.max(radiusSq, point.x ** 2 + point.z ** 2);
-    }
-  });
-  const diameter = 2 * Math.sqrt(radiusSq);
   const scale = 1 / Math.max(diameter, size.y);
   const pivot = new Group();
   const shadow = new Mesh(new PlaneGeometry(size.x * 1.28, size.z * 1.25), shadowMaterial);

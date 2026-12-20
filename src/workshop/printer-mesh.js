@@ -94,7 +94,7 @@ function bindFilament(printer, index, reel, holder) {
   };
 }
 
-function vaseGeometry(end = segments) {
+function vaseGeometry(end = segments, geometry = new BufferGeometry()) {
   const positions = [],
     indices = [];
   for (let i = 0; i <= Math.ceil(end); i++) {
@@ -105,7 +105,6 @@ function vaseGeometry(end = segments) {
     const a = 2 * i;
     if (i < end) indices.push(a, a + 2, a + 3, a, a + 3, a + 1);
   }
-  const geometry = new BufferGeometry();
   geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
@@ -132,14 +131,17 @@ function finishedPrint({ palette, runs, end }) {
 
 // Connect successive turns, revealing only the portion already laid down.
 function samplePrint(bed, printer) {
-  const geometry = vaseGeometry();
+  // The G-code renderer shares this mount. Only old tab snapshots need
+  // the procedural vase buffers, and only once they have deposited plastic.
+  const geometry = new BufferGeometry();
   const materials = [];
   const part = new Mesh(geometry, materials);
   part.name = 'Vase';
+  part.visible = false;
   mount(bed, 'Print').add(part);
   // Only the live end of the strip is fractional. Restore it to its
   // precomputed coordinates before revealing the next segment.
-  const position = geometry.attributes.position;
+  let position;
   function endpoint(i, step) {
     const p = printPoint(step);
     position.setXYZ(2 * i + 1, p.x, p.z, -p.y);
@@ -155,6 +157,13 @@ function samplePrint(bed, printer) {
     part.position.y = plateRise(printer.plateLift,0);
     part.rotation.x = plateAngle(printer.plateLift);
     if (printer.run) { part.visible = false; return; }
+    if (!position) {
+      if (!printer.hasDeposit) return;
+      vaseGeometry(segments, geometry);
+      // Initial framing may have cached an empty box before any vertices existed.
+      geometry.computeBoundingBox();
+      position = geometry.attributes.position;
+    }
     const { layers } = printer;
     if (previous === layers && partial === layers.length + printer.fraction) return;
     if (partial % 1) {

@@ -10,6 +10,7 @@ const mapParts = (parts, read) => Object.fromEntries(Object.entries(parts).map((
 
 function encodeField(field) {
   const bytes = new Uint8Array(field.buffer, field.byteOffset, field.byteLength);
+  if (bytes.toBase64) return bytes.toBase64();
   let binary = '';
   for (let i = 0; i < bytes.length; i += 16384) binary += String.fromCharCode(...bytes.subarray(i, i + 16384));
   return btoa(binary);
@@ -20,6 +21,11 @@ function encode({ field, back, volume, bore, backBore, flipped, parted, released
 }
 
 function decodeField(data, length) {
+  if (Uint8Array.fromBase64) {
+    const bytes = Uint8Array.fromBase64(data);
+    if (bytes.byteLength !== length * 4) throw Error('Incompatible stock');
+    return new Float32Array(bytes.buffer, bytes.byteOffset, length);
+  }
   const binary = atob(data);
   if (binary.length !== length * 4) throw Error('Incompatible stock');
   const field = new Float32Array(length);

@@ -698,27 +698,37 @@ function Workshop({ entry, spec }) {
   }
   useEffect(() => {
     document.title = entry.model + ' · Useful Arts';
-    let last, frame, uiTime = 0, dirty = true;
+    let last, frame, uiTime = 0, dirty = true, paint = true;
     function tick(now) {
       frame = null;
-      const delta = last ? (now - last) / 1000 : 0;
-      const dt = spec.ams || spec.laser ? delta : Math.min(.08, delta || 1/60);
-      last = now;
-      model.advance(dt);
-      viewer.current?.render();
-      audio?.update(model.drive.rpm);
-      if (dirty || now - uiTime > 55 || !model.busy) {
-        render(n => n+1);
-        uiTime = now; dirty = false;
+      const input = dirty, simulate = input || last !== undefined || model.busy;
+      const hoverOnly = !simulate && !paint;
+      dirty = paint = false;
+      if (simulate) {
+        const delta = last === undefined ? 0 : (now - last) / 1000;
+        const dt = spec.ams || spec.laser ? delta : Math.min(.08, delta || 1/60);
+        model.advance(dt);
+        audio?.update(model.drive.rpm);
       }
-      if (model.busy) frame ??= requestAnimationFrame(tick);
-      else last = undefined;
+      viewer.current?.render(hoverOnly);
+      const busy = model.busy;
+      if (simulate && (input || now - uiTime > 55 || !busy)) {
+        render(n => n+1);
+        uiTime = now;
+      }
+      last = busy ? now : undefined;
+      if (busy) frame ??= requestAnimationFrame(tick);
     }
-    schedule.current = () => {
-      dirty = true;
-      if (!frame) frame = requestAnimationFrame(tick);
+    // Orbit and tooltip changes share the frame clock without invalidating
+    // the controls or advancing a stationary simulation. Input wins ties.
+    schedule.current = (reason = 'model') => {
+      dirty ||= reason === 'model';
+      paint ||= reason !== 'hover';
+      frame ??= requestAnimationFrame(tick);
     };
-    createViewer(stage.current, model, { redraw, power, view: setView, inspect, upload: () => usbInput.current?.click() }).then(api => {
+    const repaint = () => schedule.current('camera');
+    const requestHover = () => schedule.current('hover');
+    createViewer(stage.current, model, { redraw, repaint, requestHover, power, view: setView, inspect, upload: () => usbInput.current?.click() }).then(api => {
       if (!api) return;
       viewer.current = api;
       setReady(true);

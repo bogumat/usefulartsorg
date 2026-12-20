@@ -1,5 +1,6 @@
 import { FullScreenQuad, MeshBasicMaterial, ShaderMaterial, Vector2, WebGLRenderTarget } from '../three.js';
 import { controlFor } from './interactions.js';
+import { depthChanges } from './depth-cache.js';
 
 // A depth-tested mask keeps edges on the visible silhouettes, including when
 // a door hides the lathe. R = small control, G = large assembly, B = hover.
@@ -62,20 +63,15 @@ export function createHighlights(renderer, model, targets) {
       }`,
   }));
 
-  const saved = new Map(), sprites = [];
-  return function draw(camera, enabled, hover) {
-    if (!enabled && !hover) return;
-    renderer.getDrawingBufferSize(size);
-    mask.setSize(size.x, size.y);
-    // Sample either side of the silhouette for a roughly 1.25 CSS px stroke.
-    pixel.set(1 / size.x, 1 / size.y).multiplyScalar(renderer.getPixelRatio() * .625);
+  const saved = new Map(), sprites = [], changed = depthChanges();
+  function paintMask(camera, colour) {
     const previous = renderer.getRenderTarget();
     try {
       model.traverseVisible(mesh => {
         if (mesh.isSprite) { sprites.push(mesh); mesh.visible=false; return; }
         if (!mesh.isMesh) return;
         saved.set(mesh, mesh.material);
-        mesh.material = colourFor(controlFor(mesh, targets), enabled, hover);
+        mesh.material = colour(mesh);
       });
       renderer.setRenderTarget(mask);
       renderer.render(model, camera);
@@ -86,6 +82,17 @@ export function createHighlights(renderer, model, targets) {
       sprites.length=0;
       renderer.setRenderTarget(previous);
     }
+  }
+  function draw(camera, enabled, hover) {
+    if (!enabled && !hover) return;
+    renderer.getDrawingBufferSize(size);
+    const colour = mesh => colourFor(controlFor(mesh, targets), enabled, hover);
+    if (changed(model, camera, colour) || mask.width !== size.x || mask.height !== size.y) {
+      mask.setSize(size.x, size.y);
+      paintMask(camera, colour);
+    }
+    // Sample either side of the silhouette for a roughly 1.25 CSS px stroke.
+    pixel.set(1 / size.x, 1 / size.y).multiplyScalar(renderer.getPixelRatio() * .625);
     const clear = renderer.autoClear;
     try {
       renderer.autoClear = false;
@@ -93,5 +100,11 @@ export function createHighlights(renderer, model, targets) {
     } finally {
       renderer.autoClear = clear;
     }
+  }
+  draw.dispose = () => {
+    mask.dispose();
+    for (const material of [background, small, large, hot, ...panels.values(), quad.material]) material.dispose();
+    quad.dispose();
   };
+  return draw;
 }
