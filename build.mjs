@@ -1,4 +1,4 @@
-// Pre-render the page for static hosting. Mount only the live field in the browser.
+// Pre-render both entry points. Each view loads its own modules on first use.
 import { build, transform } from 'esbuild';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -43,16 +43,7 @@ await copyFile('node_modules/react/LICENSE', 'assets/react-LICENSE.txt');
 const css = fonts + await readFile(output + '/site.css', 'utf8') + await readFile(output + '/field.css', 'utf8');
 const { code } = await transform(css, { loader: 'css', minify: true });
 await writeFile('assets/eva.css', code);
-const sharedAssets = ['favicon.ico', 'favicon.svg', 'assets/eva.css'];
 const catalogue = await readFile('machines/catalogue.js');
-let page = html;
-for (const asset of [...sharedAssets, 'site.css', 'gallery.js', 'assets/field.js']) {
-  const digest = createHash('sha256').update(await readFile(asset));
-  if (asset === 'gallery.js') digest.update(catalogue);
-  const version = digest.digest('hex').slice(0, 10);
-  page = page.replace('./' + asset + '"', './' + asset + '?v=' + version + '"');
-}
-await writeFile('index.html', '<!doctype html>\n<!-- Generated from src/site.jsx with npm run build -->\n' + page + '\n');
 
 // Both pages share a single local Three.js build. Keep the machine catalogue
 // external so editing a gallery entry never needs a rebuild.
@@ -82,8 +73,16 @@ await build({
     builder.onResolve({ filter: /machines\/catalogue\.js$/ }, () => ({ path: entries, external: true }));
   }}],
 });
-let workshop = await readFile('src/machine.html', 'utf8');
-for (const asset of [...sharedAssets, 'workshop.css', 'assets/workshop.js']) {
-  workshop = workshop.replace('./' + asset + '"', './' + asset + '?v=' + await hash(asset) + '"');
+const pages = [html, renderToStaticMarkup(createElement(Page, { workshop: true }))];
+for (const asset of ['favicon.ico', 'favicon.svg', 'assets/eva.css', 'site.css', 'workshop.css',
+  'music.js', 'assets/cruel-angels-thesis.mp3', 'navigation.js', 'gallery.js', 'assets/field.js', 'assets/workshop.js']) {
+  const digest = createHash('sha256').update(await readFile(asset));
+  if (asset === 'gallery.js') digest.update(catalogue);
+  const version = digest.digest('hex').slice(0, 10);
+  for (const [i, page] of pages.entries()) {
+    pages[i] = page.replace('./' + asset + '"', './' + asset + '?v=' + version + '"');
+  }
 }
-await writeFile('machine.html', workshop);
+for (const [i, file] of ['index.html', 'machine.html'].entries()) {
+  await writeFile(file, '<!doctype html>\n<!-- Generated from src/site.jsx with npm run build -->\n' + pages[i] + '\n');
+}

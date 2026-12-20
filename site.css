@@ -229,7 +229,7 @@ h2 {
   /* Keep the info button below the single-column gallery, clear of its controls. */
   .catalogue { position: relative; }
   .credits { position: absolute; }
-  #machines { padding-block: 26px calc(68px + env(safe-area-inset-bottom)); }
+  #machines { padding-block: 54px calc(68px + env(safe-area-inset-bottom)); }
   .gallery-head { margin-bottom: 22px; gap: 12px; }
   h2 { font-size: clamp(48px, 12vw, 72px); }
   .gallery-head .jp { font-size: clamp(16px, 4.4vw, 24px); white-space: nowrap; }

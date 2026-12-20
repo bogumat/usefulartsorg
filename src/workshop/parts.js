@@ -1,5 +1,6 @@
 // Rigid bodies use centimetres internally for small-part contact tolerances.
 // Poses at the boundary of the workshop are in machine-local millimetres.
+import { sheetThickness } from './p1p-dimensions.js';
 import { Bar } from './stock.js';
 
 const scale = 10, step = 1/240;
@@ -106,7 +107,17 @@ export function millSupports([x,y,z], clearance) {
 }
 
 export const bedOrigin = m => [0,316-m.axes.Z.position,15];
-export const plateBoxes = [[0,-.45,0,257,.9,257], [0,-.5,132,60,.9,10]];
+// Pull the sheet clear of the registration stops before lowering it onto
+// the bench. The collision surface and anything still bonded use this pose.
+export function sheetOrigin(m) {
+  const [,bed,z] = bedOrigin(m);
+  const u = m.sheetTravel;
+  const ease = t => t <= 0 ? 0 : t >= 1 ? 1 : t*t*(3-2*t);
+  const raised = bed+6*ease(u/.14);
+  return [0,raised+(sheetThickness-raised)*ease((u-.68)/.32),z+365*ease((u-.14)/.54)];
+}
+export const plateBoxes = [[0,0,258,258], [39,134,178,10], [0,-133,54,8]]
+  .map(([x,z,w,d])=>[x,-sheetThickness/2,z,w,sheetThickness,d]);
 export function printerSupports() {
   return [
     { boxes: [
@@ -114,7 +125,8 @@ export function printerSupports() {
       [0,428,0,386,56,390],
       ...[-1,1].flatMap(s => [[s*175,217,174,34,370,39], [s*151,171,149,15,283,15]]),
     ] },
-    { at: bedOrigin, bed: true, axis:'Z', boxes: [...plateBoxes,[0,-10.45,0,261,19.1,261]] },
+    { at: bedOrigin, bed:true, axis:'Z', boxes: [[0,-10-sheetThickness/2,0,261,20-sheetThickness,261]] },
+    { at: sheetOrigin, bed:true, axis:'Z', boxes: plateBoxes },
     { at: m => [m.axes.X.position-128,316,143-m.axes.Y.position-m.overtravel], axis:'X',
       boxes: [[0,48,0,75,89,73]] },
   ];
@@ -245,11 +257,21 @@ export class LooseParts {
     if (!(stock instanceof Bar)) position[1] += .04;
     return this.create(stock, position, identity(), stock instanceof Bar ? -machine.drive.visualSpeed : 0);
   }
-  create(stock, position, rotation, spin = 0) {
+  create(stock, position, rotation, spin = 0, onSpring = false) {
     const part = { id: this.nextId++, stock, position, rotation,
       velocity: [0,0,0], spin: { x:spin, y:0, z:0 } };
+    if (onSpring) part.onSpring = true;
     this.add(part);
     return part.id;
+  }
+  followSheet(part, position, rotation, release) {
+    Object.assign(part,{position,rotation});
+    if (part.body) {
+      part.body.setTranslation(vector(position),true);
+      part.body.setRotation(rotation,true);
+      if (release) part.body.setBodyType(this.R.RigidBodyType.Dynamic,true);
+    }
+    if (release) delete part.onSpring;
   }
   add(part) {
     this.items.push(part);
@@ -355,6 +377,7 @@ export class LooseParts {
       .setLinvel(...part.velocity.map(v => v/scale)).setAngvel(part.spin)
       .setLinearDamping(1.3).setAngularDamping(4.5);
     part.body = world.createRigidBody(desc);
+    if (part.onSpring) part.body.setBodyType(R.RigidBodyType.KinematicPositionBased,true);
     for (const shape of colliders(R, part.stock)) {
       world.createCollider(shape.setFriction(.42).setRestitution(.06), part.body);
     }

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { planGcode } from './gcode.js';
 import { TimeLapse } from './time-lapse.jsx';
+import { ControlSection } from './control-section.jsx';
 
 const playbackSpeeds = [1, 2, 5, 10, 20];
 
@@ -181,9 +182,7 @@ export function CncProgram({ model, redraw, showWork, inspect, Modal, usbInput }
                 : plan?.notes.join(' · ') || 'Ready');
   return (
     <>
-      <section className="pass gcode">
-        <div className="row program-title">
-          <h2>G-code</h2>
+      <ControlSection title="G-code" className="pass gcode" actions={<>
           <input
             hidden
             ref={usbInput}
@@ -198,10 +197,10 @@ export function CncProgram({ model, redraw, showWork, inspect, Modal, usbInput }
             onClick={() => { usb.toggle(); redraw(); }}>
             {usb.plug.target ? '⏏ Eject USB' : 'Insert USB'}
           </button>
-          <button disabled={!mounted || locked} onClick={() => usbInput.current.click()}>
-            {reading ? 'Reading…' : '↑ Upload G-code'}
+          <button disabled={!mounted || locked} onClick={() => usbInput.current.click()} aria-label="Upload G-code">
+            {reading ? 'Reading…' : '↑ Upload'}
           </button>
-        </div>
+        </>}>
         <div className="row program-strip">
           {mounted ? <div className="program-file">
             <button className="program-thumb" disabled={locked} onClick={() => setPreview(true)}
@@ -278,7 +277,7 @@ export function CncProgram({ model, redraw, showWork, inspect, Modal, usbInput }
             </button>
           )}
         </div>
-      </section>
+      </ControlSection>
       {preview && <ProgramPreview {...{ model, plan, error, Modal }} close={() => setPreview(false)} />}
     </>
   );

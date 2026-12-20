@@ -1,5 +1,4 @@
 import { filamentTypes } from './filament.js';
-import { releaseWaste, fall } from './purge.js';
 import { printPiece, stride, E, WIDTH, HEIGHT, TIME, LAYER, TOOL } from './print-path.js';
 import { supportGroups } from './print-supports.js';
 
@@ -111,14 +110,11 @@ export class PrintRun {
     const p = this.purge;
     return p ? Math.max(0,(this.index+t-p.start)/(p.end-p.start)) : 0;
   }
-  release(printer,left) {
-    const p = releaseWaste(printer.feed,printer.waste.length);
-    p.filament = this.purge?.filament ?? printer.filament;
-    fall(p,left/printer.rate);
-    printer.waste.push(p);
-    this.purge = null;
-  }
-  advance(printer, left) {
+  advance(printer, left, release) {
+    const eject = () => {
+      release(printer.feed,this.purge?.filament ?? printer.filament,left/printer.rate);
+      this.purge = null;
+    };
     const { moves, count, events, timeFactor } = this.plan;
     while (left > 0 && this.index < count) {
       while (events[this.event]?.index === this.index) {
@@ -133,7 +129,7 @@ export class PrintRun {
           this.select(printer,id);
           const purge = this.plan.purges.get(this.index);
           if (purge && purge.end > purge.start) this.purge = { ...purge, filament:printer.filament };
-          else this.release(printer,left);
+          else eject();
         }
         this.layer = moves[i+LAYER];
         if (moves[i+WIDTH]) this.colours[this.index+1] = printer.depositionIndex();
@@ -151,7 +147,7 @@ export class PrintRun {
       if (moves[i+WIDTH]) this.height = Math.max(this.height,moves[i+2]);
       this.index++;
       printer.fraction = 0;
-      if (this.index === this.purge?.end) this.release(printer,left);
+      if (this.index === this.purge?.end) eject();
     }
     if (this.index === count) printer.elapsed = this.plan.duration;
   }

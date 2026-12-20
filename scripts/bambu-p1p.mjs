@@ -2,6 +2,8 @@
 // Dimensions are in mm. The front of the printer faces +Z, up is +Y.
 import { readFileSync } from 'node:fs';
 import * as T from 'three';
+import { cableSocket, ptfeHeight, sheetThickness } from '../src/workshop/p1p-dimensions.js';
+import { mains, springPlate, toolhead } from './p1p-hardware.mjs';
 import { finish, group, put, box, cyl, wire, ring, label, batches, pi, tau, save } from './model-kit.mjs';
 
 const bezel = finish('LCD bezel',0x1b1c20,.12,.33);
@@ -14,7 +16,6 @@ const steel = finish('Steel', 0xb8c1c8, .88, .22);
 const alloy = finish('Aluminium', 0x8b9197, .72, .4);
 const carbon = finish('Carbon', 0x333539, .38, .27);
 const brass = finish('Brass', 0xd79942, .77, .32);
-const pei = finish('Textured PEI', 0x8c6d45, .68, .56);
 const white = finish('Ivory', 0xeeeade);
 const silver = finish('Silver', 0xbfc1c0, .23, .35);
 const yellow = finish('Caution', 0xffb21d);
@@ -85,10 +86,7 @@ for (const s of [-1,1]) {
 box(chassis,dark, 63,155,-173, 179,259,34,3);
 box(chassis,frame,-123,162,-174,56,249,30,3);
 box(chassis,dark, -11,172,-158, 38,275,6,2);
-box(chassis, rubber, 123,52,-194, 31,52,4,2);
-box(chassis, black, 123,39,-196, 25,20,3,1);
-box(chassis, finish('Power switch',0xb32916), 123,66,-197, 17,12,6,1,.18);
-for (const x of [116,123,130]) cyl(chassis, steel, x,x===123?43:36,-198, 1.15,6,'z',6);
+mains(chassis,{ dark,rubber,black,steel,fascia });
 for(const x of [-62,-55,-48,-41,-34,-27,-20,-13,-6,1,8,15,22]) {
   for(const y of [328,334,340,346,352,358]) cyl(chassis,black,x,y,-177,1.25,2,'z',8);
 }
@@ -99,8 +97,17 @@ box(chassis,rubber,-59,439,-189,17,8,10,1);
 wire(chassis,rubber,[[-59,439,-189],[-79,428,-183],[-115,417,-179],[-118,352,-185],[-117,302,-182]],2.5);
 for(const y of [373,397])box(chassis,dark,-117,y,-183,9,6,9,1);
 box(chassis,dark,-133,440,-193,20,13,7,2);
-box(chassis,black,0,405,168,286,5,10,2);
-box(chassis,silver,0,402.5,168,276,1,7);
+// Chamber lamp below the crossbar and monitoring camera at the left post.
+const strip = group(chassis,'ChamberLight',-12,404,168);
+box(strip,black,0,1,0,244,5,10,2);
+box(strip,finish('Diffuser',0xb8bac0,.07,.49),0,-1.6,0,234,2,7,1);
+box(chassis,dark,-157,337,159,12,16,12,2);
+const cam = group(chassis,'ChamberCamera',-151,353,154);
+cam.lookAt(0,.235,0);
+box(cam,dark,0,0,0,27,19,17,3);
+cyl(cam,carbon,0,0,9,7,6,'z',32);
+cyl(cam,black,0,0,12,5.6,1,'z',32);
+cyl(cam,finish('Camera glass',0x193451,.6,.1),0,0,12.7,3.4,.7,'z',32);
 
 // Open purge funnel and inclined stainless deflector. Keep the rear face
 // clear of the outlet cut into the reference backplate.
@@ -125,13 +132,18 @@ cyl(chute,steel,-49,315,-134,1.2,18,'z');
 cyl(chute,white,-49,315,-134,2.4,13,'z');
 box(chute,dark,-59,299,-137,6,23,24,1);
 for (const [x,z] of [[-151,149],[151,149],[0,-140]]) {
-  box(chassis, dark, x,302,z, 31,21,30,2);
-  cyl(chassis, alloy, x,168,z, 3.55,275);
-  cyl(chassis, steel, x+(x > 0?-9:9),168,z-8, 3.7,275);
-  for (const y of [37,291]) cyl(chassis, carbon, x,y,z,7,10);
-  const helix = Array.from({length: 821}, (_,i) =>
-    [x+3.89*Math.cos(i*tau/12), 32+i/3, z+3.89*Math.sin(i*tau/12)]);
-  wire(chassis, steel, helix, .83, 820);
+  // At Z=0 the bed nuts reach Y=319. Leave the full stroke below
+  // the upper bearings, with the left camera immediately above them.
+  const bracket = group(chassis,'ZBearing'+x,x,326.5,z);
+  box(bracket,dark,0,0,0,25,9,25,4);
+  cyl(bracket,carbon,0,-4,0,7,3);
+  cyl(chassis,alloy,x,180,z,3.55,300);
+  cyl(chassis,steel,x+(x>0 ? -9 : 9),180,z-8,3.7,300);
+  cyl(chassis,carbon,x,37,z,7,10);
+  const helix = Array.from({length:877}, (_,i) =>
+    [3.89*Math.cos(i*tau/12),32+i/3,3.89*Math.sin(i*tau/12)]);
+  const screw = group(chassis,'LeadScrew'+x,x,0,z);
+  wire(screw,steel,helix,.83,876);
 }
 
 // The display is pitched 25 degrees. Retain the STEP rocker and key caps
@@ -170,13 +182,19 @@ box(still,light,-27,-9,4.25,42,.5,.06);
 const bed = group(printer, 'Bed', 0,125,15);
 box(bed, dark, 0,-14,0, 250,11,250,5);
 box(bed, silver, 0,-8,0, 262,13,262,5);
-box(bed, dark, 0,-1.8,0, 258,2,258,1);
-box(bed, pei, 0,-.45,0, 257,.9,257,.45);
-box(bed, pei, 0,-.5,132, 60,.9,10,.4);
-label(bed, dark, 'Bambu Textured PEI Plate', 0,.05,121,95,4,-pi/2);
-label(bed, dark, '256 x 256 x 256 mm', -19,-8,131.1,68,5);
-warning(bed, -116,-11,131.1,8);
-label(bed, dark, 'HOT SURFACE', -91,-8,131.1,33,3);
+box(bed,dark,0,-sheetThickness-.65,0,259,1.3,259,.6);
+springPlate(bed);
+for (const s of [-1,1]) {
+  box(bed,silver,s*124,-.8,-128,11,4,7,1);
+  cyl(bed,carbon,s*108,.02-sheetThickness,111,5.2,.07);
+  cyl(bed,carbon,s*106,.02-sheetThickness,-108,5.2,.07);
+}
+box(bed,silver,138,-7,8,16,10,63,2);
+label(bed, dark, 'BUILD VOLUME', -67,-8,131.1,23,2.2);
+label(bed, dark, '256 x 256 x 256 mm', -17,-8,131.1,68,5);
+warning(bed, -119,-11,131.1,8);
+label(bed, dark, 'HOT SURFACE', -99,-8,131.1,26,2.4);
+label(bed, dark, 'Do not touch', -99,-11,131.1,22,1.5);
 for (const s of [-1,1]) {
   box(bed, dark, s*136,-11,123, 38,14,20,3);
   cyl(bed, dark, s*151,-10,134, 12,19);
@@ -199,44 +217,14 @@ for (const s of [-1,1]) {
   }
 }
 for (const y of [352,402]) cyl(gantry, carbon, 0,y,-13, 5.1,299,'x',32);
-for (const y of [370,388]) {
+for (const y of [371,389]) {
   box(gantry, rubber, 0,y,-21,302,6,2);
   for (let i=-48; i<=48; i++) box(gantry, frame, 3*i,y,-19.7,1,6,.7);
 }
-const head = group(gantry, 'Toolhead', 0,316);
-box(head, dark, 0,57,-9, 59,98,39,5);
-box(head, carbon, 0,56,13, 57,88,26,6);
-box(head, white, 0,62,21, 57,77,25,7);
-box(head, dark, 0,99,12, 38,5,15,2);
-box(head, carbon,0,54,-27,55,87,11,3);
-for(const x of [-22,22]) for(const y of [17,89]) cyl(head,black,x,y,-32.7,2,.8,'z',8);
-for(let i=0;i<6;i++) for(let j=0;j<3;j++) cyl(head,black,-6+j*4,20+i*4,-32.7,1.3,.7,'z',10);
-box(head, rubber,-13,100,-23,10,17,10,2);
-for (const s of [-1,1]) {
-  box(head,dark,s*16,13,8,10,16,22,2,0,0,-s*.32);
-  box(head,black,s*11,7,5,8,4,12,1,0,0,-s*.32);
-}
-box(head, frame, 0,18,12, 48,17,20,3);
-box(head, dark, 0,10,0, 15,14,13,2);
-cyl(head, brass, 0,3,0, 4,6,'y',12,.55);
-cyl(head, carbon, 0,54,33, 17,2,'z',48);
-cyl(head, black, 0,54,34, 15.2,1.5,'z',48);
-const fan = group(head,'Blower',0,54,35);
-for (let i=0; i<24; i++) {
-  const a = i*tau/24;
-  box(fan, frame, 14*Math.cos(a),14*Math.sin(a),-.1,5,.8,.6,0,0,0,a+.45);
-}
-cyl(fan, frame, 0,0,0, 12.5,2,'z',40);
-cyl(fan, dark, 0,0,1, 11.6,.25,'z',40);
-cyl(fan, carbon, 6,0,1.2, .45,.2,'z',8);
-label(head, dark, 'Bambu Lab', 0,85,33.6,34,4.6);
-box(head, alloy, -33,67,8, 7,32,8,2);
-for (let i=0; i<7; i++) box(head, black, 29.6,41+i*5,3,1,2,18);
-cyl(head, dark, 0,106,0, 6,11);
-cyl(head, steel, 0,112,0, 4.5,3);
+toolhead(gantry,{dark,carbon,black,rubber,steel,alloy,yellow,white,screw,warning});
 const loom = group(printer,'FeedLoop');
-wire(loom,white,[[0,428,70],[0,455,70],[30,491,22],[41,496,-67],[-15,493,-147],[-111,470,-190],[-138,440,-199]],2);
-wire(loom,rubber,[[-13,423,47],[-13,450,49],[25,484,22],[36,489,-67],[-17,485,-147],[-56,456,-186],[-59,439,-189]],2.55);
+wire(loom,white,[[0,ptfeHeight,70],[0,455,70],[30,491,22],[41,496,-67],[-15,493,-147],[-111,470,-190],[-138,440,-199]],2);
+wire(loom,rubber,[[cableSocket[0],cableSocket[1],70+cableSocket[2]],[-13,450,49],[25,484,22],[36,489,-67],[-17,485,-147],[-56,456,-186],[-59,439,-189]],2.55);
 const anchor=group(printer,'PTFEAnchor',-138,440,-199);
 box(anchor,frame,0,0,0,35,19,10,1,0,0,.72);
 for (const s of [-1,1]) cyl(anchor,steel,9*s,-9*s,-6,2,2,'z',8);

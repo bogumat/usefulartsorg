@@ -172,14 +172,50 @@ come from the [P1P introduction](https://wiki.bambulab.com/en/p1/manual/intro-p1
 [toolhead cable guide](https://wiki.bambulab.com/en/p1/maintenance/toolhead-cable)
 and [AMS connection instructions](https://wiki.bambulab.com/en/p1/manual/connect-ams).
 
+#### P1P geometry and function review
+
+The [assembly drawings and specifications](https://csm.bblcdn.com/hub/default/3455d234636f42389a8f026e52a76be6.pdf)
+give a 386 × 389 × 458 mm body and a 256 mm cubic build volume. The AMS,
+spool, service loops and mains lead extend beyond the body. In the model
+Y is up and +Z faces the operator. On the LCD, increasing Z lowers the bed.
+
+| Assembly | Reference and implementation | Simulation limits |
+| --- | --- | --- |
+| Frame and motion | Manufacturer STEP frame and pad. The two carbon rods carry the head. All three lead screws turn with the bed. Upper bearings clear the nuts at Z = 0. | The belt runs, 4 mm screw lead and guide spacing are estimates. |
+| Rear power | [Rear panel](https://wiki.bambulab.com/en/p1/maintenance/rear-panel) and [AC board photos](https://wiki.bambulab.com/en/p1/maintenance/ac-board). The recessed inlet, red rocker and strain relief align with the 31.3 × 50.6 mm opening in the STEP backplate. | Power loss suspends the current job, stops motion and fans, blanks the LCD and removes heater power. Recovery keeps the print cursor in this tab. |
+| Toolhead | [Housing replacement photos](https://wiki.bambulab.com/en/p1/maintenance/toolhead-housing) show the magnets, part fan, ducts, wiring, cutter lever, extruder, hotend and its separate axial fan. | Housing proportions, cable bend and the pose of the removed cover are reconstructed. The fan lead stays connected. |
+| Build plate | Bambu Studio’s P1P profile selects `bbl-3dp-X1.stl` (`STEEL_PLATE_V6`). Its 258 mm body, asymmetric front grip, rear extension and 44.1 × 2 mm wiping slot define the outline. The [gold textured sheet](https://3dmart.com.tw/en/collections/bambu-lab-3d-printer-accessories/products/textured-pei-plate-gold-series) uses 0.5 mm steel and 0.075 mm PEI per face. | The 8 mm removal clearance, flex curve and release threshold are simulation choices. The simulator blocks printing and feeding with the sheet out. |
+| Monitoring | The [camera and LED guide](https://wiki.bambulab.com/en/p1/maintenance/chamber-camera) locates the camera on the left post and the strip below the front beam. The 16:9 view samples moving prints every two simulated seconds. | Lens angle and brightness are estimates. The view scales to the canvas. |
+| Heaters and controls | The 192 × 64 display, pad, sidebar and sliced jobs share printer state. Heater targets are capped at 300°C for the nozzle and 100°C for the bed. | Heating, cooling, extrusion and adhesion use simplified rates. |
+
+Use **Rear** to click the red rocker. After power returns, confirm with
+**OK** on the display or choose **Resume**. The printer heats back up
+before advancing the file. **Toolhead** follows the carriage. Click the
+cover to pause and pull it free, then click it again to refit. Dragging
+an attached cover still moves the head during manual extrusion.
+
+In **Plate**, click the front grip to take the sheet onto the bench.
+Deposited filament and a finished job travel with it. Flex the sheet,
+move loose pieces aside in **Bench**, then click the sheet to refit it.
+**Camera** looks through the lens on the frame. **Light** operates the
+same strip as the LCD lamp control.
+
+#### Operating the P1P
+
 The **AMS** toggle swaps the four-reel unit, supports, buffer and bus cables
 for the [rear spool holder](https://wiki.bambulab.com/en/p1/manual/unboxing-p1p).
 The external strand enters the same [PTFE anchor](https://wiki.bambulab.com/en/p1/manual/loading-filament).
 The gallery shows the AMS configuration. **Rear** shows the connections and
 the [purge chute](https://wiki.bambulab.com/en/p1/maintenance/excess-chute).
-At the start of each job, a coil forms at the nozzle. [Waste motion](../src/workshop/purge.js)
-uses gravity with a 5 mm collision radius, a sloped deflector and a damped
-bounce on the bench. Clear plate preserves these curls. Clear waste removes them.
+At the start of a job and during AMS changes, a curl forms at the nozzle.
+[Purge curls](../src/workshop/purge.js) slide down the deflector, bounce
+off one another and pile up on the bench. Each uses a 5 mm spherical
+collision radius. Choose **Rear → Purges** for a close-up. Drag a curl
+across the mat to push others aside, scroll while holding to lift it over
+the pile and let go to drop it. Click to rotate, zoom or delete it while
+the printer runs. The arrows step through
+the curls in release order. Removing one lets the pile settle again.
+**Clear plate** preserves these curls. **Clear waste** removes them.
 
 Each AMS reel and the rear spool have independent [filament settings](../src/workshop/filament.js).
 Select the reel, choose a material, then use the swatch
@@ -500,7 +536,7 @@ regions underneath them. Any isolated cutout rests on the table.
 
 On the P1P, finish the print and drag upwards on the front edge of the
 spring steel sheet. A small bend springs back. At 32 mm of lift the print
-comes free and settles on the bed. **Flex plate** performs the same motion.
+comes free and settles on the sheet, on the bed or bench. **Flex plate** performs the same motion.
 Move pieces you want to keep through the front opening onto the bench.
 **Clear plate** removes the attached print and every loose piece touching
 the spring sheet or its tab, including supports and prime towers. It leaves

@@ -1,8 +1,8 @@
 import { Actuator, Axis, clamp, tau } from './mechanics.js';
-import { purge, releaseWaste, fall } from './purge.js';
+import { purge, releaseWaste, advanceWaste, moveCurl } from './purge.js';
 import { PrinterPanel } from './printer-panel.js';
 import { drawStrand, manualFeedRate, newStrand, nozzlePoint, relaxStrand, restoreStrand } from './extrusion.js';
-import { bedOrigin, LooseParts, plateBoxes, printerSupports } from './parts.js';
+import { bedOrigin, sheetOrigin, LooseParts, plateBoxes, printerSupports } from './parts.js';
 import { defaultFilaments, feedStep, filamentTypes, hexColour, minExtrusionTemp, validFilament } from './filament.js';
 import { PrintRun, prepareReels, releasedPrint } from './print-run.js';
 import { vaseName } from './print-samples.js';
@@ -64,6 +64,9 @@ export class Printer {
     this.lid = new Actuator(spec.ams.lid);
     this.parts = new LooseParts(printerSupports());
     this.travel = new Map();
+    this.powered = true;
+    this.coverOff = this.sheetOff = false;
+    this.coverTravel = this.sheetTravel = this.hotFanAngle = 0;
     this.filaments = defaultFilaments(spec);
     this.ams = true;
     this._slot = 3;
@@ -79,15 +82,81 @@ export class Printer {
   }
   get busy() {
     return (
-      this.printing || !!this.feeding || this.strands.some(s => s.falling || s.cold < s.landed) ||
+      this.coverMoving || this.sheetMoving || this.printing || !!this.feeding ||
+      this.strands.some(s => s.falling || s.cold < s.landed) ||
       this.parts.active || this.travel.size > 0 || this.liftingPlate || this.plateLift > 0 ||
-      this.fan > 0 ||
+      (this.coverOff ? this.powered && this.nozzle > 50 : this.fan > 0) ||
       this.lid.moving ||
       this.calibration > 0 ||
       this.nozzle !== Math.max(ambient, this.hotend) ||
       this.bed !== Math.max(ambient, this.heatbed) ||
-      this.waste.some(p => !p.resting)
+      this.waste.some(p => !p.resting && p !== this.heldCurl)
     );
+  }
+  get coverMoving() { return this.coverTravel !== Number(this.coverOff); }
+  get sheetMoving() { return this.sheetTravel !== Number(this.sheetOff); }
+  get motionLocked() {
+    return !this.powered || this.coverOff || this.coverMoving || this.sheetMoving || this.printing || !!this.calibration;
+  }
+  get hardwareError() {
+    if (!this.powered) return 'Power off';
+    if (this.coverMoving) return this.coverOff ? 'Removing cover' : 'Seating cover';
+    if (this.coverOff) return 'Refit front cover';
+    if (this.sheetMoving) return this.sheetOff ? 'Removing plate' : 'Seating plate';
+    if (this.sheetOff) return 'Fit build plate';
+    return '';
+  }
+  switchPower() {
+    this.powered = !this.powered;
+    this.panel.home();
+    if (this.powered) {
+      if (this.recovery && !this.hardwareError) {
+        this.panel.confirm('Power loss · Resume?', () => { if (this.recovery) this.toggle(); });
+      }
+      return;
+    }
+    if (this.started && !this.done && !this.recovery) {
+      this.recovery = { hotend:this.hotend, heatbed:this.heatbed, fan:this.fan };
+    }
+    this.stop();
+    this.releaseStrand();
+    this.calibration = this.hotend = this.heatbed = this.fan = 0;
+    this.travel.clear();
+    this.lamp = false;
+    this.panel.asleep = true;
+  }
+  toggleCover() {
+    this.coverOff = !this.coverOff;
+    if (!this.coverOff) {
+      if (this.powered) this.panel.home();
+      return;
+    }
+    this.stop();
+    this.releaseStrand();
+    this.travel.clear();
+    this.calibration = 0;
+    if (this.powered) {
+      this.panel.home();
+      this.panel.notice('Front cover off');
+    }
+  }
+  get sheetError() {
+    if (this.sheetMoving) return this.sheetOff ? 'Removing plate' : 'Seating plate';
+    if (this.feeding || this.calibration || this.plateLift || this.travel.size) return 'Printer busy';
+    if (this.started && !this.done) return 'Finish or clear job';
+    if (this.occupied) return 'Move loose parts';
+    const height = this.run?.height ?? (this.done ? printPoint(segments).z : 0);
+    if (this.axes.Z.position < height+8) return 'Lower bed to Z ≥ '+Math.ceil(height+8)+' mm';
+    if (this.sheetOff && this.parts.items.some(p => this.parts.intersectsBox(p,bedOrigin(this),[261,18,261],.1)))
+      return 'Clear heatbed';
+    if (this.parts.items.some(p => this.parts.intersectsBox(p,[0,152,380],[260,304,280],.1)))
+      return 'Clear front bench';
+    return '';
+  }
+  toggleSheet() {
+    if (this.sheetError) return;
+    this.releaseStrand();
+    this.sheetOff = !this.sheetOff;
   }
   get done() {
     return this.run ? this.run.index === this.plan.count : this.layers.length === segments;
@@ -97,7 +166,8 @@ export class Printer {
       this.layers.length + this.fraction > 0;
   }
   get canFlex() {
-    return this.started && !this.printing && !this.feeding && !this.calibration && this.hasDeposit;
+    return !this.sheetMoving && (this.done || !this.motionLocked) && this.started &&
+      !this.printing && !this.feeding && !this.calibration && this.hasDeposit;
   }
   get progress() {
     return this.run ? clamp(this.elapsed/this.plan.duration,0,1) : this.layers.length / segments;
@@ -142,7 +212,7 @@ export class Printer {
   // Allow 0.1 mm for solver separation and the raised lettering. A piece
   // suspended over the sheet blocks printing, but must survive Clear plate.
   onPlate(part, clearance = 0) {
-    const [x,y,z] = bedOrigin(this);
+    const [x,y,z] = sheetOrigin(this);
     return plateBoxes.some(([u,v,w,b,h,d]) =>
       this.parts.intersectsBox(part,[x+u,y+v+clearance/2,z+w],[b,h+clearance,d],.1));
   }
@@ -150,7 +220,7 @@ export class Printer {
     return this.parts.items.some(part => !part.body || this.onPlate(part,256));
   }
   get canClearPlate() {
-    return !this.printing && !this.feeding &&
+    return !this.printing && !this.feeding && !this.sheetMoving &&
       (this.started || this.strands.some(s => s.landed) || this.parts.items.some(part => this.onPlate(part)));
   }
   limitBedTravel(distance, rising) {
@@ -180,12 +250,12 @@ export class Printer {
       for (const stock of releasedPrint(this.run.deposited(this.fraction))) {
         const part = stock.path;
         if (this.plan === this.vasePlan) stock.vase = this.run.cursor(this.fraction);
-        const position = bedOrigin(this);
+        const position = sheetOrigin(this);
         position[0] += part.x;
         position[1] += plateRise(releaseLift,part.z);
         position[2] += part.z;
         const half = plateAngle(releaseLift,part.z)/2;
-        this.parts.create(stock,position,{ x:Math.sin(half), y:0, z:0, w:Math.cos(half) });
+        this.parts.create(stock,position,{ x:Math.sin(half), y:0, z:0, w:Math.cos(half) },0,true);
       }
       this.clearJob();
       this.releasePlate();
@@ -198,7 +268,7 @@ export class Printer {
       if (runs.at(-1)?.[0] === index) runs.at(-1)[1]++;
       else runs.push([index,1]);
     }
-    const position = bedOrigin(this);
+    const position = sheetOrigin(this);
     position[1] += plateRise(releaseLift,0);
     const half = plateAngle(releaseLift)/2;
     this.parts.create(printedVase(this.palette, runs, end), position, { x:Math.sin(half), y:0, z:0, w:Math.cos(half) });
@@ -230,6 +300,11 @@ export class Printer {
   get profile() {
     return filamentTypes[this.filament.material];
   }
+  // The same heater limits apply to the LCD, file commands and recovery.
+  get hotend() { return this._hotend; }
+  set hotend(value) { this._hotend = this.powered ? clamp(value,0,300) : 0; }
+  get heatbed() { return this._heatbed; }
+  set heatbed(value) { this._heatbed = this.powered ? clamp(value,0,100) : 0; }
   get nozzleTarget() {
     if (this.hotend >= minExtrusionTemp) return this.hotend;
     return (this.banks && this.plan.hotend) || this.profile.hotend;
@@ -239,7 +314,7 @@ export class Printer {
     return this.banks || this.filament.material === 'pla' ? this.plan?.heatbed ?? this.profile.bed : this.profile.bed;
   }
   updateTargets(previous) {
-    if (previous !== this.profile && this.started && !this.done) {
+    if (this.powered && previous !== this.profile && this.started && !this.done) {
       this.hotend = this.profile.hotend;
       this.heatbed = this.profile.bed;
     }
@@ -274,7 +349,7 @@ export class Printer {
   }
   get warming() {
     if (!this.started || this.done) return 0;
-    if (this.banks && this.prime >= ready) return 0;
+    if (this.banks && this.prime >= ready && !this.reheating) return 0;
     return Math.max(0, (this.hotend - this.nozzle) / 5, (this.heatbed - this.bed) / 1.25);
   }
   get remaining() {
@@ -289,6 +364,8 @@ export class Printer {
     return preparation + Math.max(0, ready - this.prime) + (this.printDuration - this.elapsed) / this.rate;
   }
   get status() {
+    if (this.hardwareError) return this.hardwareError;
+    if (this.recovery) return 'Power loss · Paused';
     if (this.feeding) return this.feeding.direction > 0 ? 'Extruding' : 'Retracting';
     if (this.calibration) return 'Calibrating';
     if (this.done) return 'Print finish';
@@ -311,7 +388,7 @@ export class Printer {
     this.panel.home();
   }
   move(id, position, jog = false) {
-    if (this.printing || this.calibration) return;
+    if (this.motionLocked) return;
     const height = this.run?.height ?? (this.layers.length ? printPoint(this.layers.length + this.fraction).z : 0);
     const axis = this.axes[id];
     const target = axis.ticksAt(id === 'Z' ? Math.max(position, height) : position)*axis.quantum;
@@ -389,8 +466,38 @@ export class Printer {
     for (const part of this.parts.items.filter(part => this.onPlate(part))) this.parts.remove(part);
     if (this.started) this.cancelJob();
   }
+  wakeAbove(curl) {
+    // Pulling a lower curl out can leave others unsupported.
+    for (const p of this.waste) if (p.y > curl.y) {
+      p.resting = false;
+      p.quiet = 0;
+    }
+  }
+  grabCurl(curl) {
+    if (this.heldCurl || !this.waste.includes(curl)) return false;
+    this.heldCurl = curl;
+    curl.vx = curl.vy = curl.vz = curl.quiet = 0;
+    curl.resting = false;
+    this.wakeAbove(curl);
+    return true;
+  }
+  moveCurl(x,y,z) {
+    if (this.heldCurl) moveCurl(this.waste,this.heldCurl,x,y,z);
+  }
+  dropCurl() {
+    if (!this.heldCurl) return;
+    this.wakeAbove(this.heldCurl);
+    this.heldCurl = null;
+  }
+  removeCurl(curl) {
+    if (!this.waste.includes(curl)) return;
+    if (this.heldCurl === curl) this.heldCurl = null;
+    this.waste = this.waste.filter(p => p !== curl);
+    this.wakeAbove(curl);
+  }
   clearWaste() {
     if (this.feeding) return;
+    this.heldCurl = null;
     this.waste = [];
     this.strands = [];
   }
@@ -401,6 +508,8 @@ export class Printer {
     this.reset();
   }
   clearJob() {
+    this.recovery = null;
+    this.reheating = false;
     this.layers = [];
     // Preserve the original four slot indices for older saved jobs.
     this.palette = defaultFilaments(this.spec).slice(0, this.spec.ams.slots.length);
@@ -441,6 +550,8 @@ export class Printer {
     Z.moveTo(p.z);
   }
   toggle() {
+    if (!this.powered) return;
+    if (this.hardwareError) return this.panel.notice(this.hardwareError);
     if (this.feeding) return this.panel.notice('Feeding in progress');
     if (this.done || this.calibration || this.reading || this.holdingPlate || this.liftingPlate || this.plateLift) return;
     if (!this.plan && !this.started && this.panel.loadSample) return this.panel.loadSample('vase');
@@ -456,6 +567,14 @@ export class Printer {
     // Keep manual preheating settings from the panel.
     if (this.run) this.run.select(this,this.run.tool);
     this.hotend = this.nozzleTarget;
+    if (this.recovery) {
+      this.hotend = this.recovery.hotend || this.hotend;
+      this.heatbed = this.recovery.heatbed;
+      this.fan = this.recovery.fan;
+      this.recovery = null;
+      this.reheating = true;
+      this.panel.home();
+    }
     if (!this.started) {
       this.heatbed = this.bedTarget;
       if (this.plan) this.fan = this.plan.fan;
@@ -475,6 +594,7 @@ export class Printer {
     this.reelTravel[ams ? slot : this.spec.ams.slots.length] += length;
   }
   get feedError() {
+    if (this.hardwareError) return this.hardwareError;
     if (this.printing) return 'Pause before feeding';
     if (this.feeding) return 'Feeding in progress';
     if (this.calibration || this.plateLift || this.liftingPlate) return 'Printer busy';
@@ -530,17 +650,32 @@ export class Printer {
     if (job.remaining < 1e-9) this.feeding = null;
   }
   advance(dt) {
+    // Handling the hardware runs in real time, independently of print speed.
+    this.coverTravel = towards(this.coverTravel, Number(this.coverOff), dt*1.85);
+    this.sheetTravel = towards(this.sheetTravel, Number(this.sheetOff), dt*.85);
+    if (!this.canFlex && (this.liftingPlate || this.holdingPlate)) this.releasePlate();
     if (this.liftingPlate) this.liftPlate(this.plateLift+Math.min(dt,.05)*100);
     else if (!this.holdingPlate) this.plateLift = Math.max(0, this.plateLift-dt*640);
     if (this.travel.size && (!this.parts.items.length || this.parts.failed)) {
       if (this.feeding || [...this.travel.values()].some(move => move.feedingJog)) this.advanceTravel(dt*this.timeScale);
       else for (const [axis,{ target }] of this.travel) this.move(axis.spec.id,target);
     }
+    // Follow the spring sheet back to its relaxed pose before freeing
+    // the pieces. Otherwise the different slopes turn neighbouring
+    // support trees into projectiles at the instant of release.
+    for (const part of this.parts.items) {
+      if (!part.onSpring) continue;
+      const z = part.stock.path.z, half = plateAngle(this.plateLift,z)/2;
+      const [x,y,front] = sheetOrigin(this);
+      this.parts.followSheet(part,[x+part.stock.path.x, y+plateRise(this.plateLift,z)+.04, front+z],
+        {x:Math.sin(half),y:0,z:0,w:Math.cos(half)},this.plateLift === 0);
+    }
     this.parts.advance(this, dt, this.travel.size ? seconds => this.advanceTravel(seconds) : null);
     this.lid.advance(dt);
     if (this.printing || this.calibration) this.panel.wake();
     const seconds = dt * this.timeScale;
-    this.fanAngle = (this.fanAngle + seconds * this.fan * 0.15) % tau;
+    if (!this.coverOff && !this.coverMoving) this.fanAngle = (this.fanAngle + seconds * this.fan * 0.15) % tau;
+    if (this.powered && this.nozzle > 50) this.hotFanAngle = (this.hotFanAngle + seconds*52) % tau;
     const warm = Math.max(this.warming, this.approach);
     if (this.feeding || this.strands.length) this.advanceFeed(seconds);
     this.nozzle = towards(
@@ -553,7 +688,7 @@ export class Printer {
       Math.max(ambient, this.heatbed),
       seconds * (this.heatbed > this.bed ? 1.25 : 0.45),
     );
-    for (const p of this.waste) if (!p.resting) fall(p, seconds);
+    if (!this.printing) advanceWaste(this.waste,seconds,this.heldCurl);
     if (this.calibration) {
       this.calibration = Math.max(0, this.calibration - seconds);
       if (!this.calibration) {
@@ -567,6 +702,15 @@ export class Printer {
       return;
     }
     if (!this.printing) return;
+    // Advance the pile up to each release instant. A single time-lapse
+    // frame can include the initial purge and several tool changes.
+    let wasteTime = seconds;
+    const release = (slot, filament, remaining) => {
+      advanceWaste(this.waste,wasteTime-remaining,this.heldCurl);
+      this.waste.push(releaseWaste(slot,this.waste.at(-1)?.id ?? 0,filament));
+      wasteTime = remaining;
+    };
+    if (this.reheating && seconds >= warm) this.reheating = false;
     this.approach = Math.max(0, this.approach - seconds);
     this.hours += Math.min(seconds, warm + ready - this.prime + (this.printDuration - this.elapsed) / this.rate) / 3600;
     let left = Math.max(0, seconds - warm);
@@ -580,16 +724,14 @@ export class Printer {
       const amount = Math.min(next, purge.duration) - this.prime;
       if (amount > 0) this.extrude(4 * amount, this.purgeSlot, this.purgeAms);
       if (this.prime < purge.duration && next >= purge.duration) {
-        const p = releaseWaste(this.purgeSlot, this.waste.length);
-        p.filament = this.purgeFilament;
-        fall(p, left - (purge.duration - this.prime));
-        this.waste.push(p);
+        release(this.purgeSlot,this.purgeFilament,left-(purge.duration-this.prime));
       }
       left -= next - this.prime;
       this.prime = next;
     }
-    if (this.run) this.run.advance(this, Math.max(0,left)*this.rate);
+    if (this.run) this.run.advance(this, Math.max(0,left)*this.rate, release);
     else this.advanceVase(left);
+    advanceWaste(this.waste,wasteTime,this.heldCurl);
     this.followPath();
     if (this.done) {
       this.park();
@@ -619,6 +761,8 @@ export class Printer {
     const local = this.run && this.plan !== this.vasePlan;
     return {
       version: 3,
+      powered:this.powered, coverOff:this.coverOff, sheetOff:this.sheetOff,
+      recovery:!local && this.recovery, reheating:!local && this.reheating,
       ams: this.ams,
       lid: this.lid.target,
       slot: this.slot,
@@ -685,7 +829,8 @@ export class Printer {
         !Array.isArray(saved.waste) ||
         !Array.isArray(saved.reelTravel) ||
         saved.reelTravel.length !== this.filaments.length ||
-        !saved.waste.every(p => p && (p.filament ? validFilament(p.filament) : this.palette[p.slot])) ||
+        !saved.waste.every(p => p && (p.filament ? validFilament(p.filament) : this.palette[p.slot]) &&
+          [p.x,p.y,p.z,p.vx,p.vy,p.vz,p.spin].every(Number.isFinite)) ||
         (saved.prime > 0 && saved.prime < purge.duration && !this.spec.ams.slots[saved.purgeSlot]) ||
         !saved.settings ||
         ![saved.approach, saved.elapsed, saved.prime, saved.hours, ...saved.reelTravel].every(
@@ -714,7 +859,19 @@ export class Printer {
       this.purgeSlot = saved.purgeSlot;
       this.purgeFilament = saved.purgeFilament ?? this.palette[this.purgeSlot];
       this.purgeAms = saved.purgeAms;
-      this.waste = saved.waste;
+      this.waste = saved.waste.map((p,i) => {
+        const curl = { ...releaseWaste(p.slot,i), ...p, filament:p.filament ?? this.palette[p.slot] };
+        if (p.kind === 'purge') return curl;
+        // Older tabs let resting curls overlap and kept their impact
+        // velocities. Let those piles settle once under the new contacts.
+        if (curl.resting) {
+          curl.vx = curl.vy = curl.vz = 0;
+          // The old trajectory often put every curl on the same line.
+          curl.z += .5*Math.sin(i*2.4);
+          curl.resting = false;
+        }
+        return curl;
+      });
       this.reelTravel = saved.reelTravel;
       this.hours = saved.hours;
       this.panel.restore(saved.settings);
@@ -730,6 +887,19 @@ export class Printer {
       if (!this.done) this.hotend = 220;
     }
     this.spec.axes.forEach(({ id }, i) => this.move(id, saved.position?.[i]));
+    this.powered = saved.powered !== false;
+    this.coverOff = saved.coverOff === true;
+    this.coverTravel = Number(this.coverOff);
+    this.sheetOff = saved.sheetOff === true && (!this.started || this.done);
+    this.sheetTravel = Number(this.sheetOff);
+    if (this.started && saved.recovery && [saved.recovery.hotend,saved.recovery.heatbed,saved.recovery.fan].every(Number.isFinite))
+      this.recovery = saved.recovery;
+    this.reheating = !!saved.reheating;
+    if (!this.powered) {
+      this.hotend = this.heatbed = this.fan = 0;
+      this.lamp = false;
+      this.panel.asleep = true;
+    }
     this.overtravel = saved.overtravel || 0;
     if (Array.isArray(saved.strands)) this.strands = saved.strands.map(s => restoreStrand(s,this)).filter(Boolean);
     for (const part of saved.parts ?? []) {

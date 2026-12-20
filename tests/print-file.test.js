@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { GLTFLoader, MeshoptDecoder } from '../src/three.js';
 import { definitions } from '../src/workshop/definitions.js';
 import { Printer, releaseLift } from '../src/workshop/printer.js';
+import { purge } from '../src/workshop/purge.js';
 import { readPrint } from '../src/workshop/print-file.js';
 import { miniRocket, spiralVase } from '../src/workshop/print-samples.js';
 import { parsePrint } from '../src/workshop/print-gcode.js';
@@ -294,6 +295,14 @@ test('P1P · all four fins start on trees, then the rocket, five supports and pr
   assert.ok(p.done);
   assert.equal(p.waste.length,plan.purges.size+1);
   assert.ok(plan.purges.size > 100);
+  assert.ok(p.waste.every(c => c.resting));
+  assert.ok(p.waste.some(c => c.y > 3*purge.radius));
+  for (const [i,a] of p.waste.entries()) {
+    assert.equal(a.id,i+1);
+    for (const b of p.waste.slice(0,i)) {
+      assert.ok(Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z) > 2*purge.radius-.4);
+    }
+  }
   p.liftPlate(releaseLift-1);
   rig.update();
   assert.equal(p.parts.items.length,0);
@@ -624,4 +633,35 @@ G1 X40 E4`));
     assert.equal(stock.path.piece.ends.length,1);
     near(stock.spec.height,.2);
   }
+});
+
+test('P1P · the finished Studio vase travels with the sheet and flexes off onto the bench', async () => {
+  const p = make(), rig = await bindPrint(p);
+  const plan = readPrint(await readFile(new URL(spiralVase.archive,import.meta.url)),spiralVase.name);
+  plan.sample = 'vase';
+  p.selectPrint(plan);
+  p.toggle();
+  p.advance(120);
+  p.toggleSheet();
+  assert.ok(!p.sheetOff && p.printing);
+  p.advance(p.remaining+1);
+  p.toggleSheet();
+  assert.ok(p.sheetMoving && !p.canFlex);
+  p.advance(2);
+  rig.update();
+  assert.ok(p.sheetOff && p.canFlex);
+  near(rig.node('Print').matrixWorld.elements[14]*1000,380);
+  p.liftPlate(releaseLift);
+  await p.parts.ready;
+  for (let i=0; i<180 && p.parts.active; i++) p.advance(1/60);
+  const [vase] = p.parts.items;
+  near(vase.position[1],.65,.15);
+  near(vase.position[2],380+vase.stock.path.z,.2);
+  assert.ok(p.occupied && p.canClearPlate);
+  p.toggleSheet();
+  assert.ok(p.sheetOff && !p.sheetMoving);
+  p.clear();
+  p.toggleSheet();
+  p.advance(2);
+  assert.ok(!p.sheetOff && !p.sheetMoving && !p.hardwareError);
 });

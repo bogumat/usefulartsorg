@@ -2,11 +2,12 @@ import { sceneContacts } from '../src/workshop/scene-contacts.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { Box3, GLTFLoader, MeshoptDecoder, Vector3 } from '../src/three.js';
+import { Box3, GLTFLoader, MeshoptDecoder, Raycaster, Vector2, Vector3 } from '../src/three.js';
 import { machines } from '../machines/catalogue.js';
 import { definitions } from '../src/workshop/definitions.js';
 import { Printer, segments, duration, around, printPoint } from '../src/workshop/printer.js';
 import { bindPrinter } from '../src/workshop/printer-mesh.js';
+import { advanceWaste, purge, releaseWaste } from '../src/workshop/purge.js';
 import { hexColour } from '../src/workshop/filament.js';
 import { actionHint, controlFor } from '../src/workshop/interactions.js';
 import { restoreSession, saveSession } from '../src/workshop/session.js';
@@ -89,6 +90,14 @@ test('P1P · head, gantry, bed and moving lines follow the 256 mm travel limits'
         near(tip.x - plate.x, x - 128);
         near(plate.z - tip.z, y - 128);
         near(tip.y - plate.y, z);
+        for (const post of [-151,151,0]) {
+          const screw = rig.node('LeadScrew'+post);
+          const bracket = new Box3().setFromObject(rig.node('ZBearing'+post),true);
+          const thread = new Box3().setFromObject(screw,true);
+          assert.ok(bracket.min.y*1000 > plate.y+3);
+          assert.ok(thread.min.y*1000 < plate.y && thread.max.y*1000 > plate.y);
+          near(screw.rotation.y,z*Math.PI/2);
+        }
         for (const line of rig.node('Moving feed').children) {
           assert.ok(line.geometry.attributes.position.array.every(Number.isFinite));
         }
@@ -285,6 +294,7 @@ test('P1P · existing four-slot jobs restore with their original colours', () =>
   restored.setColour(0, '#121212');
   assert.deepEqual(restored.layers, p.layers);
   assert.equal(restored.palette[restored.layers[0]].colours[0], spec.ams.slots[p.slot].colour);
+  assert.equal(restored.waste[0].filament.colours[0],spec.ams.slots[p.slot].colour);
 });
 
 test('P1P · real time, simulated time and speed mode are independent', () => {
@@ -638,6 +648,124 @@ test('P1P · fresh starts purge once at the chute, deflect, fall, bounce and set
   assert.equal(resumed.waste[1].slot, 3);
 });
 
+test('P1P · a falling purge bumps the first curl, then both settle without overlapping', () => {
+  const a = releaseWaste(0,0), b = releaseWaste(1,1);
+  advanceWaste([a],1);
+  const start = { ...a };
+  assert.ok(a.resting);
+  advanceWaste([a,b],1);
+  assert.ok(a.resting && b.resting);
+  assert.ok(Math.hypot(a.x-start.x,a.z-start.z) > .1);
+  assert.ok(Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z) >= 2*purge.radius-.05);
+});
+
+test('P1P · deleting the base of a pile wakes the curl above it on an idle machine', () => {
+  const p = new Printer(spec);
+  const lower = releaseWaste(0,0,p.filament);
+  advanceWaste([lower],1);
+  const upper = { ...lower, id:2, y:lower.y+2*purge.radius };
+  p.waste = [lower,upper];
+  p.removeCurl(lower);
+  assert.ok(p.busy && !upper.resting);
+  p.advance(1);
+  assert.deepEqual(p.waste,[upper]);
+  near(upper.y,purge.radius);
+  assert.ok(upper.resting && !p.busy);
+});
+
+test('P1P · drag a curl during a time-lapse, lift it over the pile, then release it under gravity', () => {
+  const p = new Printer(spec);
+  p.toggle();
+  p.advance(60);
+  const curl = p.waste[0];
+  const upper = { ...curl, id:2, y:curl.y+2*purge.radius };
+  p.waste.push(upper);
+  assert.ok(p.grabCurl(curl));
+  p.moveCurl(20,7,-300);
+  p.timeScale = 600;
+  const elapsed = p.elapsed;
+  p.advance(.04);
+  assert.ok(p.printing && p.elapsed > elapsed);
+  near(upper.y,purge.radius);
+  near(curl.x,20);
+  near(curl.y,7);
+  near(curl.z,-300);
+  p.moveCurl(20,35,-300);
+  p.moveCurl(upper.x,35,upper.z);
+  p.advance(.1);
+  near(curl.y,35);
+  near(upper.y,purge.radius);
+  const restored = new Printer(spec);
+  restored.restore(JSON.parse(JSON.stringify(p.snapshot())));
+  restored.advance(.01);
+  assert.ok(restored.waste[0].y < 35 && !restored.heldCurl);
+  p.dropCurl();
+  p.advance(.01);
+  assert.ok(curl.resting && curl.y < 35 && p.printing);
+  assert.ok(Math.hypot(curl.x-upper.x,curl.y-upper.y,curl.z-upper.z) > 2*purge.radius-.1);
+});
+
+test('P1P · a fast sweep pushes other curls, and lowering onto a curl cannot pin it through the mat', () => {
+  const p = new Printer(spec);
+  const a = releaseWaste(0,0,p.filament);
+  advanceWaste([a],1);
+  const b = { ...a, id:2, x:0 };
+  p.waste = [a,b];
+  p.grabCurl(a);
+  p.moveCurl(40,7,b.z);
+  p.advance(1);
+  assert.ok(b.resting && b.x > 40);
+  p.moveCurl(40,35,b.z);
+  p.moveCurl(b.x,35,b.z);
+  p.moveCurl(b.x,7,b.z);
+  p.advance(1);
+  assert.ok(b.resting && Math.abs(a.x-b.x) > 9);
+  near(b.y,purge.radius);
+  p.moveCurl(0,7,0);
+  assert.ok(a.z <= -194-purge.radius);
+  p.clearWaste();
+  p.dropCurl();
+  assert.ok(!p.heldCurl && !p.busy && !p.waste.length);
+});
+
+test('P1P · purge curls have individual inspection targets that follow deletion and clearing', async () => {
+  const p = new Printer(spec), rig = await bind(p);
+  p.toggle();
+  p.advance(60);
+  rig.update();
+  assert.ok(p.printing);
+  const curl = p.waste[0], object = rig.partMesh(curl);
+  const ray = new Raycaster(new Vector3(curl.x,curl.y,curl.z-20).multiplyScalar(.001),new Vector3(0,0,1));
+  ray.layers.enable(1);
+  const hit = ray.intersectObject(object,true)[0];
+  const target = controlFor(hit.object,rig.targets);
+  assert.equal(target.kind,'purge');
+  assert.equal(target.component,curl);
+  assert.match(actionHint(target)[1],/inspect/);
+  assert.match(actionHint(target)[1],/Drag/);
+  assert.ok(object.geometry.boundingSphere.radius > 0);
+  p.grabCurl(curl);
+  p.moveCurl(50,16,-255);
+  rig.update();
+  near(world(object).x,50);
+  near(world(object).y,16);
+  near(world(object).z,-255);
+  assert.equal(rig.targets.get(object),target);
+  p.removeCurl(curl);
+  assert.ok(!p.heldCurl);
+  // A tool change can replace a deleted curl before the next render.
+  const next = releaseWaste(1,1,p.filament);
+  p.waste.push(next);
+  rig.update();
+  assert.ok(!rig.partMesh(curl) && !rig.targets.has(object) && !object.parent);
+  const second = rig.partMesh(next);
+  assert.equal(rig.targets.get(second).component,next);
+  assert.ok(p.printing);
+  p.clearWaste();
+  rig.update();
+  assert.ok(!rig.partMesh(next) && !rig.targets.has(second) && !second.parent);
+});
+
 test('P1P · panel navigation and touch share print controls, jog, temperature and settings', () => {
   const p = new Printer(spec),
     panel = p.panel;
@@ -849,4 +977,153 @@ test('P1P · flex only releases a finished vase, preserving its bands, contacts 
   parts.remove(piece);
   rig.update();
   assert.ok(!rig.targets.has(loose) && !loose.parent);
+});
+
+test('P1P · rear rocker cuts power and requires confirmation and reheat after recovery', async () => {
+  const p = new Printer(spec), rig = await bind(p);
+  const rocker = rig.node('PowerRocker');
+  assert.equal(controlFor(rocker,rig.targets).kind,'mains');
+  assert.equal(controlFor(rig.node('ChamberLight'),rig.targets).kind,'lamp');
+  assert.equal(controlFor(rig.node('ChamberCamera'),rig.targets).kind,'camera');
+  near(world(rocker).x,126.3,.02);
+  near(world(rocker).y,65.7,.02);
+  const onAngle = rocker.rotation.y;
+  p.lamp = true;
+  p.fan = 80;
+  p.toggle();
+  p.advance(140);
+  rig.update();
+  const {elapsed,hotend,heatbed,fanAngle} = p, tip = world(rig.node('Toolhead'));
+  assert.ok(elapsed > 0 && p.printing);
+  p.switchPower();
+  p.panel.press('Pause');
+  p.panel.tap(10,20);
+  p.move('X',0);
+  p.jogExtruder();
+  p.toggle();
+  p.advance(180);
+  rig.update();
+  assert.ok(!p.powered && !p.printing && !p.feeding && !p.lamp && p.panel.asleep);
+  assert.ok(!rig.node('StillLCD').visible && rocker.rotation.y*onAngle < 0);
+  assert.deepEqual([p.hotend,p.heatbed,p.fan,p.nozzle,p.bed],[0,0,0,25,25]);
+  near(p.fanAngle,fanAngle);
+  near(world(rig.node('Toolhead')).distanceTo(tip),0);
+  near(p.elapsed,elapsed);
+  const copy = new Printer(spec);
+  copy.restore(JSON.parse(JSON.stringify(p.snapshot())));
+  assert.ok(!copy.powered && copy.recovery);
+  copy.switchPower();
+  assert.ok(copy.powered && !copy.printing && copy.panel.page === 'confirm');
+  copy.panel.press('OK');
+  assert.ok(copy.printing && !copy.recovery && copy.warming > 0);
+  assert.deepEqual([copy.hotend,copy.heatbed,copy.fan],[hotend,heatbed,80]);
+  copy.advance(1);
+  near(copy.elapsed,elapsed);
+  copy.advance(copy.warming+1);
+  near(copy.elapsed,elapsed+1);
+});
+
+test('P1P · the blower leaves with the wired cover, the nozzle and hotend fan stay put', async () => {
+  const p = new Printer(spec), rig = await bind(p);
+  const head = rig.node('Toolhead'), cover = rig.node('FrontCover'), blower = rig.node('Blower');
+  const bounds = node => new Box3().setFromObject(node,true);
+  assert.equal(controlFor(blower,rig.targets).kind,'cover');
+  near(bounds(head).min.y*1000,316,.02);
+  assert.ok(bounds(cover).max.y*1000 < 404.1);
+  p.fan = 70;
+  p.toggle();
+  p.advance(120);
+  rig.update();
+  const tip = world(head), socket = world(rig.node('HotendFan')), front = world(blower);
+  const { elapsed, fanAngle, hotFanAngle } = p;
+  p.toggleCover();
+  p.move('Y',0);
+  p.advance(.7);
+  rig.update();
+  assert.ok(p.coverOff && !p.printing && p.motionLocked && !p.coverMoving);
+  assert.ok(world(blower).distanceTo(front) > 60);
+  assert.ok(rig.node('Fan lead').children[0].geometry.attributes.position.array.every(Number.isFinite));
+  near(world(head).distanceTo(tip),0);
+  near(world(rig.node('HotendFan')).distanceTo(socket),0);
+  near(p.fanAngle,fanAngle);
+  assert.notEqual(p.hotFanAngle,hotFanAngle);
+  p.toggle();
+  p.jogExtruder();
+  assert.ok(!p.printing && !p.feeding);
+  p.toggleCover();
+  assert.ok(p.motionLocked);
+  p.advance(.7);
+  rig.update();
+  near(world(blower).distanceTo(front),0);
+  near(p.elapsed,elapsed);
+  p.toggle();
+  assert.ok(p.printing);
+});
+
+test('P1P · the PEI sheet has a slotted rear tab, stays on the bench and carries manual extrusion', async () => {
+  const p = new Printer(spec), rig = await bind(p);
+  const sheet = rig.node('SteelSheet'), coating = rig.node('Coating');
+  assert.equal(controlFor(coating,rig.targets).kind,'sheet');
+  const hits = z => new Raycaster(new Vector3(0,.2,(15+z)/1000),new Vector3(0,-1,0)).intersectObject(coating,true);
+  assert.equal(hits(-130).length,0);
+  assert.ok(hits(-133).length && hits(138).length);
+  p.move('Z',.2);
+  p.toggleSheet();
+  assert.ok(!p.sheetOff && p.sheetError.includes('Lower bed'));
+  p.hotend = p.nozzle = 220;
+  p.jogExtruder();
+  p.advance(3);
+  p.move('Z',40);
+  p.toggleSheet();
+  p.advance(2);
+  rig.update();
+  assert.ok(p.sheetOff && !p.sheetMoving && p.strands[0].landed);
+  assert.equal(rig.node('Manual extrusion').parent,sheet);
+  near(world(sheet).y,.65);
+  near(world(sheet).z,380);
+  p.move('Z',200);
+  p.toggle();
+  p.jogExtruder();
+  rig.update();
+  near(world(sheet).y,.65);
+  assert.ok(!p.feeding && !p.printing);
+  p.toggleSheet();
+  p.advance(2);
+  rig.update();
+  near(world(sheet).distanceTo(world(rig.node('Bed'))),0);
+});
+
+test('P1P · the monitoring view uses the left camera, samples a moving job and goes dark with mains off', async () => {
+  const p = new Printer(spec), rig = await bind(p);
+  const frames = [], viewports = [];
+  let cleared = false;
+  const renderer = {
+    setSize() {},
+    setViewport(...viewport) { viewports.push(viewport); },
+    render(scene,camera) { frames.push(camera); },
+    clear() { cleared = true; },
+  };
+  const monitor = resize => rig.monitor(renderer,rig.base,800,600,resize);
+  p.toggle();
+  monitor(true);
+  monitor(false);
+  assert.equal(frames.length,1);
+  const [camera] = frames;
+  assert.ok(camera.isPerspectiveCamera && camera.position.x<0 && camera.position.z>0);
+  near(world(camera).distanceTo(world(rig.node('ChamberCamera'))),14);
+  const centre = new Vector3(0,.235,0).sub(camera.position).normalize();
+  assert.ok(camera.getWorldDirection(new Vector3()).dot(centre)>.999);
+  camera.updateMatrixWorld();
+  const ray = new Raycaster();
+  for (const x of [-.75,0,.75]) {
+    ray.setFromCamera(new Vector2(x,-.95),camera);
+    assert.equal(ray.intersectObject(rig.node('ZBearing-151')).length,0);
+  }
+  assert.deepEqual(viewports,[[0,75,800,450],[0,0,800,600]]);
+  p.lamp = true;
+  monitor(false);
+  assert.equal(frames.length,2);
+  p.switchPower();
+  monitor(false);
+  assert.ok(cleared && frames.length===2);
 });

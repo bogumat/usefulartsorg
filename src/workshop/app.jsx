@@ -14,10 +14,8 @@ import { feedStep, filamentLabel, filamentTypes, hexColour, minExtrusionTemp } f
 import { materials } from './processes.js';
 import { CncProgram } from './cnc-program.jsx';
 import { TimeLapse } from './time-lapse.jsx';
+import { ControlSection } from './control-section.jsx';
 
-const selected = new URLSearchParams(location.search).get('id');
-const entry = machines.find(machine => machine.id === selected);
-const spec = Object.hasOwn(definitions, selected) ? definitions[selected] : null;
 const back = <a href="./#machines" className="back"><span aria-hidden="true">←</span> Machines</a>;
 
 function Step({ axis, direction, model, redraw }) {
@@ -173,10 +171,9 @@ function Enclosure({ panels, redraw }) {
 function Drive({ motor, power, redraw }) {
   const { speeds, range, name, belts, positions } = motor.spec;
   function set(speed) { motor.setSpeed(speed); redraw(); }
-  return <section>
-    <div className="row section-title"><h2>{name}</h2>
-      <output className="rpm" aria-live="off">{Math.round(motor.rpm)} <small>RPM</small></output>
-      {positions ? <div className="rocker" role="group" aria-label={name + ' speed switch'}>
+  return <ControlSection title={name}
+    readout={<output className="rpm" aria-live="off">{Math.round(motor.rpm)} <small>RPM</small></output>}
+    actions={positions ? <div className="rocker" role="group" aria-label={name + ' speed switch'}>
         {positions.map(({ mode, label, mark }) => <button key={mode} data-mode={mode} aria-pressed={motor.mode === mode}
           title={mode === 'off' ? 'Stop spindle' : mark + ' · ' + motor.belt[mode] + ' RPM'}
           onClick={e => {
@@ -184,8 +181,7 @@ function Drive({ motor, power, redraw }) {
             power(motor, mode);
           }}>{label}</button>)}
       </div> : <button role="switch" aria-checked={motor.enabled} aria-label={name + ' power'} className="power"
-        onClick={() => power(motor)}><span>⏻</span> {motor.enabled ? 'On' : 'Off'}</button>}
-    </div>
+        onClick={() => power(motor)}><span>⏻</span> {motor.enabled ? 'On' : 'Off'}</button>}>
     <div className="row setting">
       <label htmlFor={motor.spec.id}>{belts ? 'Belt' : 'Set RPM'}</label>
       {belts ? <select className="belt" id={motor.spec.id} value={motor.belt.name} disabled={motor.enabled || motor.rpm > 0}
@@ -199,7 +195,7 @@ function Drive({ motor, power, redraw }) {
         <NumberField label="Target RPM" value={String(motor.target)} apply={set}/>
       </>}
     </div>
-  </section>;
+  </ControlSection>;
 }
 
 function Modal({ title, children, close }) {
@@ -215,28 +211,29 @@ function Modal({ title, children, close }) {
 }
 
 function PartControls({ part, parts, inspect, remove, viewer }) {
-  const { stock } = part, { material, length, width, height } = stock.spec;
+  const curl = part.kind === 'purge';
+  const { stock } = part, { material, length, width, height } = stock?.spec ?? {};
   const index = parts.indexOf(part);
-  const [section, setSection] = useState(Math.round(stock.nx/2));
+  const [section, setSection] = useState(Math.round((stock?.nx ?? 0)/2));
   if (part.live) return <>
     <div className="row part-actions"><button onClick={()=>inspect(null)}>← Return</button>
       <span>{stock.spec.label}</span></div>
     <div className="part-readout"><div className="part-spec">{material} · {length===width?'Ø'+length:length+' × '+width} × {height} mm</div></div>
   </>;
-  const turned = !!stock.innerRadius;
-  const dimensions = turned ? 'Ø' + (2*Math.max(...stock.field)).toFixed(2) + ' × ' + length.toFixed(2)
+  const turned = !!stock?.innerRadius;
+  const dimensions = curl ? '' : turned ? 'Ø' + (2*Math.max(...stock.field)).toFixed(2) + ' × ' + length.toFixed(2)
     : stock.laser && stock.bands ? 'Ø'+length.toFixed(2)+' × '+height
     : [length,width,height].map(n => n.toFixed(2)).join(' × ');
   return <>
     <div className="row part-actions">
       <button onClick={() => inspect(null)} title="Return to machine (Esc)">← Return</button>
       {parts.length > 1 && <button aria-label="Previous part" onClick={() => inspect(parts[(index+parts.length-1)%parts.length])}>‹</button>}
-      <span aria-live="polite">{stock.spec.label ?? 'Part'} {String(part.id).padStart(2,'0')}</span>
+      <span aria-live="polite">{curl ? 'Purge curl' : stock.spec.label ?? 'Part'} {String(part.id).padStart(2,'0')}</span>
       {parts.length > 1 && <button aria-label="Next part" onClick={() => inspect(parts[(index+1)%parts.length])}>›</button>}
-      <button className="delete-part" onClick={() => remove(part)}>Delete part</button>
+      <button className="delete-part" onClick={() => remove(part)}>{curl ? 'Delete curl' : 'Delete part'}</button>
     </div>
     <div className="part-readout">
-      <div className="part-spec">{material} · {dimensions} mm</div>
+      <div className="part-spec">{curl ? filamentLabel(part.filament) : material+' · '+dimensions+' mm'}</div>
       {turned && <div className="part-section">
         <div className="row">
           <span>At <b>{(section*stock.dx).toFixed(2)}</b></span>
@@ -284,6 +281,9 @@ function Guide({ model }) {
   if (model.spec.laser) return <LaserGuide/>;
   if (model.spec.ams) return <>
     <p>Drag the print head along X and Y, the rails along Y or the bed along Z. You can also type a position or choose a jog distance and press − or +. Increasing Z lowers the bed.</p>
+    <p>In Rear view, click the red power switch. The screen goes dark and both heaters cool. Restore power and choose Resume to reheat and continue an interrupted print.</p>
+    <p>In Toolhead view, click the magnetic cover to pull it free. The part fan stays wired. Removing the cover pauses a print. Click it again to refit, then resume. The light strip below the front beam toggles the chamber lamp. Camera shows the print from the left post every two simulated seconds.</p>
+    <p>In Plate view, click the front tab to slide the sheet onto the bench. A finished print travels with it. Flex the sheet to release the print, move it aside and click the sheet to refit it. Allow 8 mm of clearance above the print before moving the sheet.</p>
     <p>AMS pauses printing and swaps the four-spool unit for the rear holder. Select a reel by number or open the lid and click it. Each reel remembers its own material and colours.</p>
     <p>Click a swatch or type a hex colour. Multi-colour silk uses four colours in one strand. Orbit the print to see how they follow the flutes. Changes only affect new plastic.</p>
     <p>Choose Nozzle for a close-up. Heat the nozzle and wait for the actual temperature to reach {minExtrusionTemp}°C. Extrude {feedStep} mm feeds the selected filament. On the display, use Controls → Feeding → Extrude or press E ▼. E ▲ retracts. Pause a running print before feeding.</p>
@@ -293,7 +293,7 @@ function Guide({ model }) {
     <p>Drag the background to orbit, right-drag to pan and scroll or pinch to zoom.</p>
     <p><b>F</b> Fit · <b>C</b> Print view · <b>H</b> Highlights · <b>Space</b> Print or pause</p>
     <p>Display zooms in on the P1P. Use the physical keys, the screen itself or the arrow keys, Enter and Backspace. The four tabs show the job, controls, settings and files. Back returns to the tab strip. Pause stops a running job.</p>
-    <p>Rear shows the spool holder or the AMS connections. The nozzle heats, purges into the chute and wipes before printing. Clear waste removes both manual strands and purge curls.</p>
+    <p>Rear shows the spool holder or the AMS connections. The nozzle heats, purges into the chute and wipes before printing. Choose Purges to see the pile behind the printer. Drag a curl to move it, scroll while holding to change height and release to drop it. Click to inspect or delete it. Clear waste removes both manual strands and purge curls.</p>
     <p>The spiral vase uses P1P G-code sliced in Bambu Studio. After four solid base layers the wall rises continuously by 0.2 mm per turn. The simulation clock speeds up heating, motion and gravity. The printer’s Silent, Standard, Sport and Ludicrous modes affect the print feed independently.</p>
     <p className="note">Files run locally in the simulator and clear on reload. Slicer times are estimates. Heating, purging and calibration are simulated. Unsliced 3MF projects need slicing first.</p>
   </>;
@@ -329,19 +329,19 @@ function Guide({ model }) {
   </>;
 }
 
-function Terrain() {
+function Terrain({ id }) {
   const canvas = useRef();
-  useEffect(() => observeTerrain(canvas.current, selected), []);
+  useEffect(() => observeTerrain(canvas.current, id), [id]);
   return <canvas className="terrain" ref={canvas} aria-hidden="true"/>;
 }
 
-function Camera({ view, select, highlights, toggleHighlights, zoom, cnc, toggleCnc, ams, toggleAms, hasParts }) {
+function Camera({ spec, view, select, highlights, toggleHighlights, zoom, cnc, toggleCnc, ams, toggleAms, hasParts }) {
   return <div className="viewbar">
     {spec?.laser && ['Work view','Head','Top'].map(name=><button key={name} aria-pressed={view===name}
       onClick={()=>select(view===name?'Fit':name)}>{name}</button>)}
     {spec?.ams && <>
       <button aria-pressed={view === 'Print view'} onClick={() => select(view === 'Print view' ? 'Fit' : 'Print view')}>Print view</button>
-      {['Nozzle','Display','Rear'].map(name=><button key={name} aria-pressed={view===name} onClick={()=>select(view===name?'Fit':name)}>{name}</button>)}
+      {['Toolhead','Nozzle','Plate','Camera','Display','Rear'].map(name=><button key={name} aria-pressed={view===name} onClick={()=>select(view===name?'Fit':name)}>{name}</button>)}
       <button aria-pressed={ams} title="Fit or remove the original four-spool AMS" onClick={toggleAms}>AMS</button>
     </>}
     {spec?.process && <button onClick={() => select(view === 'Cut view' ? 'Fit' : 'Cut view')} aria-pressed={view === 'Cut view'}>Cut view</button>}
@@ -355,20 +355,20 @@ function Camera({ view, select, highlights, toggleHighlights, zoom, cnc, toggleC
     {spec?.cnc && <button aria-pressed={cnc} title="Fit or remove X, Y and Z stepper motors" onClick={toggleCnc}>CNC</button>}
     {cnc && spec.cnc.controller && <button aria-pressed={view === 'Controller'}
       onClick={() => select(view === 'Controller' ? 'Fit' : 'Controller')}>Controller</button>}
-    {spec && <button onClick={toggleHighlights}
+    {spec && view !== 'Camera' && <button onClick={toggleHighlights}
       aria-pressed={highlights}>Highlights</button>}
     <div className="zoom">
-      <button aria-label="Zoom out" onClick={() => zoom(.8)}>−</button>
+      <button disabled={view === 'Camera'} aria-label="Zoom out" onClick={() => zoom(.8)}>−</button>
       <button aria-label="Fit machine" title="Fit machine (F)" onClick={() => select('Fit')}>
         <svg width="17" height="17" viewBox="0 0 20 20" stroke="currentColor" strokeWidth="2" fill="none"><path d="M7 2H2v5M13 2h5v5M18 13v5h-5M7 18H2v-5"/></svg>
       </button>
-      <button aria-label="Zoom in" onClick={() => zoom(1.25)}>+</button>
+      <button disabled={view === 'Camera'} aria-label="Zoom in" onClick={() => zoom(1.25)}>+</button>
     </div>
   </div>;
 }
 
 // A new catalogue entry can be inspected before it has a working rig.
-function Inspection() {
+function Inspection({ entry }) {
   const stage = useRef(), viewer = useRef();
   const [view, setView] = useState('Machine');
   const [status, setStatus] = useState('Loading model…');
@@ -377,15 +377,17 @@ function Inspection() {
     const preview = { asset: entry.id, camera: [entry.azimuth ?? 30, entry.elevation ?? 18] };
     const redraw = () => viewer.current?.render();
     createViewer(stage.current, { spec: preview }, { redraw, view: setView }).then(api => {
+      if (!api) return;
       viewer.current = api;
       setStatus('');
       redraw();
     }).catch(() => setStatus('3D view unavailable. Check WebGL and reload.'));
+    return () => viewer.current?.dispose();
   }, []);
   return <>
     <header className="topbar">{back}<div className="identity"><h1>{entry.model}</h1><span>{entry.kind}</span></div></header>
     <div className="scene inspection">
-      <Terrain/>
+      <Terrain id={entry.id}/>
       <Camera view={view} select={name => viewer.current?.view(name)} zoom={by => viewer.current?.zoom(by)}/>
       <div ref={stage} className="world"><canvas aria-label={entry.model}/></div>
       {status && <div className="loading">{status}</div>}
@@ -394,7 +396,7 @@ function Inspection() {
 }
 
 function CuttingControls({ model, redraw, inspect, power, showWork, openDialog, view, select, usbInput }) {
-  const { fixture, process, stock, inches } = model;
+  const { fixture, process, stock, inches, spec } = model;
   const axes = Object.values(model.axes);
   const lead = axis => inches ? (axis.spec.pitch/25.4).toFixed(4) : axis.spec.pitch;
   const pitch = axes.every(axis => lead(axis) === lead(axes[0])) ? lead(axes[0])
@@ -418,24 +420,21 @@ function CuttingControls({ model, redraw, inspect, power, showWork, openDialog, 
     : stock.volume > 0 ? stock.volume.toFixed(1) + ' mm³ removed'
     : model.drive.enabled ? 'Feed ' + process.depth + ' − to cut' : 'Ready');
   return <>
-    <section>
-      <div className="row section-title">
-        <h2>Axes</h2>
+    <ControlSection title="Axes" actions={<>
         <div className="units">{['mm','in'].map((unit, i) => <button key={unit} aria-pressed={inches === !!i}
           onClick={() => { model.inches = !!i; redraw(); }}>{unit}</button>)}</div>
         <button onClick={() => { model.zero(); redraw(); }}>Zero all</button>
-      </div>
+      </>}>
       <div className="axis-columns">
         {axes.map(axis => <AxisColumn key={axis.spec.id} {...{ axis, inches, model, redraw }}/>)}
       </div>
       <div className="pitch">{pitch} {inches ? 'in' : 'mm'} / turn · {model.cnc ? spec.cnc.stepsPerTurn + ' steps' : 'Shift ×10'}</div>
-    </section>
+    </ControlSection>
     {Object.values(model.motors).map(motor => <Drive key={motor.spec.id} {...{ motor, power, redraw }}/>)}
-    <section className="setup">
-      <div className="row section-title"><h2>Setup</h2>
-        {!!model.parts.items.length && <button className="parts-button"
-          onClick={() => inspect(model.parts.items.at(-1))}>Parts · {model.parts.items.length}</button>}
-        <small>{stock ? stock.spec.material + ' · mm' : 'Empty'}</small></div>
+    <ControlSection title="Setup" className="setup"
+      readout={<small>{stock ? stock.spec.material + ' · mm' : 'Empty'}</small>}
+      actions={!!model.parts.items.length && <button className="parts-button"
+        onClick={() => inspect(model.parts.items.at(-1))}>Parts · {model.parts.items.length}</button>}>
       <div className="row setting"><label htmlFor="tool">Tool</label><select id="tool" value={model.tool?.name ?? ''} onChange={e => {
         model.changeTool(process.tools.find(tool => tool.name === e.target.value) ?? null); showWork(); redraw();
       }}>{model.initialTool === null && <option value="">Empty collet</option>}{process.tools.map(tool => <option key={tool.name}>{tool.name}</option>)}</select></div>
@@ -461,19 +460,17 @@ function CuttingControls({ model, redraw, inspect, power, showWork, openDialog, 
           <output>X {model.setup.x.toFixed(1)} · Y {(-model.setup.z).toFixed(1)} mm</output></div>}
       {Object.values(model.slides).map(slide => <SlideControl key={slide.spec.id} {...{ model, slide, redraw }}
         show={() => { if (view === 'Cut view' || view === 'Detail') select('Fit'); }}/>)}
-    </section>
-    {model.cnc ? <CncProgram {...{ model, redraw, showWork, inspect, Modal, usbInput }}/> : <section className="pass">
-      <div className="row pass-status">
-        <div className="status" data-ready={!loose && !model.message && model.secured && !!stock}>{status}</div>
-        {!!model.chips?.count && <button className="brush" onClick={() => { model.chips.clear(); redraw(); }}>Clear chips</button>}
-      </div>
+    </ControlSection>
+    {model.cnc ? <CncProgram {...{ model, redraw, showWork, inspect, Modal, usbInput }}/> : <ControlSection title="Run" className="pass"
+      readout={<span className="status" data-ready={!loose && !model.message && model.secured && !!stock}>{status}</span>}
+      actions={!!model.chips?.count && <button className="brush" onClick={() => { model.chips.clear(); redraw(); }}>Clear chips</button>}>
       <div className="row">
         <button className="primary" disabled={!model.tool || !stock || !model.secured || !!loose || (model.running && !model.sample)}
           onClick={() => { model.sampleCut(); if (model.sample) showWork(); redraw(); }}>
           {model.sample ? 'Stop pass' : '▶ Sample cut'}</button>
         <button disabled={!stock?.history.length} onClick={() => { model.undo(); redraw(); }}>↶ Undo</button>
       </div>
-    </section>}
+    </ControlSection>}
   </>;
 }
 
@@ -504,15 +501,12 @@ function FilamentControls({ model, redraw, extrude }) {
   const silk = filament.material === 'silk';
   const heated = model.hotend >= minExtrusionTemp;
   const temperature = (value,target) => Math.round(value) + '/' + target + '°C';
-  return <section className="filament">
-    <div className="row section-title">
-      <h2>Filament{model.bank > 0 ? ' · AMS '+(model.bank+1) : ''}</h2>
-      <select value={filament.label || filament.material} aria-label={source + ' material'}
+  return <ControlSection className="filament" title={model.bank > 0 ? 'Filament · AMS '+(model.bank+1) : 'Filament'}
+    actions={<select value={filament.label || filament.material} aria-label={source + ' material'}
         onChange={e => { model.setMaterial(e.target.value); redraw(); }}>
         {filament.label && <option value={filament.label}>{filament.label}</option>}
         {Object.entries(filamentTypes).map(([id, type]) => <option key={id} value={id}>{type.name}</option>)}
-      </select>
-    </div>
+      </select>}>
     {ams && <div className="row spools" role="group" aria-label="AMS filament">
       {model.spec.ams.slots.map((_, i) => {
         const f = model.filaments[i], label = 'Slot ' + (i + 1) + ' · ' + filamentLabel(f);
@@ -541,7 +535,7 @@ function FilamentControls({ model, redraw, extrude }) {
       <span>Nozzle {temperature(model.nozzle,model.hotend)}</span><span>Bed {temperature(model.bed,model.heatbed)}</span>
     </div>
     <div className="row manual-feed">
-      <button disabled={model.printing || !!model.calibration || !!feeding}
+      <button disabled={!model.powered || model.printing || !!model.calibration || !!feeding}
         onClick={() => { model.hotend = heated ? 0 : model.profile.hotend; redraw(); }}>
         {heated ? 'Cool nozzle' : 'Heat to ' + model.profile.hotend + '°C'}
       </button>
@@ -549,21 +543,69 @@ function FilamentControls({ model, redraw, extrude }) {
         {feeding ? model.status + ' ' + (feedStep-feeding.remaining).toFixed(1) + ' mm' : 'Extrude ' + feedStep + ' mm'}
       </button>
     </div>
-  </section>;
+  </ControlSection>;
 }
 
-function PrinterControls({ model, redraw, inspect, extrude }) {
+function PrinterHardware({ model, redraw, view, select, inspect }) {
+  const operate = action => () => { action(); redraw(); };
+  const { powered, sheetOff, coverOff } = model;
+  const light = <button aria-pressed={model.lamp} disabled={!powered}
+    onClick={operate(()=>{ model.lamp = !model.lamp; })}>Light</button>;
+  if (view === 'Purges') return <div className="row printer-hardware">
+    <button onClick={()=>select('Rear')}>Rear view</button>
+    <span>{model.waste.length} {model.waste.length === 1 ? 'curl' : 'curls'}</span>
+    <button disabled={!model.waste.length} onClick={()=>inspect(model.waste.at(-1))}>Inspect latest</button>
+  </div>;
+  if (view === 'Rear') return <div className="row printer-hardware">
+    <span data-live={powered}>{powered ? 'Power on' : 'Power off'}</span>
+    <button onClick={operate(()=>model.switchPower())}>Switch {powered ? 'off' : 'on'}</button>
+    <button onClick={()=>select('Purges')}>Purges</button>
+  </div>;
+  if (view === 'Camera') return <div className="row printer-hardware">
+    <span data-live={powered}>{powered ? 'Chamber · 0.5 fps' : 'Camera offline'}</span>
+    {powered ? light : <button onClick={()=>select('Rear')}>Rear switch</button>}
+  </div>;
+  if (view === 'Toolhead') return <div className="row printer-hardware">
+    <span>{coverOff ? 'Fan connected' : 'Magnetic cover'}</span>
+    <button onClick={operate(()=>model.toggleCover())}>{coverOff ? 'Refit' : 'Remove'} cover</button>
+    {light}
+  </div>;
+  if (view === 'Plate') {
+    const error = model.sheetError;
+    return <div className="row printer-hardware">
+      <span>{error || (sheetOff ? 'On bench' : 'Textured PEI')}</span>
+      <button disabled={!!error} onClick={operate(()=>model.toggleSheet())}>{sheetOff ? 'Refit' : 'Remove'} plate</button>
+      {model.canFlex && <button disabled={model.liftingPlate}
+        onClick={operate(()=>{ model.liftingPlate = true; })}>Flex sheet</button>}
+    </div>;
+  }
+  const [target, label] = !powered ? ['Rear','Rear switch']
+    : coverOff || model.coverMoving ? ['Toolhead','Show cover'] : ['Plate','Show plate'];
+  return <div className="row printer-hardware">
+    <span>{model.hardwareError}</span>
+    <button onClick={()=>select(target)}>{label}</button>
+  </div>;
+}
+
+function PrinterControls({ model, redraw, inspect, extrude, select }) {
   const { axes, printing, done, plan, canFlex } = model;
   const percent = Math.floor(model.progress * 100);
   const { status, timeScale, started, calibration, occupied, canClearPlate } = model;
   const awaitingFile = !plan && !started;
-  const blocked = awaitingFile || !!calibration || !!model.feeding || !model.loaded || occupied || model.reading ||
+  const blocked = !!model.hardwareError || awaitingFile || !!calibration || !!model.feeding || !model.loaded || occupied || model.reading ||
     model.needsAms || model.liftingPlate || !!model.plateLift;
   const wasteCount = model.waste.length + model.strands.length;
+  let message = status;
+  if (!model.hardwareError) {
+    if (awaitingFile) message = model.reading ? 'Loading vase' : 'Choose a file';
+    else if (occupied && !printing) message = canClearPlate ? 'Move or clear parts' : 'Move print off plate';
+    else if (model.needsAms) message = 'Connect AMS';
+    else if (!model.loaded) message = 'Load filament';
+  }
+  if (done && canFlex) message = 'Drag front edge up';
   return <>
-    <section>
-      <div className="row section-title"><h2>Axes</h2><small>256 × 256 × 256 mm</small></div>
-      <fieldset disabled={printing || !!calibration}>
+    <ControlSection title="Axes" readout={<small>256 × 256 × 256 mm</small>}>
+      <fieldset disabled={model.motionLocked}>
         <div className="axis-columns">
           {Object.values(axes).map(axis => <AxisColumn key={axis.spec.id} {...{ axis, model, redraw }} inches={false}/>)}
         </div>
@@ -575,20 +617,18 @@ function PrinterControls({ model, redraw, inspect, extrude }) {
           </div>
         </div>
       </fieldset>
-    </section>
+    </ControlSection>
     <FilamentControls {...{model, redraw, extrude}}/>
-    <section className="pass printer-job">
-      <div className="row section-title"><h2 title={model.fileName}>{plan ? model.fileName : 'Spiral vase'}</h2>
-        {!!model.parts.items.length && <button className="parts-button"
-          onClick={() => inspect(model.parts.items.at(-1))}>Parts · {model.parts.items.length}</button>}
-        {!awaitingFile && <small>{model.layer} / {model.totalLayers} layers</small>}</div>
+    <ControlSection className="pass printer-job" title="G-code" tooltip={plan && model.fileName}
+      readout={!awaitingFile && <small>{model.layer} / {model.totalLayers} layers</small>}
+      actions={!!model.parts.items.length && <button className="parts-button"
+        onClick={() => inspect(model.parts.items.at(-1))}>Parts · {model.parts.items.length}</button>}>
       <PrintFile {...{model, redraw}}/>
       <TimeLapse label="Simulation speed" speeds={timeScales} value={timeScale}
         onChange={speed => { model.timeScale = speed; redraw(); }}/>
       <progress aria-label="Print progress" value={model.progress} max={1}/>
       <div className="row pass-status">
-        <div className="status" data-ready={!started || done}>{awaitingFile ? (model.reading ? 'Loading vase' : 'Choose a file') : done ? 'Drag front edge up' :
-          occupied && !printing ? canClearPlate ? 'Move or clear parts' : 'Move print off plate' : model.needsAms ? 'Connect AMS' : !model.loaded ? 'Load filament' : status}</div>
+        <div className="status" data-ready={model.powered && (!started || done)}>{message}</div>
         {!awaitingFile && <small title="Time left at the current simulation speed">{percent}% · {clock((calibration || model.remaining) / timeScale)} left</small>}
       </div>
       <div className="row">
@@ -601,9 +641,11 @@ function PrinterControls({ model, redraw, inspect, extrude }) {
         <button disabled={!canClearPlate} title="Remove the print and any loose pieces touching the plate"
           onClick={() => { model.clear(); redraw(); }}>Clear plate</button>
       </div>
-      {!!wasteCount && <button className="clear-waste" disabled={!!model.feeding}
-        onClick={()=>{model.clearWaste(); redraw();}}>Clear waste · {wasteCount}</button>}
-    </section>
+      {!!wasteCount && <div className="row waste-controls">
+        {!!model.waste.length && <button onClick={()=>select('Purges')}>View purges</button>}
+        <button disabled={!!model.feeding} onClick={()=>{model.clearWaste(); redraw();}}>Clear waste · {wasteCount}</button>
+      </div>}
+    </ControlSection>
   </>;
 }
 
@@ -619,7 +661,8 @@ function ControlsTab({ open, onClick }) {
   </button>;
 }
 
-function Workshop() {
+function Workshop({ entry, spec }) {
+  const selected = entry.id;
   const [model] = useState(() => restoreSession(selected, spec));
   const [audio] = useState(() => spec.process ? new MotorSound() : null);
   const usbInput = useRef();
@@ -676,6 +719,7 @@ function Workshop() {
       if (!frame) frame = requestAnimationFrame(tick);
     };
     createViewer(stage.current, model, { redraw, power, view: setView, inspect, upload: () => usbInput.current?.click() }).then(api => {
+      if (!api) return;
       viewer.current = api;
       setReady(true);
       redraw();
@@ -706,6 +750,11 @@ function Workshop() {
     document.addEventListener('visibilitychange', pause);
     window.addEventListener('pagehide', leave);
     return () => {
+      schedule.current = () => {};
+      leave();
+      viewer.current?.dispose();
+      model.parts?.world?.free();
+      audio?.context?.close();
       clearInterval(sleepTimer);
       cancelAnimationFrame(frame);
       document.removeEventListener('visibilitychange', pause);
@@ -714,12 +763,13 @@ function Workshop() {
   }, []);
   useEffect(() => {
     function shortcut(e) {
-      if (dialog || e.target.closest('dialog') || !ready || e.altKey || (e.repeat && !(view==='Display' && e.code.startsWith('Arrow')))) return;
+      if (dialog || e.target.closest('dialog, .music') || !ready || e.altKey || (e.repeat && !(view==='Display' && e.code.startsWith('Arrow')))) return;
       if (part) {
         if (e.code === 'Escape') inspect(null);
         return;
       }
       if (e.target.matches('input, select, textarea')) return;
+      if (e.code === 'Enter' && e.target.matches('.section-toggle')) return;
       if (e.metaKey || e.ctrlKey) {
         if (e.code === 'KeyZ' && !e.shiftKey && model.stock?.history.length) {
           e.preventDefault(); model.undo(); redraw();
@@ -747,12 +797,13 @@ function Workshop() {
 
   const openDialog = name => { model.stop(); redraw(); setDialog(name); };
   function inspect(piece) {
-    if (piece) model.stop();
+    if (piece && piece.kind !== 'purge') model.stop();
     viewer.current.inspect(piece);
     setPart(piece);
   }
   function deletePart(piece) {
-    model.parts.remove(piece);
+    if (piece.kind === 'purge') model.removeCurl(piece);
+    else model.parts.remove(piece);
     model.message = '';
     inspect(null);
   }
@@ -767,24 +818,26 @@ function Workshop() {
             <path d="M3 9v6h4l5 4V5L7 9Z"/><path d={audio.enabled ? 'M16 8q4 4 0 8M19 5q7 7 0 14' : 'M16 9l6 6m0-6-6 6'}/>
           </svg>
         </button>}
-        <button disabled={!!part} title={spec.ams ? 'Reset axes and keep the print' : 'Reset controls and keep cuts'} onClick={() => { model.reset(); select('Fit'); redraw(); }}>Reset</button>
+        <button disabled={!!part || !!(spec.ams && (!model.powered || model.coverOff || model.sheetMoving))} title={spec.ams ? 'Reset axes and keep the print' : 'Reset controls and keep cuts'} onClick={() => { model.reset(); select('Fit'); redraw(); }}>Reset</button>
         <button aria-label="Help" onClick={() => openDialog('Help')}>?</button>
       </div>
     </header>
     <div className="workspace" data-controls-open={controlsOpen}>
       <div className="scene">
-        <Terrain/>
-        <Camera view={view} select={select} highlights={highlights} toggleHighlights={toggleHighlights} zoom={by => viewer.current?.zoom(by)}
-          hasParts={!!model.parts?.items.length || model.canFlex}
+        <Terrain id={selected}/>
+        <Camera spec={spec} view={view} select={select} highlights={highlights} toggleHighlights={toggleHighlights} zoom={by => viewer.current?.zoom(by)}
+          hasParts={!!model.parts?.items.length || model.canFlex || model.sheetOff}
           ams={model.ams} toggleAms={() => { model.setAms(!model.ams); select(view === 'Rear' || view === 'Display' ? view : 'Machine'); redraw(); }}
           cnc={model.cnc} toggleCnc={() => { model.setCnc(!model.cnc); select('Machine'); redraw(); }}/>
-        <div ref={stage} className="world">
-          <canvas aria-label={part ? (part.live ? part.stock.spec.label : 'Part ' + part.id) + ' · Drag to rotate, scroll to zoom, click to return' : 'Interactive ' + entry.model} tabIndex={0}/>
+        <div ref={stage} className="world" data-monitor={view === 'Camera' || undefined}>
+          <canvas aria-label={view === 'Camera' ? 'Chamber camera' : part ? (part.live ? part.stock.spec.label : (part.kind === 'purge' ? 'Purge curl ' : 'Part ') + part.id) + ' · Drag to rotate, scroll to zoom, click to return' : 'Interactive ' + entry.model} tabIndex={0}/>
           <div role="tooltip" className="part-tip" hidden><strong/><span/></div>
         </div>
-        {part && <PartControls key={part.id} {...{ part, inspect, viewer }} parts={model.parts.items} remove={deletePart}/>}
+        {part && <PartControls key={part.id} {...{ part, inspect, viewer }} parts={part.kind === 'purge' ? model.waste : model.parts.items} remove={deletePart}/>}
         {!ready && <div className="loading">{error || 'Loading model…'}</div>}
-        {view === 'Display' ? <div className="row lcd-keys" role="group" aria-label="Display keys">
+        {spec.ams && (['Rear','Toolhead','Plate','Camera','Purges'].includes(view) || (!model.powered || (model.hardwareError && view!=='Display'))) ?
+          <PrinterHardware {...{ model, redraw, view, select, inspect }}/> :
+        view === 'Display' ? <div className="row lcd-keys" role="group" aria-label="Display keys">
           {Object.entries({Back:'↩',Left:'◀',Up:'▲',Down:'▼',Right:'▶',OK:'OK',Pause:'Ⅱ'}).map(([key,label])=>
             <button key={key} aria-label={'Display '+key} title={key} onClick={()=>{model.panel.press(key);redraw();}}>{label}</button>)}
         </div> : view === 'Nozzle' ? <div className="footnote">
@@ -797,7 +850,7 @@ function Workshop() {
       </div>
       <aside id="machine-controls" aria-label="Machine controls" inert={!controlsOpen}>
         <fieldset disabled={!ready || !!part}>
-          {spec.laser ? <LaserControls {...{ model, redraw, inspect, select, view, AxisColumn }}/> : spec.ams ? <PrinterControls {...{ model, redraw, inspect, extrude }}/> :
+          {spec.laser ? <LaserControls {...{ model, redraw, inspect, select, view, AxisColumn }}/> : spec.ams ? <PrinterControls {...{ model, redraw, inspect, extrude, select }}/> :
             <CuttingControls {...{ model, redraw, inspect, power, showWork, openDialog, view, select, usbInput }}/>}
         </fieldset>
       </aside>
@@ -808,4 +861,11 @@ function Workshop() {
     </Modal>}
   </>;
 }
-createRoot(document.getElementById('workshop')).render(entry ? (spec ? <Workshop/> : <Inspection/>) : <div className="topbar">{back}Machine unavailable</div>);
+export function mountWorkshop(id) {
+  const entry = machines.find(machine => machine.id === id);
+  const spec = Object.hasOwn(definitions, id) ? definitions[id] : null;
+  const root = createRoot(document.getElementById('workshop'));
+  root.render(entry ? (spec ? <Workshop entry={entry} spec={spec}/> : <Inspection entry={entry}/>)
+    : <div className="topbar">{back}Machine unavailable</div>);
+  return () => root.unmount();
+}

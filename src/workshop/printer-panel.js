@@ -132,7 +132,7 @@ export class PrinterPanel {
       });
     const heater = (key, max) => () => this.go('adjust', 4, { key, max, value: p[key] });
     const jog = (id, dir) => () => {
-      if (p.printing || p.calibration) return this.notice('Motion locked');
+      if (p.motionLocked) return this.notice('Motion locked');
       p.jog(id, dir);
     };
     const feed = direction => () => {
@@ -198,7 +198,7 @@ export class PrinterPanel {
         button(144, 17, 15, '◀', jog('X', -1));
         button(175, 17, 15, '▶', jog('X', 1));
         button(159, 17, 16, '⌂', () => {
-          if (p.printing || p.calibration) return this.notice('Motion locked');
+          if (p.motionLocked) return this.notice('Motion locked');
           for (const id of ['X', 'Y', 'Z']) p.move(id, 0);
         });
         text(107, 17, 12, 'E');
@@ -239,6 +239,7 @@ export class PrinterPanel {
       text(25, 35, 70, nozzle);
       if (feedStatus) text(25, 49, 70, feedStatus);
       const load = enabled => () => {
+        if (p.hardwareError) return this.notice(p.hardwareError);
         if (p.printing) return this.notice('Pause before feeding');
         if (p.feeding || p.calibration) return this.notice('Printer busy');
         this.retry = enabled;
@@ -274,7 +275,7 @@ export class PrinterPanel {
         [
           'Calibration',
           idle(() =>
-            p.started || p.occupied
+            p.hardwareError ? this.notice(p.hardwareError) : p.started || p.occupied
               ? this.notice('Clear plate first')
               : this.confirm('Calibrate? ~26 min', () => {
                   p.park();
@@ -404,6 +405,7 @@ export class PrinterPanel {
     this.row = -1;
   }
   press(key) {
+    if (!this.p.powered) return;
     const asleep = this.asleep;
     this.wake();
     if (asleep) return;
@@ -475,6 +477,7 @@ export class PrinterPanel {
     else if (right && rows[this.row].w > 110) rows[this.row].run();
   }
   tap(x, y) {
+    if (!this.p.powered) return;
     const asleep = this.asleep;
     this.wake();
     if (asleep) return;

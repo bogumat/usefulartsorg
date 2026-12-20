@@ -19,6 +19,12 @@ export function actionHint({ kind, component, mode, laser, stud, machine }, view
     return [spec.name, component.active ? 'Click to inspect · Drag to adjust' : 'Click to measure the bar'];
   }
   switch (kind) {
+    case 'camera': return ['Chamber camera', 'Click to monitor the print'];
+    case 'mains': return ['Rear power switch',component.powered ? 'Click to switch off' : 'Click to switch on'];
+    case 'lamp': return ['Chamber light', component.powered ? 'Click to turn '+(component.lamp ? 'off' : 'on') : 'Power off'];
+    case 'cover': return ['Magnetic front cover', component.coverOff ? 'Click to refit' :
+      component.printing ? 'Click to pause and remove' : 'Click to remove · Drag to move head'];
+    case 'sheet': return ['Textured PEI plate',component.sheetError || (component.sheetOff ? 'Click to refit' : 'Click to remove')];
     case 'display': return ['P1P display','Click to toggle close-up'];
     case 'lcd': return ['P1P display',view==='Display' ? 'Select a menu or control' : 'Click to inspect'];
     case 'printerKey': return [component.key==='Pad' ? 'Direction pad' : component.key, 'Press button'];
@@ -34,8 +40,9 @@ export function actionHint({ kind, component, mode, laser, stud, machine }, view
       if (laser && spec.id==='X') return laser.focusLoose?['Module height','Drag up or down']:['Laser head','Drag in X and Y · Click for head view'];
       return [spec.id + ' · ' + spec.name, laser ? 'Drag to move · Click for head view' : 'Drag to move · Click to toggle print view'];
     case 'spool': return ['Slot ' + (component.index + 1) + ' · ' + component.label, 'Click to feed this filament'];
+    case 'purge': return ['Purge curl ' + component.id, 'Drag to move · Scroll while holding to lift · Click to inspect'];
     case 'part': return [component.stock.spec.material + ' · ' + (component.stock.spec.label ?? 'Part') + ' ' + component.id, 'Drag to move · Click to inspect or delete'];
-    case 'plate': return ['Spring steel plate','Drag the front edge up to release the print'];
+    case 'plate': return ['Spring steel plate',component.done ? 'Drag up to flex · Click to '+(component.sheetOff?'refit':'remove') : 'Drag the front edge up to release the print'];
     case 'indicator': return [spec.name, 'Drag across or up · Click to zero'];
     case 'collar': return ['Stand collar', 'Drag up or down along the post'];
     case 'arm': return ['Indicator arm', 'Drag to position · Click to lift or seat'];

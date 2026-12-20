@@ -2,6 +2,8 @@
   --eva-mono: 'Share Tech Mono', monospace;
   --eva-telop: 'Barlow Condensed', sans-serif;
   --eva-display: 'League Gothic', Impact, sans-serif;
+  --bar-height: clamp(58px, 8.8dvh, 82px);
+  --bar-edge: clamp(14px, 1.65vw, 30px);
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -9,7 +11,7 @@
 body, h1, h2, p, fieldset, input { margin: 0; }
 .workshop {
   --line: rgb(240 135 36 / 36%);
-  --edge: clamp(14px, 1.65vw, 30px);
+  --edge: var(--bar-edge);
   --gap: clamp(10px, 2dvh, 21px);
   height: 100dvh;
   font: 16px/1.15 var(--eva-mono);
@@ -37,8 +39,14 @@ button:disabled { opacity: .42; cursor: default; }
   background: var(--eu-bg);
   border-bottom: 1px solid var(--line);
   padding: 0 var(--edge);
-  min-height: clamp(58px, 8.8dvh, 82px);
+  min-height: var(--bar-height);
+  padding-left: calc(var(--edge) + 44px);
   gap: var(--edge);
+}
+.music {
+  position: absolute;
+  left: calc(var(--bar-edge) - 8px);
+  top: calc((var(--bar-height) - 44px) / 2);
 }
 .back { text-decoration: none; color: var(--eu-accent); padding-inline: 0; font-size: 17px; }
 .back span { font: 24px/1 system-ui; }
@@ -176,12 +184,51 @@ aside { flex: none; width: var(--panel-width); border-left: 1px solid var(--line
   .workspace { --slide: 0s; }
 }
 fieldset { border: none; padding: 0; min-width: 0; display: flex; flex-direction: column; min-height: 100%; }
-section { padding: var(--gap) var(--edge); }
+section { padding: var(--gap) var(--edge); container-type: inline-size; }
 section + section { border-top: 1px solid var(--line); }
 .row { gap: 8px; }
 .section-title { margin-bottom: 10px; }
-.section-title > :last-child { margin-left: auto; }
+.sheet .section-title > button { margin-left: auto; }
 h2 { font-size: 25px; color: var(--eu-accent); }
+aside .section-title h2 {
+  flex: 1;
+  min-width: 0;
+  font: 700 18px/1.1 var(--eva-telop);
+  letter-spacing: .065em;
+}
+.section-title .section-toggle {
+  width: 100%;
+  min-height: 30px;
+  justify-content: flex-start;
+  gap: 7px;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  touch-action: manipulation;
+}
+.section-toggle svg { flex: none; transition: transform 150ms ease; }
+.section-toggle[aria-expanded=true] svg { transform: rotate(90deg); }
+.section-name { flex: none; }
+.section-readout { margin-left: auto; letter-spacing: normal; display: flex; text-align: right; }
+.section-readout .status { white-space: normal; }
+.section-toggle:enabled:is(:hover, :active, :focus-visible) { background: none; color: var(--eu-ink); }
+.section-actions { flex: none; }
+.workspace aside section[data-collapsed] { padding-block: 6px; }
+.workspace aside section[data-collapsed] .section-title { margin-bottom: 0; }
+@container (max-width: 295px) {
+  aside .section-title h2 { font-size: 17px; letter-spacing: .045em; }
+  .section-title, .section-title .section-toggle { gap: 5px; }
+  .section-actions .rocker button { padding-inline: 4px; }
+  .section-readout .rpm { font-size: 16px; }
+  .section-readout small { font-size: 13px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .section-toggle svg { transition: none; }
+}
 .setting { color: #dfd1c4; font-size: 15px; }
 .axis-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); gap: 12px; }
 .axis { min-width: 0; }
@@ -245,12 +292,10 @@ input[type=range]::-moz-range-thumb { width: 6px; height: 18px; background: var(
 }
 .axis-track:is(:hover, :focus-within)::after { border-right-color: var(--eu-ink); }
 .pitch { font-size: 13px; margin-top: 9px; }
-.rpm { margin-left: auto; color: var(--eu-ink); font-size: 21px; }
-.section-title > .power { margin-left: 6px; min-width: 75px; }
+.rpm { color: var(--eu-ink); font: 18px/1 var(--eva-mono); }
+.section-actions .power { min-width: 75px; }
 .power span { font: 16px/1 sans-serif; }
 .power[aria-checked=true] { color: var(--eu-mint); border-color: var(--eu-mint); background: #0b2117; }
-.section-title:has(.rocker) { gap: 5px; }
-.section-title:has(.rocker) .rpm { font-size: 19px; white-space: nowrap; }
 .rocker { display: flex; }
 .rocker button { padding-inline: 6px; font-size: 14px; }
 .rocker button + button { margin-left: -1px; }
@@ -292,7 +337,7 @@ input[type=range]::-moz-range-thumb { width: 6px; height: 18px; background: var(
 .stock-actions .row { margin-left: auto; width: 72%; gap: 5px; }
 .stock-actions button { flex: 1; padding-inline: 3px; font-size: 14px; }
 .pass { margin-top: auto; background: #140c07; }
-.pass button { flex: 1; min-height: 38px; }
+.pass button:where(:not(.section-toggle)) { flex: 1; min-height: 38px; }
 .pass .primary { flex: 2; font-size: 17px; }
 .pass-status { justify-content: space-between; margin-bottom: 10px; }
 .pass .brush { flex: none; min-height: 24px; margin-block: -4px; padding: 2px 5px; font-size: 13px; color: var(--eu-accent); }
@@ -328,11 +373,12 @@ dialog::backdrop { background: #040203db; }
 @media (max-height: 735px) {
   .workshop { --gap: 10px; }
   .section-title { margin-bottom: 6px; }
-  .pass button { min-height: 34px; }
+  .pass button:where(:not(.section-toggle)) { min-height: 34px; }
 }
 @media (max-width: 740px) {
-  .workshop { --edge: 12px; --gap: 14px; height: auto; }
-  .workspace { display: block; --full-height: calc(100svh - clamp(58px, 8.8dvh, 82px)); }
+  :root { --bar-edge: 12px; }
+  .workshop { --gap: 14px; height: auto; }
+  .workspace { display: block; --full-height: calc(100svh - var(--bar-height)); }
   .topbar { gap: 10px; }
   .identity { padding-left: 10px; }
   h1 { font-size: clamp(19px, 5.5vw, 27px); }
@@ -340,7 +386,7 @@ dialog::backdrop { background: #040203db; }
   .utilities { gap: 4px; }
   .utilities button { min-width: 28px; padding-inline: 6px; font-size: 13px; }
   .scene { position: sticky; z-index: 2; top: 0; height: clamp(255px, 49svh, 590px); border-bottom: 1px solid var(--line); }
-  .scene.inspection { height: calc(100svh - clamp(58px, 8.8dvh, 82px)); }
+  .scene.inspection { height: calc(100svh - var(--bar-height)); }
   .footnote { display: none; }
   .workspace .scene { transition: height var(--slide); }
   .workspace[data-controls-open=false] .scene { height: var(--full-height); }
@@ -372,9 +418,14 @@ dialog::backdrop { background: #040203db; }
   .enclosure span { display: none; }
   .enclosure > div button { justify-content: center; padding-inline: 2px; }
 }
+@media (max-width: 415px) {
+  .topbar { padding-left: 48px; gap: 7px; }
+  .back { font-size: 13px; }
+  .identity { padding-left: 6px; }
+}
 @media (max-width: 370px) {
   .topbar { gap: 6px; }
-  .back { font-size: 12px; }
+  .back { font-size: 0; gap: 0; min-width: 26px; }
   .identity { border: 0; padding: 0; }
   .utilities button { padding-inline: 4px; }
   .viewbar button { font-size: 12px; }
@@ -403,7 +454,7 @@ dialog::backdrop { background: #040203db; }
   box-shadow: 0 0 0 1px #031d14, inset 0 0 0 1px #031d14;
 }
 /* Keep the machine framing fixed while its controls are out of use. */
-.scene:has(.part-actions) > :is(.viewbar, .footnote, .cnc-controls, .gauge-controls, .enclosure),
+.scene:has(.part-actions) > :is(.viewbar, .footnote, .cnc-controls, .gauge-controls, .enclosure, .printer-hardware),
 .scene:has(.part-actions) .inspect-control { visibility: hidden; }
 .part-actions, .part-readout {
   position: absolute;
@@ -454,7 +505,9 @@ dialog::backdrop { background: #040203db; }
 .printer-jog button { padding-inline: 9px; }
 .spools button { flex: 1; padding-inline: 4px; font: 17px var(--eva-mono); }
 .spools span { width: 22px; height: 16px; box-shadow: inset 0 0 0 1px #ffffff29; }
-.filament select { width: min(62%, 175px); }
+.filament .section-title h2 { min-width: max-content; }
+.filament .section-actions { flex: 0 1 175px; min-width: 0; }
+.filament select { width: 100%; }
 .filament-palette {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -513,7 +566,8 @@ dialog::backdrop { background: #040203db; }
 .time-scale input { min-width: 0; }
 .time-scale output { flex: 0 0 100px; white-space: nowrap; text-align: right; color: var(--eu-mint); font: 15px var(--eva-mono); }
 .temperatures { margin-top: 10px; font: 14px var(--eva-mono); color: var(--eu-muted); justify-content: space-between; }
-.printer-job .clear-waste { width: 100%; margin-top: 8px; min-height: 29px; }
+.waste-controls { margin-top: 8px; }
+.waste-controls button { flex: 1; min-height: 29px; padding-inline: 4px; }
 .lcd-keys { justify-content: center; padding: 6px var(--edge) var(--edge); }
 .lcd-keys button { min-width: 38px; min-height: 36px; font: 16px var(--eva-mono); }
 .scene:has(.lcd-keys) .world { margin-bottom: 0; }
@@ -525,8 +579,7 @@ dialog::backdrop { background: #040203db; }
 }
 
 /* Sliced printer jobs */
-.printer-job .section-title h2 { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.printer-job .section-title small, .printer-job .parts-button { flex: none; }
+.printer-job .section-name { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
 .printer-job .parts-button { min-height: 26px; }
 .printer-job .pass-status small { flex: none; white-space: nowrap; }
 .printer-job .pass-status { gap: 4px; }
@@ -550,9 +603,8 @@ dialog::backdrop { background: #040203db; }
 
 /* Sherline program and toolpath */
 .gcode { padding-block: 12px; }
-.gcode h2 { margin-right: auto; }
-.gcode .program-title button { flex: none; min-height: 28px; font-size: 14px; padding: 4px 5px; letter-spacing: .02em; }
-.program-strip { margin: 9px 0; }
+.gcode .section-actions button { flex: none; min-height: 28px; font-size: 14px; padding: 4px 5px; letter-spacing: .02em; }
+.program-strip { margin-bottom: 9px; }
 .gcode .program-file { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; }
 .gcode .program-thumb { flex: none; width: 70px; height: 52px; flex-direction: column; gap: 1px; padding: 2px; }
 .program-thumb svg { width: 59px; height: 31px; color: var(--eu-mint); }
@@ -563,8 +615,8 @@ dialog::backdrop { background: #040203db; }
 .usb-picker select { margin-top: 4px; min-height: 28px; width: 100%; padding: 2px 4px; }
 .usb-picker select:disabled { opacity: 1; cursor: default; }
 .usb-empty { flex: 1; min-height: 52px; display: flex; align-items: center; font-size: 14px; color: var(--eu-muted); }
-.gcode .program-title { flex-wrap: wrap; gap: 5px; }
-.gcode .program-title .usb-eject { color: var(--eu-mint); }
+.gcode .section-actions { gap: 5px; }
+.gcode .usb-eject { color: var(--eu-mint); }
 .usb-picker .program-time { flex: none; margin-left: auto; color: var(--eu-muted); }
 .gcode .time-scale { margin-bottom: 7px; }
 .gcode .status { font-size: 13px; overflow-wrap: anywhere; }
@@ -603,9 +655,7 @@ dialog::backdrop { background: #040203db; }
 .workspace:has(.laser-run) aside { --gap: clamp(7px, 1.35dvh, 16px); }
 .workspace:has(.laser-run) aside fieldset fieldset { min-height: 0; }
 .workspace:has(.laser-run) .section-title { margin-bottom: 7px; }
-.workspace:has(.laser-run) aside button { min-height: 29px; padding: 4px 8px; }
-.laser-setup .section-title h2 { margin-right: auto; }
-.laser-setup .section-title button { margin-left: 0; }
+.workspace:has(.laser-run) aside button:not(.section-toggle) { min-height: 29px; padding: 4px 8px; }
 .laser-stock select:first-child, .laser-art select, .laser-art > div { flex: 1; min-width: 0; }
 .laser-measure { margin-top: 5px; justify-content: space-between; }
 .laser-measure button { color: var(--eu-accent); }
@@ -626,7 +676,6 @@ dialog::backdrop { background: #040203db; }
 .laser-toggles select { flex: 1.4; font-size: 14px; }
 .laser-run.pass { margin-top: 0; }
 .laser-run.pass progress { margin: 8px 0; }
-.laser-run .pass-status { margin-bottom: 7px; }
 .laser-axes .axis-track { height: clamp(58px,10dvh,105px); }
 .laser-origin { margin-top: 7px; }
 @media(max-height: 835px) {
@@ -646,3 +695,28 @@ dialog::backdrop { background: #040203db; }
 .laser-measure button:first-of-type:not(:last-of-type) { color: var(--eu-mint); }
 .laser-feed { margin-top: 8px; font-size: 14px; color: var(--eu-muted); }
 .laser-feed .numeric { flex: 1; min-width: 0; padding: 3px; border-color: var(--line); }
+
+.printer-hardware {
+  justify-content: center;
+  padding: 6px 10px var(--edge);
+  color: var(--eu-muted);
+  font: 14px/1.1 var(--eva-mono);
+  text-transform: uppercase;
+}
+.printer-hardware [data-live=true] { color: var(--eu-mint); }
+.printer-hardware [data-live=false] { color: var(--eu-accent); }
+.world[data-monitor] { background: #0b0e0e; }
+.world[data-monitor] canvas { cursor: default; }
+@media (max-width: 740px) {
+  .scene:has(.printer-hardware) .world { margin-bottom: 0; }
+  .printer-hardware { font-size: 12px; padding: 3px 10px 6px; gap: 5px; }
+  .printer-hardware button { font-size: 13px; padding-inline: 6px; white-space: nowrap; }
+  .printer-hardware span { min-width: 0; overflow-wrap: anywhere; }
+}
+/* The folding controls handle occupies the centre of the bottom edge. */
+@media (min-width: 641px) and (max-width: 740px) {
+  .printer-hardware { justify-content: flex-start; max-width: calc(50% - 54px); }
+}
+@media (max-width: 640px) {
+  .scene:has(.printer-hardware) { padding-bottom: 36px; min-height: 295px; }
+}

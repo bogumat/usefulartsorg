@@ -59,6 +59,7 @@ export function createPartInspection(renderer, scene, workshop, redraw) {
   }
   return {
     get active() { return !!source; },
+    dispose() { orbit.dispose(); },
     show(mesh, piece) {
       release();
       source = mesh;
@@ -78,12 +79,12 @@ export function createPartInspection(renderer, scene, workshop, redraw) {
       surface.visible = true;
       surface.position.copy((source.boundingSphere ?? source.geometry.boundingSphere).center).negate();
       pivot.add(surface);
-      if (stock.innerRadius) {
+      if (stock?.innerRadius) {
         surface.add(ring);
         section(Math.round(stock.nx / 2));
       }
       orbit.reset();
-      if (!stock.innerRadius) {
+      if (stock && !stock.innerRadius) {
         // Start above the engraved face, with a little of the cut edge visible.
         eye.position.set(0, 1, .34).setLength(1500);
         eye.zoom = 1.4;

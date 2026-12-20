@@ -10,7 +10,7 @@ export function bindDisplay(printer, node, control) {
   for (const key of ['OK', 'Pause', 'Back', 'Pad']) {
     control(node('Key' + key), 'printerKey', { key, panel });
   }
-  if (typeof document === 'undefined') return () => {};
+  if (typeof document === 'undefined') return () => { node('StillLCD').visible = printer.powered; };
   node('StillLCD').visible = false;
   const canvas = document.createElement('canvas');
   canvas.width = 768;
@@ -83,6 +83,8 @@ export function bindDisplay(printer, node, control) {
   }
   let last;
   return () => {
+    glass.visible = printer.powered;
+    if (!printer.powered) return;
     const { rows, ink } = panel.content;
     const key = JSON.stringify([panel.tab, panel.row, panel.asleep, rows, ink]);
     if (key === last) return;

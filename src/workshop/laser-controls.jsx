@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { media, heatLoad, recipe } from './laser.js';
 import { artwork, layout, svgPaths, anchorPoint } from './laser-paths.js';
 import { TimeLapse } from './time-lapse.jsx';
+import { ControlSection } from './control-section.jsx';
 import { clock } from './print-profile.js';
 import { clamp } from './mechanics.js';
 
@@ -58,11 +59,10 @@ export function LaserControls({model,redraw,inspect,select,view,AxisColumn}) {
     } catch(e) {setError(e.message);}
   }
   return <>
-    <section className="laser-setup">
-      <div className="row section-title"><h2>Workpiece</h2>
+    <ControlSection className="laser-setup" title="Workpiece" actions={<>
         <button disabled={!model.onBed} onClick={()=>inspect(model.onBed)}>Inspect</button>
         {!!parts.items.length && <button onClick={()=>inspect(parts.items.at(-1))}>Parts · {parts.items.length}</button>}
-      </div>
+      </>}>
       <div className="row laser-stock">
         <select aria-label="Stock" value={sheet.material} disabled={running} onChange={e=>{model.load(e.target.value);redraw();}}>
           {Object.entries(media).map(([key,m])=><option key={key} value={key} disabled={!model.replacement(key)}>{m.name}</option>)}
@@ -86,13 +86,13 @@ export function LaserControls({model,redraw,inspect,select,view,AxisColumn}) {
         <button disabled={!space} title={space?'Add another blank of the same size':'Move the stock away from the centre to make room'}
           onClick={arrange(()=>model.addSheet())}>+ Add blank</button>
       </div>}
-    </section>
-    <section className="laser-path">
-      <fieldset disabled={locked}>
-        <div className="row section-title"><h2>Job</h2><div className="rocker" role="group" aria-label="Operation">
-          {['Engrave','Cut','Both'].map(mode=><button key={mode} aria-pressed={s.mode===mode}
+    </ControlSection>
+    <ControlSection className="laser-path" title="Job" actions={
+        <div className="rocker" role="group" aria-label="Operation">
+          {['Engrave','Cut','Both'].map(mode=><button key={mode} disabled={locked} aria-pressed={s.mode===mode}
             onClick={act(()=>s.mode=mode)}>{mode}</button>)}
-        </div></div>
+        </div>}>
+      <fieldset disabled={locked}>
         <div className="row laser-art">
           <Preview settings={s} anchor={model.anchor}/>
           <div>
@@ -174,13 +174,12 @@ export function LaserControls({model,redraw,inspect,select,view,AxisColumn}) {
           <output>+{s.lift.toFixed(1)} mm</output>
         </div>}
       </fieldset>
-    </section>
-    <section className="pass laser-run">
+    </ControlSection>
+    <ControlSection title="Run" className="pass laser-run"
+      readout={<span className="status" data-ready={model.ready&&!running}>{model.status}</span>}
+      actions={<small>{program?Math.floor(model.progress*100)+'% · '+clock((program.duration-model.elapsed)/model.timeScale):model.spec.laser.watts+' W diode'}</small>}>
       <TimeLapse label="Laser time-lapse" speeds={[1,2,5,10,25,50,100]} value={model.timeScale} onChange={change(model,'timeScale')}/>
       <progress aria-label="Job progress" value={model.progress} max={1}/>
-      <div className="row pass-status"><div className="status" data-ready={model.ready&&!running}>{model.status}</div>
-        <small>{program?Math.floor(model.progress*100)+'% · '+clock((program.duration-model.elapsed)/model.timeScale):model.spec.laser.watts+' W diode'}</small>
-      </div>
       <div className="row">
         {model.taken?<button className="primary" onClick={act(()=>model.load(sheet.material,sheet.height))}>New blank</button>
         :program?.frame?<button className="primary" onClick={act(()=>model.endJob())}>Stop frame</button>
@@ -193,9 +192,8 @@ export function LaserControls({model,redraw,inspect,select,view,AxisColumn}) {
         <button className="power" role="switch" aria-label="Machine power" aria-checked={model.powered}
           onClick={act(()=>model.switchPower())}>{model.powered?'On':'Off'}</button>
       </div>
-    </section>
-    <section className="laser-axes">
-      <div className="row section-title"><h2>Axes</h2><small>430 × 348 mm</small></div>
+    </ControlSection>
+    <ControlSection className="laser-axes" title="Axes" readout={<small>430 × 348 mm</small>}>
       <fieldset disabled={!model.adjustable}>
         <div className="axis-columns">
           {Object.values(model.axes).map(axis=><AxisColumn key={axis.spec.id} {...{axis,model,redraw}} inches={false}/>)}
@@ -211,7 +209,7 @@ export function LaserControls({model,redraw,inspect,select,view,AxisColumn}) {
           <output>{s.frameSpeed} mm/s</output>
         </div>
       </fieldset>
-    </section>
+    </ControlSection>
   </>;
 }
 

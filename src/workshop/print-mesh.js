@@ -11,6 +11,7 @@ function strands(part) {
   const material = new MeshStandardMaterial({ roughness:.43 });
   const mesh = new InstancedMesh(geometry,material,ends.length);
   mesh.name = 'Printed ' + piece.key;
+  mesh.castShadow = mesh.receiveShadow = true;
   mesh.count = 0;
   mesh.visible = false;
   mesh.boundingBox = new Box3(new Vector3((minX-maxX)/2,piece.bottom,(minY-maxY)/2),

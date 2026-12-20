@@ -1,5 +1,6 @@
-import { CanvasTexture, Group, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace, Vector3 } from '../three.js';
+import { CanvasTexture, Group, InstancedMesh, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace, Vector3 } from '../three.js';
 import { clamp, mm } from './mechanics.js';
+import { printerBench, purge } from './purge.js';
 
 // The machine frame is in metres, the loose pieces and supports in mm.
 function mat(width,depth,centreX,centreZ) {
@@ -83,10 +84,31 @@ export function createPartHandling(machine, rig, scene, camera, canvas) {
   rig.base.getWorldQuaternion(space.quaternion);
   space.scale.setScalar(mm);
   scene.add(space);
-  const [width,depth,centreX,centreZ] = machine.spec.laser ? [920,960,0,130] : machine.spec.ams ? [1040,960,0,105] :
+  const [width,depth,centreX,centreZ] = machine.spec.laser ? [920,960,0,130] : machine.spec.ams ? printerBench :
     machine.spec.cnc ? [820,700,55,120] : [680,460,0,40];
   const pad = mat(width,depth,centreX,centreZ), shade = shadowMap(), shadows = new Map();
   space.add(pad);
+  // Keep a whole AMS job's worth of small contact shadows in one draw.
+  const shadowPose = space.matrix.clone();
+  let curlShadows;
+  function shadePile(curls) {
+    if (!curlShadows || curlShadows.instanceMatrix.count < curls.length) {
+      const plane = curlShadows?.geometry ?? new PlaneGeometry(16,16).rotateX(-Math.PI/2);
+      const material = curlShadows?.material ?? new MeshBasicMaterial({
+        map:shade, transparent:true, depthWrite:false, toneMapped:false, opacity:.86,
+      });
+      curlShadows?.removeFromParent();
+      curlShadows?.dispose();
+      curlShadows = new InstancedMesh(plane,material,Math.max(32,curls.length*2));
+      curlShadows.frustumCulled = false;
+      space.add(curlShadows);
+    }
+    curlShadows.count = 0;
+    for (const p of curls) if ((p.y < 12 || p === machine.heldCurl) && rig.partMesh(p)?.visible) {
+      curlShadows.setMatrixAt(curlShadows.count++,shadowPose.makeTranslation(p.x,0,p.z));
+    }
+    curlShadows.instanceMatrix.needsUpdate = true;
+  }
   const marker = document.createElement('div');
   marker.className = 'part-grip';
   marker.hidden = true;
@@ -94,6 +116,12 @@ export function createPartHandling(machine, rig, scene, camera, canvas) {
   let drag;
   function grab(action) {
     const { component: part, local, point } = action;
+    if (action.kind === 'purge') {
+      if (!machine.grabCurl(part)) return;
+      drag = { part, local, point:new Vector3(part.x,part.y,part.z), lift:Math.min(part.y+2,purge.maxLift), curl:true };
+      canvas.style.cursor = 'grabbing';
+      return;
+    }
     const inset = machine.stock && machine.axes.Y &&
       Math.abs(part.position[1]-machine.process.stockOrigin(machine)[1]) < 1;
     const { length, width, height, diameter } = part.stock.spec;
@@ -109,8 +137,11 @@ export function createPartHandling(machine, rig, scene, camera, canvas) {
     drag = hold;
     canvas.style.cursor = 'grabbing';
   }
+  function holding() {
+    return drag && (drag.curl ? machine.heldCurl : parts.grip?.part) === drag.part;
+  }
   function move(dx, dy) {
-    if (!drag || parts.grip?.part !== drag.part) return;
+    if (!holding()) return;
     const { point, margin, start, floor } = drag;
     drag.dx = dx;
     drag.dy = dy;
@@ -126,6 +157,10 @@ export function createPartHandling(machine, rig, scene, camera, canvas) {
     // Project the intended landing spot onto the reachable surface under
     // the cursor. Ease down as the piece moves past the table edge.
     const x0 = point.x+delta.x, z0 = point.z+delta.z;
+    if (drag.curl) {
+      machine.moveCurl(x0,drag.lift,z0);
+      return;
+    }
     let lo = 0, hi = Math.max(0,start);
     for (let i=0; i<8; i++) {
       const h = (lo+hi)/2;
@@ -140,18 +175,21 @@ export function createPartHandling(machine, rig, scene, camera, canvas) {
   }
   function lift(delta) {
     if (!drag) return;
-    drag.lift = clamp(drag.lift+delta,-420,880);
+    drag.lift = drag.curl ? clamp(drag.lift+delta*.3,purge.radius,purge.maxLift) : clamp(drag.lift+delta,-420,880);
     move(drag.dx,drag.dy);
   }
   function drop(finish = false) {
     if (!drag && !parts.grip?.finishing) return;
-    parts.drop(finish);
+    if (drag?.curl) machine.dropCurl();
+    else parts.drop(finish);
     drag = null;
     marker.hidden = true;
     canvas.style.cursor = '';
   }
-  function update(cabinet) {
-    pad.visible = !!parts.items.length && !cabinet;
+  function update(cabinet, purges) {
+    pad.visible = !!(purges || parts.items.length || machine.sheetOff || machine.sheetMoving) && !cabinet;
+    if (pad.visible && machine.waste?.length) shadePile(machine.waste);
+    else if (curlShadows) curlShadows.count = 0;
     for (const [part,shadow] of shadows) {
       if (parts.items.includes(part)) continue;
       shadows.delete(part);
@@ -179,7 +217,7 @@ export function createPartHandling(machine, rig, scene, camera, canvas) {
       shadow.material.opacity = .84/(1+distance*.016);
     }
     if (!drag) return;
-    if (parts.grip?.part !== drag.part) { drop(); return; }
+    if (!holding()) { drop(); return; }
     const point = rig.partMesh(drag.part).localToWorld(drag.local.clone()).project(camera);
     marker.hidden = false;
     marker.style.left = (1+point.x)*50+'%';

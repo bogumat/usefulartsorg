@@ -1,10 +1,8 @@
 import {
   BufferGeometry,
-  BoxGeometry,
   CatmullRomCurve3,
   DoubleSide,
   Float32BufferAttribute,
-  DirectionalLight,
   Mesh,
   MeshStandardMaterial,
   SphereGeometry,
@@ -15,7 +13,8 @@ import {
 import { around, plateAngle, plateRise, printPoint, segments } from './printer.js';
 import { bindSlicedPrint } from './print-mesh.js';
 import { bindParts } from './part-mesh.js';
-import { plateBoxes } from './parts.js';
+import { cableSocket, ptfeHeight } from './p1p-dimensions.js';
+import { bindHardware, bindPlate, chamberMonitor } from './printer-hardware.js';
 import { filamentLabel, filamentTypes } from './filament.js';
 import { mm } from './mechanics.js';
 import { box, mesh, mount } from './tooling.js';
@@ -131,52 +130,6 @@ function finishedPrint({ palette, runs, end }) {
   return new Mesh(geometry, palette.map(f => plastic(f)));
 }
 
-// Keep the heatbed and its Z drive still. Only the spring sheet, the
-// lettering on its top face and the attached print bend up at the front.
-function bindPlate(bed, printer, control) {
-  let sheet, ink;
-  bed.traverse(o => {
-    if (o.material?.name === 'Textured PEI') sheet = o;
-    if (o.material?.name === 'ABS') ink = o;
-  });
-  const root = mount(bed,'Spring plate');
-  const [steel,tab] = plateBoxes.map(([x,y,z,w,h,d],i) =>
-    mesh(root,sheet.material,new BoxGeometry(w,h,d,1,1,i ? 2 : 48),x,y,z));
-  const edge = box(root,sheet.material,0,0,125,254,13,26);
-  edge.layers.set(1);
-  control(edge,'plate',printer);
-  control(tab,'plate',printer);
-  // Lettering and the bed mouldings are batched together in the GLB.
-  const bends = [steel,tab,ink].map(object => {
-    const attr = object.geometry.attributes.position;
-    const scale = object === ink ? 1/mm : 1;
-    const points = [];
-    for (let i=0; i<attr.count; i++) {
-      const y = (attr.getY(i)*object.scale.y+object.position.y)*scale;
-      const z = (attr.getZ(i)*object.scale.z+object.position.z)*scale;
-      if (object !== ink || (y > -.2 && z > 112))
-        points.push([i, attr.getY(i), plateRise(1,z)/(scale*object.scale.y)]);
-    }
-    return lift => {
-      for (const [i,origin,slope] of points) attr.setY(i,origin+lift*slope);
-      attr.needsUpdate = true;
-      if (object !== ink) object.geometry.computeVertexNormals();
-      object.geometry.computeBoundingSphere();
-    };
-  });
-  let previous = 0;
-  return () => {
-    const lift = printer.plateLift;
-    root.visible = printer.canFlex || lift > 0;
-    sheet.visible = !root.visible;
-    edge.visible = printer.canFlex;
-    if (lift === previous) return;
-    previous = lift;
-    edge.position.y = plateRise(lift,125);
-    for (const bend of bends) bend(lift);
-  };
-}
-
 // Connect successive turns, revealing only the portion already laid down.
 function samplePrint(bed, printer) {
   const geometry = vaseGeometry();
@@ -262,7 +215,7 @@ function feedLoop(base, printer) {
     lastX = x;
     lastZ = z;
     const v = (...a) => new Vector3(...a);
-    const start = v(x, 428, z),
+    const start = v(x, ptfeHeight, z),
       end = v(-138, 440, -199);
     // Take up slack with an outward bow as the carriage nears the back.
     const loop = bow => [
@@ -286,7 +239,7 @@ function feedLoop(base, printer) {
     const guide = loop((lo + hi) / 2);
     filament(guide);
     const paired = guide.slice(2, 5).map(p => p.clone().add(v(0, -6, 0)));
-    cable([v(x - 13, 423, z - 23), v(x - 12, 457, z - 21), ...paired, v(-44, 466, -180), v(-59, 439, -189)]);
+    cable([v(x + cableSocket[0], cableSocket[1], z + cableSocket[2]), v(x - 12, 457, z - 21), ...paired, v(-44, 466, -180), v(-59, 439, -189)]);
     clips.forEach((clip, i) => {
       clip.position.copy(guide[i + 2]);
       clip.position.y -= 3;
@@ -374,18 +327,33 @@ function manualStrands(bed, printer) {
   };
 }
 
-function purgeMesh(base, printer) {
-  const group = mount(base, 'Purge waste');
-  const path = Array.from({ length: 161 }, (_, i) => {
-    const a = i * 0.58,
-      r = (3.5 + 1.05 * Math.sin(2.6 * a)) * Math.min(i / 11, 1);
-    return new Vector3(r * Math.sin(a), i / 18 - 4.5 + Math.sin(3.2 * a) * 0.65, r * Math.cos(a));
+// Keep each winding inside the same contact envelope used in the chute.
+function curlGeometry(phase) {
+  const path = Array.from({length:241}, (_,i) => {
+    const a = i*(.275+.014*Math.sin(phase)), h = i/120-1;
+    const y = 4.6*h + (1-h*h)*(.8*Math.sin(1.17*a+phase)+.4*Math.sin(2.3*a));
+    const r = Math.sqrt((purge.radius-.32)**2-y*y)*(.79+.2*Math.sin(1.63*a+phase));
+    return new Vector3(r*Math.sin(a),y,r*Math.cos(a));
   });
-  const strand = new TubeGeometry(new CatmullRomCurve3(path), 250, 0.39, 6);
+  const strand = new TubeGeometry(new CatmullRomCurve3(path),480,.31,8);
+  // Close both cut ends, visible when the strand fills the inspector.
+  const indices = Array.from(strand.index.array);
+  const end = strand.attributes.position.count-9;
+  for (let i=1; i<7; i++) indices.push(0,i+1,i,end,end+i,end+i+1);
+  strand.setIndex(indices);
+  strand.computeBoundingSphere();
+  return strand;
+}
+
+function purgeMesh(base, printer, targets) {
+  const group = mount(base, 'Purge waste');
+  const strand = curlGeometry(0);
   const growing = mesh(group, plastic(printer.filament), strand.clone(), purge.x, purge.tip - 5, purge.z);
-  const pieces = new Map();
-  let last;
-  return () => {
+  const pieces = new Map(), shapes = [strand];
+  // An invisible pick surface fills the gaps between the fine strands.
+  const grip = new SphereGeometry(purge.radius,12,8);
+  let last, pile;
+  function update() {
     const swap = printer.run?.purgeFraction(printer.fraction);
     const fraction = swap || printer.prime/purge.duration;
     growing.visible = fraction > 0 && fraction < 1 && printer.overtravel > 0;
@@ -396,23 +364,39 @@ function purgeMesh(base, printer) {
         growing.material.dispose();
         growing.material = plastic(last);
       }
-      growing.geometry.setDrawRange(0, 36 * Math.ceil(250 * fraction));
+      growing.geometry.setDrawRange(0, 3 * Math.ceil(strand.index.count * fraction / 3));
       growing.position.y = purge.tip - 4.5;
       growing.rotation.z = Math.PI;
     }
-    for (const [p, object] of pieces)
-      if (!printer.waste.includes(p)) {
+    // Releases append. Removal or restoration replaces the array, even
+    // if a new release brings the count back up before the next frame.
+    if (pile !== printer.waste) {
+      pile = printer.waste;
+      const active = new Set(printer.waste);
+      for (const [p,object] of pieces) {
+        if (active.has(p)) continue;
+        targets.delete(object);
         object.removeFromParent();
         object.material.dispose();
         pieces.delete(p);
       }
-    for (const p of printer.waste) {
-      if (!pieces.has(p)) pieces.set(p, mesh(group, plastic(p.filament ?? printer.palette[p.slot]), strand, 0, 0, 0));
-      const object = pieces.get(p);
-      object.position.set(p.x, p.y, p.z);
-      object.rotation.set(p.spin, p.spin * 0.38, Math.PI);
     }
-  };
+    for (const p of printer.waste) {
+      let object = pieces.get(p);
+      if (!object) {
+        const variant = (p.id-1)%6;
+        const shape = shapes[variant] ??= curlGeometry(variant);
+        object = mesh(group,plastic(p.filament),shape,0,0,0);
+        object.userData.loose = true;
+        mesh(object,object.material,grip,0,0,0).layers.set(1);
+        targets.set(object,{object,kind:'purge',component:p});
+        pieces.set(p,object);
+      }
+      object.position.set(p.x,p.y,p.z);
+      object.rotation.set(p.spin,p.spin*.38,Math.PI + p.spin*.15*Math.sin(p.id*2.4));
+    }
+  }
+  return { update, pieces };
 }
 
 export function bindPrinter(model, printer) {
@@ -446,39 +430,36 @@ export function bindPrinter(model, printer) {
   spools.push(bindFilament(printer, spools.length, node('ExternalSpool'), rear));
   node('FeedLoop').visible = false;
   const cables = feedLoop(base, printer);
-  const flex = bindPlate(node('Bed'), printer, control);
-  const deposit = samplePrint(node('Bed'), printer);
+  const flex = bindPlate(node, printer, control);
+  const hardware = bindHardware(node,printer,control);
+  const deposit = samplePrint(node('SteelSheet'), printer);
   const sliced = bindSlicedPrint(node('Print'),printer);
   const { updateParts, partMesh } = bindParts(base, printer.parts, targets, stock =>
     stock.path ? sliced.finish(stock) : finishedPrint(stock));
-  const waste = purgeMesh(base, printer);
-  const strands = manualStrands(node('Bed'), printer);
+  const waste = purgeMesh(base, printer, targets);
+  const strands = manualStrands(node('SteelSheet'), printer);
   const display = bindDisplay(printer, node, control);
-  const fan = node('Blower'),
-    gantry = node('Gantry');
-  const lamp = new DirectionalLight(0xf0faff, 2.6);
-  lamp.position.set(-0.08, 0.404, 0.155);
-  lamp.target = node('Bed');
-  base.add(lamp);
+  const gantry = node('Gantry');
   function update(opening = lid.value) {
     ams.visible = printer.ams;
     hood.rotation[link.axis] = link.angle(opening);
     rear.visible = !printer.ams;
-    lamp.visible = printer.lamp;
     for (const move of moves) move();
     gantry.position.z -= printer.overtravel * mm;
-    fan.rotation.z = printer.fanAngle;
+    hardware();
     cables();
     flex();
     deposit();
     sliced.update();
     updateParts();
     display();
-    waste();
+    waste.update();
     strands();
     for (const updateReel of spools) updateReel();
     model.updateMatrixWorld(true);
   }
   update();
-  return { node, base, targets, update, partMesh };
+  const monitor = chamberMonitor(node('ChamberCamera'),printer,update);
+  return { node, base, targets, update, monitor,
+    partMesh: part => part.kind === 'purge' ? waste.pieces.get(part) : partMesh(part) };
 }

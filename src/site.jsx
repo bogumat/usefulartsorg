@@ -1,4 +1,5 @@
 import './terrain.css';
+import './music.css';
 import { EvaShell } from './evangelion/shell';
 import { EvaStatusPlate } from './evangelion/sync/status-plate';
 
@@ -57,39 +58,65 @@ function MachineCard() {
   </template>;
 }
 
-export function Page() {
-  return <html lang="en">
+function Music() {
+  return <div className="music" hidden>
+    <button type="button" aria-label="Play music" aria-describedby="track">
+      <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+        <path d="M7 5 21 2v14a4 3 0 1 1-2-2.6V7L9 9.2V18a4 3 0 1 1-2-2.6Z"/>
+        <path className="slash" d="M2 2l20 20" stroke="currentColor" strokeWidth="2"/>
+      </svg>
+    </button>
+    <div id="track" role="tooltip">
+      <strong>Neon Genesis Evangelion</strong>
+      A Cruel Angel’s Thesis · 16-bit
+    </div>
+  </div>;
+}
+
+export function Page({ workshop = false }) {
+  return <html lang="en-GB">
     <head>
       <meta charSet="utf-8"/>
       <meta name="viewport" content="width=device-width, initial-scale=1"/>
       <meta name="theme-color" content="#060405"/>
-      <title>Useful Arts</title>
+      <title>{workshop ? 'Workshop · Useful Arts' : 'Useful Arts'}</title>
       <link rel="icon" href="./favicon.ico" sizes="16x16 32x32 48x48 64x64"/>
       <link rel="icon" href="./favicon.svg" type="image/svg+xml" sizes="any"/>
       <meta name="description" content="Useful arts: the skills and methods of practical subjects such as manufacture and craftsmanship."/>
       <link rel="stylesheet" href="./assets/eva.css"/>
-      <link rel="stylesheet" href="./site.css"/>
+      <link rel="stylesheet" id="site-style" href="./site.css" media={workshop ? 'not all' : 'all'}/>
+      <link rel="stylesheet" id="shop-style" href="./workshop.css" media={workshop ? 'all' : 'not all'}/>
     </head>
     <body>
-      <EvaShell theme="original" postProcessing={false} className="catalogue">
-        <div id="field" aria-hidden="true" />
-        <main>
-          <Definition />
-          <section id="machines" className="wrap" aria-labelledby="machines-heading">
-            <header className="gallery-head">
-              <h2 id="machines-heading">Machines</h2>
-              <div className="jp" lang="ja">工作機械</div>
-              <div className="rail" />
-            </header>
-            <div className="grid eu-card-grid" />
-            <noscript>Enable JavaScript to view the machine collection.</noscript>
-          </section>
+      <Music/>
+      <div id="landing" hidden={workshop}>
+        <EvaShell theme="original" postProcessing={false} className="catalogue">
+          <div id="field" aria-hidden="true" />
+          <main>
+            <Definition />
+            <section id="machines" className="wrap" aria-labelledby="machines-heading">
+              <header className="gallery-head">
+                <h2 id="machines-heading">Machines</h2>
+                <div className="jp" lang="ja">工作機械</div>
+                <div className="rail" />
+              </header>
+              <div className="grid eu-card-grid" />
+              <noscript>Enable JavaScript to view the machine collection.</noscript>
+            </section>
+          </main>
+          <Footer />
+          <MachineCard />
+        </EvaShell>
+      </div>
+      <div id="machine-page" className="eva-root" hidden={!workshop}>
+        <main className="eu-shell workshop" data-theme="amber" data-halation="off" id="workshop">
+          <a className="back" href="./#machines">← Machines</a>
+          <noscript>Enable JavaScript to operate the machines.</noscript>
         </main>
-        <Footer />
-        <MachineCard />
-      </EvaShell>
-      <script type="module" src="./gallery.js" />
-      <script type="module" src="./assets/field.js" />
+      </div>
+      <script type="module" src="./music.js" data-loop="./assets/cruel-angels-thesis.mp3" />
+      <script type="module" src="./navigation.js" data-gallery="./gallery.js"
+        data-field="./assets/field.js" data-workshop="./assets/workshop.js" />
     </body>
   </html>;
 }

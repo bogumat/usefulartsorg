@@ -152,7 +152,7 @@ const unimat = {
 // The P1P moves its head in X, the entire gantry in Y and the bed down
 // in Z. All three coordinates measure from the front left of the plate.
 const p1p = {
-  asset: 'bambu-p1p', base: 'P1P', camera: [24, 10],
+  asset: 'bambu-p1p', base: 'P1P', camera: [24, 10], shadows: true,
   external: { name: 'Ivory', colour: '#eee3d2' },
   axes: [
     { id: 'X', name: 'Head', initial: 128, slide: travel('Toolhead','x') },
