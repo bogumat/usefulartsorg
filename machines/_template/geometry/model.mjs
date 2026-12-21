@@ -1,4 +1,4 @@
-// Small inspection-only example. Model-kit dimensions are in mm.
+// Small bench vice example. Model-kit dimensions are in mm.
 import { box, cyl, finish, group, save } from '../../../tools/model-kit/model-kit.mjs';
 import { fileURLToPath } from 'node:url';
 

@@ -1,0 +1,8 @@
+{
+  "authors": ["Useful Arts"],
+  "licence": "Original workshop example. See repository LICENSE.md.",
+  "sources": [
+    { "title": "Useful Arts bench vice", "basis": "Illustrative dimensions in geometry/model.mjs" }
+  ],
+  "geometry": "generated"
+}

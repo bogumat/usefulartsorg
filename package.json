@@ -10,7 +10,12 @@
     "test:browser": "node tools/validation/browser.mjs",
     "create-machine": "node tools/scaffolding/create-machine.mjs",
     "poster": "node tools/model-kit/poster.mjs",
-    "typecheck": "tsc -p engine/simulation/tsconfig.json"
+    "typecheck": "tsc -p engine/simulation/tsconfig.json",
+    "dev": "node tools/dev.mjs",
+    "model": "node tools/model-kit/model.mjs",
+    "test:machine": "node tools/machine-tests.mjs",
+    "validate": "node tools/validate.mjs",
+    "test:firefox": "node tools/validation/firefox.mjs"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "0.12.0",

@@ -13,11 +13,11 @@ Install Node.js 24, npm and Python 3. From the project root run
 
 ```sh
 npm ci
-npm start
+npm run dev
 ```
 
-Open [the workshop](http://127.0.0.1:8000/). Run `npm run build` after editing
-and refresh the browser. The server only exposes `dist/`. Each build replaces
+Open [the workshop](http://127.0.0.1:8000/). Changes to source files rebuild and refresh the page automatically.
+Use `npm start` for a single build and a plain local server. The server only exposes `dist/`. Each build replaces
 this directory. Keep source changes outside it.
 
 ## Contribute
@@ -36,9 +36,11 @@ model can be added entirely inside one machine directory.
 
 ## Check and publish
 
-Run `npm test` and `npm run build`. With the local server running and Google
-Chrome installed, run `npm run test:browser` and `node tools/validation/operations.mjs`
-in a second terminal. The
+Run `npm run test:machine -- xtool-d1` for one package. For all local checks,
+install Chrome and run `npx playwright-core install firefox` once, then
+`npm run validate`. It starts its own temporary server. For a fast check
+without browsers, run `npm test`, `npm run typecheck` and `npm run build`.
+The
 [workflow](.github/workflows/pages.yml) runs these checks on pull requests,
 saves screenshots and a downloadable preview, and publishes successful
 builds on main to GitHub Pages at usefularts.org.

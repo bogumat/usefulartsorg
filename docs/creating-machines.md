@@ -1,16 +1,22 @@
 # Creating a machine
 
-From the repository root, after `npm ci`, run
+After `npm ci`, run `npm run create-machine` for the guided setup.
+For a non-interactive example, run
 
 ```sh
-npm run create-machine -- diy-vice "Workshop vice"
-npm start
+npm run create-machine -- diy-vice "Workshop vice" --level simulated
+npm run dev
 ```
 
 Visit [the new machine](http://127.0.0.1:8000/machine.html?id=diy-vice).
 The generator copies a small, named bench vice assembly with a WebP poster
 and editable geometry. It rejects an existing directory. The starter itself
 is excluded from the catalogue.
+
+The default `modelled` vice is inspection-only. Choose `articulated` for
+a movable jaw or `simulated` to clamp a 24 mm blank. The last two include
+controls, typed model code, tests and a browser scenario. Replace the vice
+geometry, source notes, controls and tests together.
 
 ## Files
 
@@ -22,6 +28,8 @@ is excluded from the catalogue.
 | `geometry/` | Source models, references or offline generators |
 | `simulation/definition.js` and `ui/controls.jsx` | Optional pair for operable machines |
 | `examples/` | Optional ZIP, G-code, NC or SVG samples with unique filenames |
+| `checks/browser.mjs` | Machine-specific browser scenarios. The CI matrix discovers each rig |
+| `ui/styles.css` | Optional [scoped styling](machine-assets.md) |
 | `tests/` | Node test files ending in `.test.js` |
 | `README.md` | References, operating notes, authors, licence and accuracy limits |
 
@@ -34,13 +42,18 @@ Replace the starter assembly or edit its generator. To rebuild the example
 geometry and render a matching poster with Chrome, run
 
 ```sh
-node machines/diy-vice/geometry/model.mjs
-npm run poster -- diy-vice
+npm run model -- diy-vice
+npm run test:machine -- diy-vice
 npm run build
 ```
 
-Skip the generator step if you supplied a GLB directly. The poster command
-overwrites the machine's preview. Additional GLBs in assets use the ID and
+The model command stages geometry and renders a new poster with Chrome.
+If there is no generator it validates the current GLB and updates just the
+poster. For a custom generator use `geometry/model.mjs` and an optional
+`geometry/build.json`. The Unimat preserves its cabinet as a seed. Install
+its [generator dependencies](../machines/unimat-3/geometry/README.md) first.
+For the P1P, follow its [STEP preparation notes](../machines/bambu-p1p/README.md)
+then run `npm run model -- bambu-p1p /tmp/p1pframe.stp`. Additional GLBs in assets use the ID and
 a hyphenated suffix. For example, the Unimat's `cabinet.glb` becomes
 `unimat-3-cabinet.glb`.
 
@@ -48,3 +61,13 @@ The [simulation API](simulation-api.md) covers working rigs. Use the
 [Sherline](../machines/sherline-5400/) for a shared process or the
 [xTool](../machines/xtool-d1/) for a custom model. A read-only model only
 needs the manifest and two assets.
+
+
+## Automated checks
+
+Every operable model receives shared browser checks. Export `sections` as an
+array of expected headings and `operation(context)` in `checks/browser.mjs`
+to test an actual operation. Optional hooks include `ready`, `gallery`,
+`restored`, `afterReset`, `files` and `firefox`. See the [shared helpers](../tools/validation/workshop.mjs)
+and the [D1 example](../machines/xtool-d1/checks/browser.mjs). Tests use
+fresh pages. Keep machine-specific assumptions out of shared checks.
