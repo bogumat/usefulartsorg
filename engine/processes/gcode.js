@@ -297,7 +297,7 @@ export class ProgramRun {
           const lifting = before.x === after.x && before.z === after.z && after.y >= before.y;
           if (!cutting && !lifting && stock.blocks(before, after, tool)) {
             machine.stop();
-            machine.message = 'Line ' + line + (type === 'rapid' ? ' · Rapid into stock' : ' · Spindle off');
+            machine.report('fault', 'Line ' + line + (type === 'rapid' ? ' · Rapid into stock' : ' · Spindle off'));
             return;
           }
           for (const id of ids) axes[id].moveTo(target[id]);
@@ -313,7 +313,7 @@ export class ProgramRun {
       }
       if (!this.current) {
         machine.stop();
-        machine.message = 'Program complete';
+        machine.report('program-complete', 'Program complete');
         return;
       }
     }

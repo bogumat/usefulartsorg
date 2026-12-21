@@ -1,3 +1,4 @@
+import { PartsButton } from '../../engine/ui/parts-button.jsx';
 import { useState } from 'react';
 import { AxisColumn, NumberField } from '../components/axis.jsx';
 import { Modal } from '../components/modal.jsx';
@@ -195,7 +196,7 @@ export function Guide({ model }) {
   </>;
 }
 
-export function CuttingControls({ model, redraw, inspect, power, showWork, openDialog, view, select, usbInput }) {
+export function CuttingControls({ paused, model, redraw, inspect, power, showWork, openDialog, view, select, usbInput }) {
   const { fixture, process, stock, inches, spec } = model;
   const axes = Object.values(model.axes);
   const lead = axis => inches ? (axis.spec.pitch/25.4).toFixed(4) : axis.spec.pitch;
@@ -271,8 +272,7 @@ export function CuttingControls({ model, redraw, inspect, power, showWork, openD
         {model.chips && <button className="brush" disabled={!model.chips.count}
           title={model.chips.count ? 'Remove chips and keep your cuts' : 'No chips to clear'}
           onClick={() => { model.chips.clear(); redraw(); }}>Clear chips</button>}
-        {!!model.parts.items.length && <button className="parts-button"
-          onClick={() => inspect(model.parts.items.at(-1))}>Parts · {model.parts.items.length}</button>}
+        {!paused && <PartsButton model={model} inspect={inspect}/>}
       </div>
     </ControlSection>
   </>;

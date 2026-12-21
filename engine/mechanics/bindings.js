@@ -1,3 +1,4 @@
+import { ControlTargets } from '../interactions/interactions.js';
 import { bindParts } from '../rendering/part-mesh.js';
 import { bindIndicator } from '../processes/turning/indicator-mesh.js';
 import { bindMillRack } from '../processes/milling/mill-rack.js';
@@ -21,7 +22,7 @@ export function bindMachine(model, machine) {
   };
   for (const name of spec.hide ?? []) node(name).visible = false;
   const base = node(spec.base);
-  const targets = new Map();
+  const targets = new ControlTargets(machine);
   const animations = [];
   function translate({ node: name, axis, sign }, distance) {
     const position = node(name).position, origin = position[axis];

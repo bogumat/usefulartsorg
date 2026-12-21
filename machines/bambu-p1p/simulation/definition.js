@@ -1,3 +1,5 @@
+import { cameras } from './cameras.js';
+import { interactions } from '../interactions/controls.js';
 import { timeScales } from '../../../engine/processes/printing/print-profile.js';
 import { travel, hinge, leaf } from '../../../engine/mechanics/mechanics.js';
 import { Printer } from './mechanics.js';
@@ -5,6 +7,7 @@ import { Printer } from './mechanics.js';
 // The P1P moves its head in X, the entire gantry in Y and the bed down
 // in Z. All three coordinates measure from the front left of the plate.
 export default {
+  cameras, interactions,
   capabilities: {
     sound: 'printer', workView: 'Print view', views: ['Toolhead', 'Nozzle', 'Plate', 'Camera', 'Display', 'Rear'],
     bench: true, undo: true, speeds: timeScales, speedField: 'timeScale',

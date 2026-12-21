@@ -39,21 +39,20 @@ export function workshopCamera(camera, controls, onNavigate) {
       following = true;
       offset = 0;
     },
-    project(aspect, frame, lid, gap) {
+    project(aspect, frame, offsetY = 0) {
       const height = span / Math.min(aspect, 1);
       camera.top = height / 2;
       camera.bottom = -camera.top;
       camera.right = camera.top * aspect;
       camera.left = -camera.right;
       if (following) {
-        const fit = Math.max(frame.y + lid, frame.x / aspect, gap ? gap + .145 : 0);
+        const fit = Math.max(frame.y, frame.x / aspect);
         camera.zoom = clamp(height / fit, controls.minZoom, controls.maxZoom);
-        // Centre the orbit pivot as well as the picture when the lid or bed moves.
-        const next = (lid - gap) / 2;
-        shift.set(0, next - offset, 0).applyQuaternion(camera.quaternion);
+        // Keep the orbit pivot with the picture as a preset's framing changes.
+        shift.set(0, offsetY - offset, 0).applyQuaternion(camera.quaternion);
         controls.target.add(shift);
         camera.position.add(shift);
-        offset = next;
+        offset = offsetY;
       }
       previousZoom = camera.zoom;
       camera.updateProjectionMatrix();

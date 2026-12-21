@@ -240,7 +240,7 @@ function Workshop({ entry, workshop, restart, saved }) {
     function shortcut(e) {
       const target = e.target;
       if (!ready || e.defaultPrevented || dialog || document.querySelector('dialog[open]') ||
-          target.closest('input, select, textarea, [contenteditable], .music') || e.altKey ||
+          (!(part && e.code === 'Escape') && target.closest('input, select, textarea, [contenteditable], .music')) || e.altKey ||
           (e.repeat && !(view === 'Display' && e.code.startsWith('Arrow')))) return;
       if (part) {
         if (e.code === 'Escape') inspect(null);

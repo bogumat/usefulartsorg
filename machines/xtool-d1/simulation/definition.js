@@ -1,3 +1,5 @@
+import { cameras } from './cameras.js';
+import { interactions } from '../interactions/controls.js';
 import { travel } from '../../../engine/mechanics/mechanics.js';
 import { Laser } from './mechanics.js';
 import { panel } from './routes.js';
@@ -5,6 +7,7 @@ import { panel } from './routes.js';
 // D1 with the 40 W upgrade rail and controller. Bed coordinates run
 // right and forward from the rear left of the usable optical envelope.
 export default {
+  cameras, interactions,
   capabilities: {
     sound: 'laser', workView: 'Work view', views: ['Head', 'Top'], fileFormats: ['SVG', 'DXF', 'G-code'],
     bench: true, undo: true, speeds: [1, 2, 5, 10, 25, 50, 100], speedField: 'timeScale',

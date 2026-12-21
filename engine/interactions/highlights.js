@@ -1,5 +1,5 @@
 import { FullScreenQuad, MeshBasicMaterial, ShaderMaterial, Vector2, WebGLRenderTarget } from '../rendering/three.js';
-import { controlFor } from './interactions.js';
+import { controlFor, interactionFor } from './interactions.js';
 import { depthChanges } from '../rendering/depth-cache.js';
 
 // A depth-tested mask keeps edges on the visible silhouettes, including when
@@ -24,10 +24,10 @@ export function createHighlights(renderer, model, targets) {
   function colourFor(action, enabled, hover) {
     if (!action) return background;
     if (hover?.component === action.component && hover.kind === action.kind && hover.stud === action.stud) return hot;
-    if (action.kind === 'block' && !action.component.canPosition) return background;
-    if (!enabled || action.kind === 'controller' || action.kind === 'cncScreen' || action.kind === 'usbPort') return background;
-    if (action.kind === 'workpiece' && action.laser.sheets.length > 1 && action.laser.sheet === action.component &&
-        hover?.kind !== 'workpiece') return hot;
+    if (!enabled) return background;
+    const outline = interactionFor(action).outline?.(action, hover);
+    if (outline === 'hidden') return background;
+    if (outline === 'hot') return hot;
     if (action.kind === 'panel') return panels.get(action.component);
     return action.kind === 'slide' ? large : small;
   }

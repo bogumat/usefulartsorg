@@ -1,3 +1,5 @@
+import { cameras } from './cameras.js';
+import { interactions } from '../interactions/controls.js';
 import { machining } from '../../../engine/simulation/capabilities.js';
 import { leadscrew, spindle, travel, rotation } from '../../../engine/mechanics/mechanics.js';
 import { milling } from '../../../engine/processes/milling/milling.js';
@@ -6,6 +8,7 @@ import { millSupports } from './supports.js';
 // Control IDs belong to the machine. A position refers to the tool relative to
 // the stock, so the physical table can travel in the opposite direction.
 export default {
+  cameras, interactions,
   capabilities: machining({
     sound: 'mill', fileFormats: ['G-code'], views: ['Tools', { name: 'Controller', when: m => m.cnc }],
     configuration: {

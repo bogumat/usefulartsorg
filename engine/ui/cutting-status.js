@@ -71,9 +71,9 @@ export function machineStatus(model) {
   // its result. Surface the current USB state while the files are unavailable.
   if (model.cnc) {
     if (!model.usb.mounted || model.usb.reading) return { state: 'blocked', message: runBlock(model) };
-    if (message?.startsWith('Line ')) return { state: 'fault', message };
+    if (model.outcome?.code === 'fault') return { state: 'fault', message };
   }
-  if (['Part separated', 'End trimmed', 'Program complete', 'Sample complete'].includes(message)) {
+  if (['separated', 'trimmed', 'program-complete', 'sample-complete'].includes(model.outcome?.code)) {
     return { state: 'complete', message };
   }
   const reason = runBlock(model);

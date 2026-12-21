@@ -44,6 +44,15 @@ export class Machine {
     this.tool = this.initialTool;
     this.load(this.process.blank);
   }
+  // Operator text is presentation. A result code and the released part's
+  // identity survive changes in phrasing and reordering of the bench.
+  report(code, message, partId) { this.outcome = { code, message, partId }; }
+  get message() { return this.outcome?.message ?? ''; }
+  set message(message) { this.report('notice', message); }
+  get releasedPart() {
+    const result = this.outcome;
+    if (result?.code === 'separated') return this.parts.items.find(p => p.id === result.partId);
+  }
   get initialTool() { return this.spec.toolRack?.type === 'mill' ? null : this.process.tools[0]; }
   get position() {
     return Object.fromEntries(Object.entries(this.axes).map(([id, axis]) => [id, axis.position]));
@@ -406,7 +415,8 @@ export class Machine {
       this.stop();
       // Leave room to lift the released cutout past the tool and clamps.
       if (program) this.axes.Z.moveTo(this.process.datum(this.workpiece).Z + 58);
-      this.message = hit?.released?.length ? 'Part separated' : 'End trimmed';
+      if (hit?.released?.length) this.report('separated', 'Part separated', this.stock.history.at(-1).released.at(-1));
+      else this.report('trimmed', 'End trimmed');
       return;
     }
     for (const slide of Object.values(this.slides)) {
@@ -422,7 +432,7 @@ export class Machine {
     try {
       this.job = new ProgramRun(planGcode(this.program.source, this));
     } catch (error) {
-      this.message = error.message;
+      this.report('fault', error.message);
     }
   }
   // Check the same path for the Run button and the actual pass.
@@ -477,7 +487,7 @@ export class Machine {
       this.cut();
       if (time >= path.at(-1)[0] && this.sample) {
         this.toggle();
-        this.message = 'Sample complete';
+        this.report('sample-complete', 'Sample complete');
       }
     } else if (!this.job) this.cut();
     this.chips?.advance(this, dt);

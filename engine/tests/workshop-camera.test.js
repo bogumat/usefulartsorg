@@ -13,14 +13,14 @@ function setup(aspect) {
   camera.position.z = 2;
   const controls = new OrbitControls(camera);
   const nav = workshopCamera(camera, controls, () => {});
-  function select(frame, gap = 0) {
+  function select(frame, offsetY = 0) {
     if (frame === overview) controls.target.copy(centre);
     else controls.target.set(.12, .34, 0);
     camera.position.copy(controls.target);
     camera.position.z += 2;
     camera.lookAt(controls.target);
     nav.preset(frame, frame === overview);
-    nav.project(aspect, frame, 0, gap);
+    nav.project(aspect, frame, offsetY);
     nav.sync();
     assert.equal(nav.following, true);
   }
@@ -67,19 +67,19 @@ test('a wide cursor zoom recovers the whole machine without locking pan or reset
   near(controls.target.x, centre.x + .25);
 });
 
-test('bed tracking respects manual input across resizes and resumes on preset selection', () => {
+test('vertical framing offsets respect manual input across resizes and resume on preset selection', () => {
   const { camera, controls, nav, select, span } = setup(1.5);
   const print = new Vector3(.204, .185);
-  select(print, .1);
+  select(print, -.05);
   near(controls.target.y, .34 - .05);
-  nav.project(1.5, print, 0, .2);
+  nav.project(1.5, print, -.1);
   near(controls.target.y, .34 - .1);
   nav.zoom(.8);
   const target = controls.target.clone(), distance = span();
-  nav.project(.75, print, 0, .05);
+  nav.project(.75, print, -.025);
   near(controls.target.distanceTo(target), 0);
   near(span(), distance);
-  select(print, .05);
+  select(print, -.025);
   near(controls.target.y, .34 - .025);
   camera.position.y += .1;
   controls.target.y += .1;

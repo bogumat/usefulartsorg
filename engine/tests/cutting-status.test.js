@@ -121,3 +121,17 @@ test('CNC · USB, program hold and runtime errors have distinct status and undo 
   assert.equal(machineStatus(m).state, 'fault');
   assert.match(machineStatus(m).message, /Rapid into stock/);
 });
+
+test('CNC · completion and errors use codes, inspection follows the released ID', () => {
+  const m = mill();
+  m.parts.items.push({id: 7}, {id: 8});
+  m.report('separated', 'Cut finished', 7);
+  assert.equal(machineStatus(m).state, 'complete');
+  assert.equal(m.releasedPart.id, 7);
+  m.parts.items.shift();
+  assert.equal(m.releasedPart, undefined);
+  m.report('fault', 'Contact during rapid travel');
+  assert.equal(machineStatus(m).state, 'fault');
+  m.message = 'Line 1 is selected';
+  assert.equal(machineStatus(m).state, 'ready');
+});

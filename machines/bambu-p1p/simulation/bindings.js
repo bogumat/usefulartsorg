@@ -1,3 +1,4 @@
+import { ControlTargets } from '../../../engine/interactions/interactions.js';
 import {
   BufferGeometry,
   CatmullRomCurve3,
@@ -413,7 +414,7 @@ export function bindPrinter(model, printer) {
   const node = name => model.getObjectByName(name);
   const base = node(spec.base),
     ams = node(spec.ams.node);
-  const targets = new Map();
+  const targets = new ControlTargets(printer);
   function control(object, kind, component) {
     targets.set(object, { object, kind, component });
   }

@@ -1,3 +1,4 @@
+import { PartsButton } from '../../../engine/ui/parts-button.jsx';
 import { Job } from './job.jsx';
 import { media, heatLoad, recipe, machineStatus } from '../simulation/mechanics.js';
 import { ControlSection } from '../../../engine/ui/control-section.jsx';
@@ -12,7 +13,7 @@ function Parameter({name, min, max, value, change, step = 1}) {
   return <NumberField label={name} apply={change} {...{min, max, value, step}}/>;
 }
 
-export function Controls({model,redraw,inspect,select,view,AxisColumn}) {
+export function Controls({ paused,model,redraw,inspect,select,view,AxisColumn}) {
   const {sheet,sheets,settings:s,blank,locked,parts}=model;
   const lockReason=locked?'Stop the job before adjusting this setting':undefined;
   const axisReason=lockReason || (!model.adjustable ? machineStatus(model).message : undefined);
@@ -146,7 +147,7 @@ export function Controls({model,redraw,inspect,select,view,AxisColumn}) {
         <button disabled={model.taken} title={model.taken?'Load a new blank to inspect it':'Inspect the selected workpiece'}
           onClick={()=>inspect(model.onBed)}>Inspect</button>
         {model.canTake && <button onClick={act(()=>{model.take();select('Bench');})}>Take piece</button>}
-        {!!parts.items.length && <button onClick={()=>inspect(parts.items.at(-1))}>Parts · {parts.items.length}</button>}
+        {!paused && <PartsButton model={model} inspect={inspect}/>}
       </div>
     </ControlSection>
   </>;

@@ -1,3 +1,4 @@
+import { PartsButton } from '../../engine/ui/parts-button.jsx';
 import { useState } from 'react';
 import { TimeLapse } from '../../engine/ui/time-lapse.jsx';
 
@@ -86,6 +87,7 @@ export function RunPanel({ Run, controls, clock, status, disabled }) {
     <div className="row run-heading">
       <h2>Run</h2>
       <span data-state={status.state} className="run-message">{status.message}</span>
+      {paused && <PartsButton model={model} inspect={controls.inspect} disabled={disabled}/>}
       {canUndo && <button className="undo" aria-label="Undo" title={reason || 'Undo last material change (Ctrl/⌘ Z)'}
         disabled={disabled || !!reason} onClick={onUndo}>↶ Undo</button>}
     </div>

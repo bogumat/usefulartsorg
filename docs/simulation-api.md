@@ -125,9 +125,10 @@ The Unimat's full asset includes its cabinet. The lighter preview omits it.
 
 Register each interactive assembly once in `bindings.js`. The closest registered
 ancestor of a mesh controls both pointer actions and its outline. Parts behind
-the cabinet are occluded. Add prompts for new control types in `interactions.js`.
-During simulation pause, the viewer routes drags to the camera. Add a
-click target to `pausedInspection` only if it leaves the model unchanged.
+the cabinet are occluded. Define [interactions](../engine/interactions/README.md)
+and [camera presets](cameras.md) with the machine. During simulation pause,
+the viewer routes drags to the camera. A paused click may only inspect a
+part or change the view without moving hardware.
 **H** toggles the idle outlines. Hover or touch and hold to preview an action.
 
 ```js
@@ -234,8 +235,8 @@ wiring and stock. Hidden meshes and enlarged picking targets have no
 contact surface. Metal curls are deflected as lightweight particles.
 Loose pieces use cylindrical sections or convex outlines for contact, so
 small holes, flutes and engravings can be bridged. The inspector renders
-the full sampled surfaces. The tab saves the pieces and their poses while space
-allows, prioritising the work in the machine if storage fills up.
+the full sampled surfaces. The tab [saves the pieces and their poses](sessions.md), using IndexedDB
+if the full workpiece exceeds session storage.
 
 ## Chips and swarf
 

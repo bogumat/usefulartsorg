@@ -1,3 +1,4 @@
+import { PartsButton } from '../../../engine/ui/parts-button.jsx';
 import { useState } from 'react';
 import { PrintFile } from './print-file.jsx';
 import { RunProgress } from '../../../engine/ui/time-lapse.jsx';
@@ -51,7 +52,7 @@ function FilamentColour({ label, colour, change }) {
 
 function FilamentControls({ model, redraw }) {
   const { ams, lid, filament, reel } = model;
-  const automatic = !!model.banks && model.started;
+  const { slotReason } = model;
   const source = ams ? 'Slot ' + (reel + 1) : 'External spool';
   const silk = filament.material === 'silk';
   return <ControlSection className="filament" title={model.bank > 0 ? 'Material · AMS '+(model.bank+1) : 'Material'}
@@ -64,8 +65,8 @@ function FilamentControls({ model, redraw }) {
       {model.spec.ams.slots.map((_, i) => {
         const f = model.filaments[i], label = 'Slot ' + (i + 1) + ' · ' + filamentLabel(f);
         const background = f.material === 'silk' ? 'linear-gradient(115deg,' + f.colours.join(',') + ')' : f.colours[0];
-        return <button key={i} aria-label={label} title={automatic ? 'The sliced file selects the slot during this job' : label}
-          disabled={automatic} aria-pressed={reel === i} onClick={() => { model.slot = i; redraw(); }}>
+        return <button key={i} aria-label={label} title={slotReason || label}
+          disabled={!!slotReason} aria-pressed={reel === i} onClick={() => { model.slot = i; redraw(); }}>
           <span style={{ background }}/>{i+1}
         </button>;
       })}
@@ -166,7 +167,7 @@ export function Hardware({ model, redraw, view, select, inspect, children }) {
   </div>;
 }
 
-export function Controls({ model, redraw, inspect, extrude, select }) {
+export function Controls({ paused, model, redraw, inspect, extrude, select }) {
   const { axes, plan, started, canClearPlate } = model;
   const wasteCount = model.waste.length + model.strands.length;
   const axisLock = model.printing ? 'Pause the print to jog' : model.calibration ? 'Finish calibration first' : model.hardwareError;
@@ -197,8 +198,7 @@ export function Controls({ model, redraw, inspect, extrude, select }) {
       <div className="row waste-controls">
         <button disabled={!canClearPlate} title={canClearPlate ? 'Remove the print and loose pieces touching the plate' : clearLock}
           onClick={() => { model.clear(); redraw(); }}>Clear plate</button>
-        {!!model.parts.items.length && <button className="parts-button"
-          onClick={() => inspect(model.parts.items.at(-1))}>Parts · {model.parts.items.length}</button>}
+        {!paused && <PartsButton model={model} inspect={inspect}/>}
       </div>
       {!!wasteCount && <div className="row waste-controls">
         {!!model.waste.length && <button onClick={()=>select('Purges')}>View purges</button>}

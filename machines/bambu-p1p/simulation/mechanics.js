@@ -299,11 +299,14 @@ export class Printer {
   get feed() {
     return this.ams ? this.slot : 0;
   }
+  get slotReason() {
+    return this.banks && this.started ? 'The sliced file selects the slot during this job' : '';
+  }
   get slot() {
     return this._slot;
   }
   set slot(index) {
-    if (this.banks && this.started) return;
+    if (this.slotReason) return;
     if (!Number.isInteger(index) || !this.spec.ams.slots[index]) return;
     const previous = this.profile;
     this._slot = index;

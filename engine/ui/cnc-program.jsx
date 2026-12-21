@@ -185,8 +185,8 @@ export function CncRun({ model, redraw, showWork, inspect }) {
     }
     redraw();
   };
-  const released = model.message === 'Part separated' && model.parts.items.at(-1);
-  const elapsed = released || model.message === 'Program complete' ? plan?.seconds : job?.elapsed ?? 0;
+  const released = model.releasedPart;
+  const elapsed = released || model.outcome?.code === 'program-complete' ? plan?.seconds : job?.elapsed ?? 0;
   return (
     <>
       {plan && <RunProgress label="Program progress" speed={playback} remaining={plan.seconds - elapsed}

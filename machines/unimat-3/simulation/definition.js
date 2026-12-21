@@ -1,3 +1,5 @@
+import { cameras } from './cameras.js';
+import { interactions } from '../interactions/controls.js';
 import { machining } from '../../../engine/simulation/capabilities.js';
 import { leadscrew, twoSpeedSpindle, travel, rotation, hinge, leaf } from '../../../engine/mechanics/mechanics.js';
 import { turning } from '../../../engine/processes/turning/turning.js';
@@ -52,6 +54,7 @@ const tailstock = {
 
 const stockStart = [-81, 87, 30];
 export default {
+  cameras, interactions,
   capabilities: machining({
     sound: 'lathe', views: ['Tools', { name: 'Gauge', exit: 'Park', movesHardware: true }],
     configuration: {

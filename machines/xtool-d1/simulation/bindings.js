@@ -1,3 +1,4 @@
+import { ControlTargets } from '../../../engine/interactions/interactions.js';
 import { AdditiveBlending, CanvasTexture, CatmullRomCurve3, PointLight, SpotLight, MeshStandardMaterial, Sprite,
   SpriteMaterial, TubeGeometry, Vector3 } from '../../../engine/rendering/three.js';
 import { mm, tau } from '../../../engine/mechanics/mechanics.js';
@@ -172,7 +173,7 @@ export function configureBed(honeycomb) {
 
 export function bindLaser(model,machine) {
   const node=name=>model.getObjectByName(name);
-  const base=node(machine.spec.base), targets=new Map();
+  const base=node(machine.spec.base), targets=new ControlTargets(machine);
   configureBed(node('Honeycomb'));
   base.traverse(o=>{
     if(!o.isMesh) return;
