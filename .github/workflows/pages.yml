@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 jobs:
-  check:
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -24,33 +24,60 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
-      - name: Check gallery, navigation and machine operations in Chrome
+      - name: Share the tested build with Chrome and reviewers
+        uses: actions/upload-artifact@v7
+        with:
+          name: site-preview
+          path: dist/
+          include-hidden-files: true
+          retention-days: 7
+      - uses: actions/upload-pages-artifact@v5
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          path: dist
+
+  check:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [gallery, unimat-3, sherline-5400, xtool-d1, bambu-p1p]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        with:
+          name: site-preview
+          path: dist
+      - name: Check the workshop in Chrome
+        env:
+          SUITE: ${{ matrix.suite }}
         run: |
           python3 -m http.server 8000 --bind 127.0.0.1 --directory dist &
           server=$!
           trap 'kill "$server"' EXIT
           curl --retry 5 --retry-connrefused -fsS http://127.0.0.1:8000/ -o /dev/null
-          npm run test:browser -- http://127.0.0.1:8000/ screenshots
-          node tools/validation/operations.mjs http://127.0.0.1:8000/
+          if [ "$SUITE" = gallery ]; then
+            npm run test:browser -- http://127.0.0.1:8000/ screenshots
+          else
+            node tools/validation/operations.mjs http://127.0.0.1:8000/ "$SUITE"
+          fi
       - name: Save workshop screenshots for review
-        if: always()
+        if: always() && matrix.suite == 'gallery'
         uses: actions/upload-artifact@v7
         with:
           name: workshop-screenshots
           path: screenshots/
           retention-days: 7
           if-no-files-found: ignore
-      - name: Save review build
-        if: github.event_name == 'pull_request'
-        uses: actions/upload-artifact@v7
-        with:
-          name: site-preview
-          path: dist/
-          retention-days: 7
-      - uses: actions/upload-pages-artifact@v5
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        with:
-          path: dist
 
   deploy:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'

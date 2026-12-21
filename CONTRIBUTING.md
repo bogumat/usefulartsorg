@@ -20,8 +20,10 @@ the exact model and variant.
 
 For shared controls, run `node tools/validation/operations.mjs` against the
 local server. It checks pause, Help, reset and [Undo](docs/simulation-api.md#workshop-controls)
-on all four machines. Also pause mid-operation, move the camera and open
-Help. Check that the job stays frozen until you resume it.
+on all four machines. To test just one, pass the server URL and ID, e.g.
+`node tools/validation/operations.mjs http://127.0.0.1:8000/ unimat-3`.
+Also pause mid-operation, move the camera and open Help. Check that the
+job stays frozen until you resume it.
 
 Reviewers can download the site-preview artifact from the checks, extract
 it and serve the extracted directory with `python3 -m http.server 8000 --bind 127.0.0.1`.

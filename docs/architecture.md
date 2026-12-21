@@ -15,7 +15,9 @@ only directories with a definition and a UI. The gallery needs only metadata.
 GitHub Pages uses GitHub Actions as its publishing source. Both entry points,
 the custom domain file and browser assets are published from the same checked
 build. The repository root contains source files only. The workflow separates
-read-only checks from deployment permissions.
+read-only checks from deployment permissions. Chrome runs the gallery
+and each machine operation in parallel against the same build. Every
+check must pass before deployment.
 
 ## Runtime
 

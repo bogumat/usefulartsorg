@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 
 const origin = process.argv[2] || 'http://127.0.0.1:8000/';
+const machines = ['unimat-3', 'sherline-5400', 'xtool-d1', 'bambu-p1p'];
+const selected = process.argv.slice(3);
+for (const id of selected) assert.ok(machines.includes(id), 'Unknown operation test ' + id);
 const browser = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader'] });
 
 async function exercise(page, id) {
@@ -150,14 +153,18 @@ async function exercise(page, id) {
 }
 
 try {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 950 }, reducedMotion: 'reduce' });
+  // Functional checks can use fewer pixels on software-rendered runners.
+  // browser.mjs retains full-resolution desktop and mobile screenshots.
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 950 }, deviceScaleFactor: 0.5, reducedMotion: 'reduce',
+  });
   page.setDefaultTimeout(30000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('response', response => {
     if (response.status() >= 400) errors.push(response.status() + ' ' + response.url());
   });
-  for (const id of ['unimat-3', 'sherline-5400', 'xtool-d1', 'bambu-p1p']) {
+  for (const id of selected.length ? selected : machines) {
     try {
       await exercise(page, id);
       assert.deepEqual(errors, []);
