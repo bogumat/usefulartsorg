@@ -97,6 +97,10 @@ const { metafile, outputFiles } = await build({
   format: 'esm', outdir: dist + 'assets', chunkNames: 'shared-[name]-[hash]',
   plugins: [sharedModules({ vendor, physics, entries, hash })],
 });
+// A second copy can break instanceof checks across GLB and workshop meshes.
+if (Object.keys(metafile.inputs).some(path => path.startsWith('node_modules/three/build/'))) {
+  throw Error('Import Three.js through engine/rendering/three.js to share the gallery runtime');
+}
 for (const file of outputFiles) {
   if (file.path.endsWith('.js')) await writeFile(file.path, file.contents);
 }
