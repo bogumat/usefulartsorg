@@ -1,12 +1,13 @@
+import { modelPath } from '../tools/build/catalogue.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { machines } from '../machines/catalogue.js';
-import { batchPreview, preparePreview, previewFit } from '../src/preview.js';
+import { machines } from '../tools/build/catalogue.js';
+import { batchPreview, preparePreview, previewFit } from '../website/gallery/preview.js';
 import {
   BufferAttribute, BufferGeometry, GLTFLoader, Group, Matrix3, Mesh,
   MeshBasicMaterial, MeshoptDecoder, Vector3,
-} from '../src/three.js';
+} from '../engine/rendering/three.js';
 
 // The geometry loader still creates real texture bindings without a browser.
 globalThis.self = globalThis;
@@ -30,7 +31,7 @@ test('gallery batches keep all faces, materials, glass and turntable framing', a
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   let before = 0, after = 0;
   for (const { id } of machines) {
-    const file = await readFile(new URL('../machines/' + id + '.glb', import.meta.url));
+    const file = await readFile(modelPath(id));
     const { scene } = await loader.parseAsync(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength), '');
     preparePreview(scene);
     const original = inspect(scene), fit = previewFit(scene);

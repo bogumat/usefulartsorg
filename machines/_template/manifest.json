@@ -1,0 +1,7 @@
+{
+  "id": "example-vice",
+  "model": "Bench vice",
+  "kind": "workholding",
+  "azimuth": 30,
+  "elevation": 18
+}

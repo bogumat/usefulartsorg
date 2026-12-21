@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { definitions } from '../src/workshop/definitions.js';
-import { Machine } from '../src/workshop/machine.js';
-import { planGcode } from '../src/workshop/gcode.js';
-import { Laser } from '../src/workshop/laser.js';
-import { traceRecord } from '../src/workshop/laser-paths.js';
-import { saveSession, restoreSession } from '../src/workshop/session.js';
+import { definitions } from '../tools/build/definitions.js';
+import { Machine } from '../engine/mechanics/machine.js';
+import { planGcode } from '../engine/processes/gcode.js';
+import { Laser } from '../machines/xtool-d1/simulation/mechanics.js';
+import { traceRecord } from '../engine/processes/laser/laser-paths.js';
+import { saveSession, restoreSession } from '../website/workshop/session.js';
 
 const mill = () => new Machine(definitions['sherline-5400']);
 const laser = () => new Laser(definitions['xtool-d1']);

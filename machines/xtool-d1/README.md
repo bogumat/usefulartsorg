@@ -1,0 +1,99 @@
+# xTool D1 with 40 W diode module
+
+[The D1 upgrade FAQ](https://support.xtool.com/article/85) describes the
+replacement X gantry, controller and absence of automatic homing. The model
+uses a manual datum at the rear left. The [module specifications](https://www.xtool.eu/fi/products/xtool-d1-pro-40w-laser-module)
+give a 430 × 348 mm work area, a 0.10 × 0.15 mm spot and a 400 mm/s speed limit.
+
+The [parametric model](geometry/model.mjs) reconstructs the grey
+[600 × 590 mm D1](https://xtool.zendesk.com/hc/en-us/articles/14063343301143-D1-Product-Introduction)
+from the [frame assembly drawings](https://support.xtool.com/article/192)
+and [40 W upgrade drawings](https://support.xtool.com/article/44).
+The Y motor drives both belts through a shaft inside the front channel.
+The X motor sits under the right end of the gold rail. The
+[replacement belts](https://geeks-at-large.com/product/xtool-d1-belts/)
+have a 2 mm pitch and loop lengths of 1,040 mm (X) and 1,110 mm (Y).
+Assuming equal 20-tooth pulleys gives 500 and 535 mm between shafts.
+
+The [honeycomb](https://support.xtool.com/article/689) measures 500 × 500 × 22 mm.
+The estimated 11 mm cell opening comes from the pin diameter in a
+[hold-down STEP design](https://cults3d.com/en/3d-model/tool/xtool-d1-laser-holddown-for-the-oem-genuine-honeycomb-bed).
+No complete factory CAD assembly was available. The
+[grooved wheel profiles](https://geeks-at-large.com/product/xtool-d1-series-bearings-wheels/),
+[module housing and mounts](https://mellowpine.com/40w-laser-module-xtool-d1-pro-review/)
+are estimates from photographs. The [cable routes](simulation/routes.js)
+approximate the two folds of the loom as the carriage moves.
+
+The controls follow the [40 W assembly guide](https://support.xtool.com/article/44)
+and [D1 XCS workflow](https://support.xtool.com/article/516). The sheet loads
+with the gauge touching the surface and folded away. Loosen the thumb screw,
+lower the gauge and drag the module up or down, then tighten and fold. The
+rear plate shifts the focal plane down by 0–4 mm. The guide illustrates
+scale 3 for a 15 mm piece. The model assumes surface focus up to 10 mm and
+roughly a fifth of the thickness thereafter, rounded to whole millimetres
+and capped at 4. This is an estimate of the best plane for a cut. Surface
+marks always reference the top. Dimensions of the shield and gauge are approximate.
+
+Drag the head in XY or the gold rail in Y. Powered jogs use the shared
+stepper model with independently adjustable distance and speed. The
+[40 W crosshair](https://support.xtool.com/article/190) is offset by 21 mm
+along Y. Coordinates increase towards the front here. The projected light
+uses the actual 3D surfaces, so the mark breaks at edges and follows the
+height of the work. [Spot mode](https://support.xtool.com/article/501)
+uses the beam axis. The simulated positioning lights have no thermal effect.
+
+Choose one of nine design origins at the current pointer. **Frame** follows
+the bounding box. **Start** shifts the beam onto the selected position.
+Completed jobs return to the starting pose. [Press the button](https://support.xtool.com/article/901)
+to pause or resume, or hold to stop. The [indicator](https://support.xtool.com/article/976)
+models a machine with Wi-Fi unconfigured. Stopping preserves the strokes
+and holds the current position. **Inspect** pauses and lifts the work
+towards the camera. Further jobs can be layered over the same piece.
+A finished piece or disc can be moved to the bench.
+
+Drag stock anywhere on the honeycomb, including during a simulated pass.
+When the centre is clear, **Add blank** puts a matching piece in the nearest
+available space. Drag a sheet or choose its number to select it. **Re-centre**
+aims at that sheet. **Reset stock** and material changes replace only that
+sheet. All pieces share the same head height, set for the tallest blank.
+
+[laser-paths.js](../../engine/processes/laser/laser-paths.js) generates timed polylines
+in bed coordinates. Each sheet records changes of position against job time
+so the texture can replay the beam path relative to the moving material.
+Moving paused stock leaves a gap. Only full stationary sectors count towards
+disc separation. Built-in designs and simple uploaded SVG outlines
+share the engraving layer. The independent cut layer follows a circular
+perimeter. Repeated passes over that circle deepen individual sectors.
+Only complete, isolated circles inside the stock release a disc. Clipped
+and intersecting cuts leave surface marks. The path planner clips to rail
+travel without modelling stalled motors or belt slip. Uploaded SVG is treated as geometry. Text, images, fills, compound
+paths and embedded styles are outside the supported subset.
+
+[mechanics.js](simulation/mechanics.js) stores depth calibration per material.
+The model uses a logarithmic response to accumulated line energy, with a
+coefficient interpolated between the measured speeds. Power, focus and air
+assist modulate this estimate. It is capped at the stock thickness and at
+the material limit. The following observations are for simulation calibration only.
+
+| Stock | Reference observations | Model limit |
+| --- | --- | --- |
+| Pine | [xTool](https://support.xtool.com/article/776) reports 17 mm in 2.5 passes at 300 mm/min and 4.5 at 600. [MellowPine](https://mellowpine.com/40w-laser-module-xtool-d1-pro-review/) reports 10 mm in four at 700. | 40 mm |
+| Poplar plywood | [xTool](https://support.xtool.com/article/776) reports 18 mm in six passes at 300 mm/min. | 18 mm |
+| Cork | [IKEA HEAT](https://www.ikea.com/gb/en/p/heat-pot-stand-cork-87077700/) is 190 mm across. Nominal 10 mm thickness is inferred from the three-pack. A [thin cork report](https://www.reddit.com/r/xToolD1/comments/18caelb/) gives 1.5 mm in three passes at 30 mm/s and 80% power. The model assumes the 20 W unit discussed in that thread and scales by optical energy. | 10 mm, extrapolated |
+
+[stock.js](simulation/stock.js) textures both faces and the
+edges. Engraving uses a bump texture and a permanent scorch pattern. A moving
+kerf floor models partial and through cuts. Surface heat is relative to the
+simulation preset. Excess heat widens and darkens the scorch, increases smoke
+and leaves short-lived embers. These visual effects and the focus and airflow
+coefficients are illustrative. No ignition threshold or real machine setting
+can be inferred from them.
+
+To rebuild the shared GLB from the repository root, use the following commands.
+
+```sh
+node machines/xtool-d1/geometry/model.mjs /tmp/xtool-d1.glb
+npx gltfpack@1.3.0 -i /tmp/xtool-d1.glb -o machines/xtool-d1/assets/model.glb -kn -km -cc -ce ext -vp 16
+npm run build
+npm test
+```

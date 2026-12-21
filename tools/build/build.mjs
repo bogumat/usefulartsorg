@@ -1,0 +1,125 @@
+// Pre-render both entry points. Each view loads its own modules on first use.
+import { build, transform } from 'esbuild';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
+import { machines, assets } from './catalogue.js';
+import { definitions } from './definitions.js';
+import { sharedModules } from './modules.js';
+import { checkModel } from '../validation/models.js';
+
+// Deploy only this directory. Keep public paths stable across the source move.
+const dist = 'dist/';
+await rm(dist, { recursive: true, force: true });
+for (const dir of ['assets/fonts', 'vendor', 'machines']) await mkdir(dist + dir, { recursive: true });
+for (const [source, file] of [
+  ['CNAME', 'CNAME'], ['website/assets/vendor/LICENSE.txt', 'vendor/LICENSE.txt'],
+  ['website/evangelion/LICENSE', 'assets/evangelion-LICENSE.txt'],
+  ['website/assets/cruel-angels-thesis.mp3', 'assets/cruel-angels-thesis.mp3'],
+  ...['favicon.ico','favicon.svg'].map(name => ['website/assets/' + name, name]),
+  ...['site.css','workshop.css'].map(name => ['website/styles/' + name, name]),
+  ...['music.js','navigation.js'].map(name => ['website/' + name, name]),
+]) await copyFile(source, dist + file);
+await writeFile(dist + '.nojekyll', '');
+await writeFile(dist + 'machines/catalogue.js', 'export const machines = ' + JSON.stringify(machines) + ';\n');
+
+const output = 'node_modules/.cache/usefularts';
+await build({
+  entryPoints: ['website/pages/site.jsx'], bundle: true, packages: 'external',
+  platform: 'node', format: 'esm', jsx: 'automatic', outdir: output,
+  outExtension: { '.js': '.mjs' },
+});
+const { Page } = await import(pathToFileURL(output + '/site.mjs'));
+const html = renderToStaticMarkup(createElement(Page));
+const faces = [
+  ['share-tech-mono', 'latin-400'], ['league-gothic', 'latin-400'],
+  ['newsreader', 'latin-700'], ['barlow-condensed', 'latin-700'], ['shippori-mincho-b1', '800'],
+];
+const glyphs = [...new Set(html.match(/\p{Script=Han}/gu))].map(c => c.codePointAt(0));
+let fonts = '';
+for (const [family, variant] of faces) {
+  const dir = 'node_modules/@fontsource/' + family;
+  await copyFile(dir + '/LICENSE', dist + 'assets/fonts/' + family + '-LICENSE.txt');
+  const css = await readFile(dir + '/' + variant + '.css', 'utf8');
+  for (const face of css.match(/@font-face\s*{[^}]*}/g)) {
+    const ranges = [...face.matchAll(/U\+([0-9a-f]+)(?:-([0-9a-f]+))?/gi)];
+    const used = glyphs.filter(x => ranges.some(([,a,b=a]) => x >= parseInt(a,16) && x <= parseInt(b,16)));
+    if (ranges.length && !used.length) continue;
+    const file = face.match(/files\/([^)]*?\.woff2)/)[1];
+    await copyFile(dir + '/files/' + file, dist + 'assets/fonts/' + file);
+    fonts += face.replace(/src:[^;]+;/, "src:url(./fonts/" + file + ") format('woff2');")
+      .replace(/unicode-range:[^;]+;/,'unicode-range:' + used.map(n=>'U+'+n.toString(16)).join(',') + ';');
+  }
+}
+// Both pages share a single local Three.js build. Keep the machine catalogue
+// external so a metadata edit doesn't invalidate the 3D engine.
+const digest = bytes => createHash('sha256').update(bytes).digest('hex').slice(0, 10);
+const hash = async path => digest(await readFile(dist + path));
+await build({
+  entryPoints: ['engine/rendering/three.js'], bundle: true, format: 'esm', minify: true,
+  outfile: dist + 'vendor/three.js', banner: { js: '/*! Three.js r180 and Meshoptimizer. See LICENSE.txt. */' },
+});
+const vendor = '../vendor/three.js?v=' + await hash('vendor/three.js');
+const rapier = 'node_modules/@dimforge/rapier3d-compat/';
+await copyFile(rapier + 'rapier.es.js', dist + 'vendor/rapier.js');
+await copyFile(rapier + 'LICENSE', dist + 'vendor/rapier-LICENSE.txt');
+const physics = '../vendor/rapier.js?v=' + await hash('vendor/rapier.js');
+const entries = '../machines/catalogue.js?v=' + await hash('machines/catalogue.js');
+
+// Version the files themselves, so the gallery and the workshop hit the same
+// cache entry. Measure the gallery poses once, without decoding textures.
+const revisions = {}, fits = {};
+for (const [file, path] of assets) {
+  const bytes = await readFile(path);
+  if (file.endsWith('.webp') && (bytes.toString('ascii',0,4) !== 'RIFF' || bytes.toString('ascii',8,12) !== 'WEBP'))
+    throw Error(file + ': invalid WebP poster');
+  if (file.endsWith('.glb')) {
+    const id = file.slice(0, -4);
+    const fit = await checkModel(file, bytes, Object.values(definitions).find(spec => spec.asset === id));
+    if (machines.some(machine => machine.id === id)) fits[id] = fit;
+  }
+  if (/\.(glb|webp)$/.test(file)) revisions[file] = digest(bytes);
+  await writeFile(dist + 'machines/' + file, bytes);
+}
+// Split the browser entries together. React is shared, while the preview's
+// WebGL setup remains behind the intersection observer's dynamic import.
+const { metafile, outputFiles } = await build({
+  define: {
+    // String constants stay in their consuming chunks. An object define
+    // would invalidate the React runtime each time a model changed.
+    MACHINE_REVISIONS: JSON.stringify(JSON.stringify(revisions)),
+    PREVIEW_FITS: JSON.stringify(JSON.stringify(fits)),
+  },
+  entryPoints: { field: 'website/components/field.jsx', workshop: 'website/workshop/app.jsx', gallery: 'website/gallery/gallery.js' },
+  bundle: true, minify: true, jsx: 'automatic', splitting: true, metafile: true, write: false,
+  format: 'esm', outdir: dist + 'assets', chunkNames: 'shared-[name]-[hash]',
+  plugins: [sharedModules({ vendor, physics, entries, hash })],
+});
+for (const file of outputFiles) {
+  if (file.path.endsWith('.js')) await writeFile(file.path, file.contents);
+}
+await copyFile('node_modules/react/LICENSE', dist + 'assets/react-LICENSE.txt');
+const css = fonts + await readFile(output + '/site.css', 'utf8') +
+  outputFiles.filter(file => file.path.endsWith('.css')).map(file => file.text).join('');
+const { code } = await transform(css, { loader: 'css', minify: true });
+await writeFile(dist + 'assets/eva.css', code);
+const runtime = Object.keys(metafile.outputs).find(file =>
+  Object.keys(metafile.outputs[file].inputs).some(input => input.startsWith('node_modules/react-dom/')));
+const pages = [html, renderToStaticMarkup(createElement(Page, { workshop: true }))];
+if (runtime) {
+  for (const [i, page] of pages.entries()) {
+    pages[i] = page.replace('</head>', '<link rel="modulepreload" href="./' + runtime.slice(dist.length) + '"/></head>');
+  }
+}
+for (const asset of ['favicon.ico', 'favicon.svg', 'assets/eva.css', 'site.css', 'workshop.css',
+  'music.js', 'assets/cruel-angels-thesis.mp3', 'navigation.js', 'assets/gallery.js', 'assets/field.js', 'assets/workshop.js']) {
+  const version = await hash(asset);
+  for (const [i, page] of pages.entries()) {
+    pages[i] = page.replace('./' + asset + '"', './' + asset + '?v=' + version + '"');
+  }
+}
+for (const [i, file] of ['index.html', 'machine.html'].entries()) {
+  await writeFile(dist + file, '<!doctype html>\n<!-- Generated from website/pages/site.jsx with npm run build -->\n' + pages[i] + '\n');
+}

@@ -1,38 +1,42 @@
 # Useful Arts
 
-Run `npm start` and open [the local site](http://127.0.0.1:8000/).
-Python 3 serves the built site. The fonts, scripts and models are local.
+[Useful Arts](https://usefularts.org/) is a browser-based machine workshop. The
+geometry, controls, sound, material removal and rigid body simulation run
+locally. The models are illustrative and are unsuitable for setting up real machinery.
 
-## Editing
+## Run locally
 
-Run `npm ci` once. After editing the source, run `npm test` and
-`npm run build`. Refresh the preview after rebuilding.
+Install Node.js 24, npm and Python 3. From the project root run
 
-- `src/site.jsx` renders both static entry points. `navigation.js` switches
-  views in the same document and mounts the selected workshop on demand.
-- `music.js` plays the local 75-second loop in `assets/cruel-angels-thesis.mp3`.
-  One Web Audio source continues through view changes. The note button in
-  `src/music.css` mutes the music independently of the motor sound.
-- `site.css`, `src/field.jsx` and `gallery.js` control the landing page and
-  gallery. All rotating cards share one WebGL renderer. `src/preview.js`
-  batches rigid parts for the gallery while the workshop keeps the original
-  articulated meshes.
-- `src/workshop/` and `workshop.css` implement the full-page
-  workshop. Each card links to `machine.html?id=<catalogue-id>`.
-- `topography.js` draws a static green wireframe and contour map seeded by the
-  catalogue ID. The preview and workshop share the same terrain. Its noise
-  functions and palette come from EVA-UI's `eva-topo-map` component.
-- [The catalogue guide](machines/README.md) covers new machines, geometry and motion.
-- The build generates `index.html`, `machine.html`, browser bundles including
-  `assets/shared-*.js` and the Three.js module in `vendor/`. Keep the built
-  output together for static hosting. Rebuild after replacing any GLB or
-  poster to refresh the asset URLs and gallery framing.
+```sh
+npm ci
+npm start
+```
 
-## Components
+Open [the workshop](http://127.0.0.1:8000/). Run `npm run build` after editing
+and refresh the browser. The server only exposes `dist/`. Each build replaces
+this directory. Keep source changes outside it.
 
-`src/evangelion/` contains [EVA-UI](https://www.ff.bio/ui/evangelion)
-components from the `eva-ui`, `eva-hex-field`, `eva-status-plate`, `eva-sync-styles`
-and `eva-level-bars` registry entries. The axis controls use the meter styles
-and two helpers from `eva-progress`. The site uses the Original theme and local Fontsource fonts.
-See [the component licence](src/evangelion/LICENSE), `assets/fonts/` and
-`vendor/LICENSE.txt` for third-party notices.
+## Contribute
+
+Start with the [contribution guide](CONTRIBUTING.md). A working inspection
+model can be added entirely inside one machine directory.
+
+| Directory | Responsibility |
+| --- | --- |
+| [engine](engine/) | Mechanics, physics, rendering, interactions, processes and reusable controls |
+| [machines](machines/) | Geometry, posters, metadata, bindings, simulations, examples and tests |
+| [website](website/) | Pages, gallery, workshop, navigation, styles, audio and EVA-UI |
+| [tools](tools/) | Build, asset checks, model utilities and machine generator |
+| [tests](tests/) | Cross-machine behaviour and catalogue tests |
+| [docs](docs/) | [Architecture](docs/architecture.md), [machine creation](docs/creating-machines.md) and [simulation API](docs/simulation-api.md) |
+
+## Check and publish
+
+Run `npm test` and `npm run build`. With the local server running and Google
+Chrome installed, run `npm run test:browser` in a second terminal. The
+[workflow](.github/workflows/pages.yml) runs these checks on pull requests,
+saves screenshots and a downloadable preview, and publishes successful
+builds on main to GitHub Pages at usefularts.org.
+
+See the [asset and licence notes](LICENSE.md) for attribution.

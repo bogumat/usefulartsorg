@@ -3,9 +3,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node build.mjs",
+    "build": "node tools/build/build.mjs",
     "test": "node --test",
-    "start": "python3 -m http.server 8000 --bind 127.0.0.1"
+    "start": "npm run build && npm run serve",
+    "serve": "python3 -m http.server 8000 --bind 127.0.0.1 --directory dist",
+    "test:browser": "node tools/validation/browser.mjs",
+    "create-machine": "node tools/scaffolding/create-machine.mjs",
+    "poster": "node tools/model-kit/poster.mjs"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "0.12.0",
@@ -19,6 +23,7 @@
     "three": "0.180.0"
   },
   "devDependencies": {
-    "esbuild": "0.25.12"
+    "esbuild": "0.25.12",
+    "playwright-core": "1.66.1"
   }
 }

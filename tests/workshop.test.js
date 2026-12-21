@@ -1,15 +1,16 @@
-import { sceneContacts } from '../src/workshop/scene-contacts.js';
+import { modelPath } from '../tools/build/catalogue.js';
+import { sceneContacts } from '../engine/physics/scene-contacts.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { Box3, BoxGeometry, Mesh, GLTFLoader, Group, MeshoptDecoder, OrthographicCamera, Raycaster, Vector3 } from '../src/three.js';
-import { definitions } from '../src/workshop/definitions.js';
-import { Axis, Motor, leadscrew, spindle, rotation, travel, tau } from '../src/workshop/mechanics.js';
-import { controlFor, actionHint, shouldActivate } from '../src/workshop/interactions.js';
-import { Machine } from '../src/workshop/machine.js';
-import { bindMachine } from '../src/workshop/bindings.js';
-import { liftPart } from '../src/workshop/part-inspection.js';
-import { saveSession, restoreSession } from '../src/workshop/session.js';
+import { Box3, BoxGeometry, Mesh, GLTFLoader, Group, MeshoptDecoder, OrthographicCamera, Raycaster, Vector3 } from '../engine/rendering/three.js';
+import { definitions } from '../tools/build/definitions.js';
+import { Axis, Motor, leadscrew, spindle, rotation, travel, tau } from '../engine/mechanics/mechanics.js';
+import { controlFor, actionHint, shouldActivate } from '../engine/interactions/interactions.js';
+import { Machine } from '../engine/mechanics/machine.js';
+import { bindMachine } from '../engine/mechanics/bindings.js';
+import { liftPart } from '../engine/interactions/part-inspection.js';
+import { saveSession, restoreSession } from '../website/workshop/session.js';
 
 const cuttingMachines = Object.entries(definitions).filter(([, spec]) => spec.process);
 const mill = definitions['sherline-5400'], lathe = definitions['unimat-3'];
@@ -438,7 +439,7 @@ for (const [id, spec] of cuttingMachines) {
 async function bind(model) {
   globalThis.self = globalThis;
   globalThis.createImageBitmap = async () => ({ width: 1, height: 1, close() {} });
-  const file = await readFile(new URL('../machines/' + model.spec.asset + '.glb', import.meta.url));
+  const file = await readFile(modelPath(model.spec.asset));
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const { scene } = await loader.parseAsync(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength), '');
   return bindMachine(scene, model);

@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import R from '@dimforge/rapier3d-compat';
-import { Group } from '../src/three.js';
-import { definitions } from '../src/workshop/definitions.js';
-import { Machine } from '../src/workshop/machine.js';
-import { sceneContacts } from '../src/workshop/scene-contacts.js';
-import { makeStock } from '../src/workshop/stock-mesh.js';
+import { Group } from '../engine/rendering/three.js';
+import { definitions } from '../tools/build/definitions.js';
+import { Machine } from '../engine/mechanics/machine.js';
+import { sceneContacts } from '../engine/physics/scene-contacts.js';
+import { makeStock } from '../engine/rendering/stock-mesh.js';
 
 await R.init();
 const mill = definitions['sherline-5400'].process;

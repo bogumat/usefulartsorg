@@ -1,0 +1,9 @@
+{
+  "id": "unimat-3",
+  "kind": "bench lathe",
+  "model": "EMCO Unimat 3",
+  "definition": "a small lathe that spins a workpiece against a cutting tool to make round parts such as shafts and bushes.",
+  "azimuth": -26,
+  "elevation": 22,
+  "order": 20
+}
