@@ -40,9 +40,13 @@ Run `npm run test:machine -- xtool-d1` for one package. For all local checks,
 install Chrome and run `npx playwright-core install firefox` once, then
 `npm run validate`. It starts its own temporary server. For a fast check
 without browsers, run `npm test`, `npm run typecheck` and `npm run build`.
-The
-[workflow](.github/workflows/pages.yml) runs these checks on pull requests,
+The [workflow](.github/workflows/pages.yml) runs these checks on pull requests,
 saves screenshots and a downloadable preview, and publishes successful
 builds on main to GitHub Pages at usefularts.org.
 
-See the [asset and licence notes](LICENSE.md) for attribution.
+See [review builds](docs/previews.md) and [maintainer guidance](docs/maintainers.md).
+
+## Licence
+
+Original software is available under [MIT](LICENSE.md). Models, artwork,
+sample jobs, audio and third-party components have [separate terms](NOTICE.md).

@@ -1,13 +1,15 @@
 ---
 name: Machine proposal
-about: Propose a machine or offer to build one
+about: Propose a machine or offer to improve one
 title: "Machine proposal — "
 ---
 
 **Make, model and variant**
 
-**Scope** (inspection, moving controls, simulated process)
+**Current and target levels** (modelled, articulated or simulated)
 
-**Available references and asset permissions**
+**Expected operation and outstanding work**
+
+**Editable geometry, references and asset permissions**
 
 **What you can contribute and where you need help**

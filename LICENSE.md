@@ -1,22 +1,21 @@
-# Code and asset notices
+MIT License
 
-No project-wide open-source licence has been granted for the original code,
-models or audio. Third-party components retain their own licences.
+Copyright (c) 2026 Matvey Boguslavskiy and Useful Arts contributors
 
-- [EVA-UI](https://www.ff.bio/ui/evangelion) by ff.bio, including its Original
-  theme, hex field, level bars, status plate and styling. See the
-  [component licence](website/evangelion/LICENSE).
-- [Three.js and Meshoptimizer](website/assets/vendor/LICENSE.txt). The build
-  also copies React, Rapier and individual Fontsource notices from the installed packages.
-- The D1 vector reader uses [saxes](website/assets/vendor/saxes-LICENSE.txt),
-  svgpath and xmlchars. The build includes their notices in the vendor directory.
-- Machine references and sample-file credits are recorded in each
-  [machine directory](machines/). In particular, the P1P uses geometry from
-  a manufacturer STEP file. The mini rocket example credits Dimensions
-  Expanded on MakerWorld.
-- The music control identifies the 16-bit arrangement of A Cruel Angel’s Thesis.
-  Audio rights are separate from the code.
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
 
-Record authorship, reference URLs and applicable redistribution terms for new
-assets in the machine README. Include the relevant licence text for any
-third-party material that requires it.
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.

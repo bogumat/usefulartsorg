@@ -30,7 +30,7 @@ function workshopMessage(failed = false) {
 }
 
 async function showView() {
-  const machine = location.pathname.endsWith('/machine.html');
+  const machine = /\/machine(?:\.html)?$/.test(location.pathname);
   const view = machine ? location.pathname + location.search : 'catalogue';
   if (current?.view === view) return;
   const initial = !current;

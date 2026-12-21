@@ -1,2 +1,11 @@
-# Add a more specific owner below for any machine with a dedicated maintainer.
+# More specific entries win. Add a machine maintainer on their own line below.
+# See docs/maintainers.md before assigning another contributor.
 * @bogumat
+/.github/ @bogumat
+/engine/ @bogumat
+/website/ @bogumat
+/tools/ @bogumat
+/machines/bambu-p1p/ @bogumat
+/machines/sherline-5400/ @bogumat
+/machines/unimat-3/ @bogumat
+/machines/xtool-d1/ @bogumat

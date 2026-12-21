@@ -1,8 +1,13 @@
-## What changed
+## Change and affected machines
 
-## How to check it
+Link the issue. For a new machine, give its variant and contribution level.
+For a shared change, describe the effect on other machines.
 
-Include the machine, starting state, actions and expected result. Link screenshots if useful.
+## Reproduction and review
 
-- [ ] I ran the build and tests.
-- [ ] I recorded new asset sources, permissions and simulation estimates where applicable.
+Describe the starting state, actions and expected result. Include screenshots
+for visible changes. List checks run and any limitations.
+
+- [ ] I added regression coverage where applicable.
+- [ ] I recorded new asset sources, permissions and estimates where applicable.
+- [ ] I can contribute the submitted code under MIT and have identified separately licensed material.

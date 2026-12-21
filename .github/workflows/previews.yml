@@ -1,0 +1,120 @@
+name: Cloudflare PR preview
+
+on:
+  workflow_run:
+    workflows: [Test and publish Useful Arts]
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  preview:
+    # Never check out, install dependencies from, or build a PR with credentials.
+    if: >-
+      vars.CLOUDFLARE_PREVIEWS == 'true' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.path == '.github/workflows/pages.yml' &&
+      github.event.workflow_run.head_repository.id == github.event.repository.id &&
+      github.event.workflow_run.pull_requests[0].number &&
+      !github.event.workflow_run.pull_requests[1].number &&
+      github.event.workflow_run.pull_requests[0].base.ref == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: cloudflare-previews
+    concurrency:
+      group: cloudflare-preview-${{ github.event.workflow_run.pull_requests[0].number }}
+      cancel-in-progress: false
+    env:
+      PR: ${{ github.event.workflow_run.pull_requests[0].number }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - name: Read the staging helper from the default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          path: trusted
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /tools/validation/preview.py
+
+      - name: Fetch the exact tested archive without extracting it
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ github.event.workflow_run.id }}
+          name: site-preview
+          path: ${{ runner.temp }}/tested-build
+          skip-decompress: true
+          digest-mismatch: error
+
+      - name: Stage only ordinary static files
+        run: python3 -I trusted/tools/validation/preview.py "$RUNNER_TEMP/tested-build" preview/public
+
+      - name: Ignore closed PRs and superseded commits
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$PR" =~ ^[1-9][0-9]*$ && "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+          current=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" |
+            jq -r --arg sha "$HEAD_SHA" --arg repo "$GITHUB_REPOSITORY" '
+              .state == "open" and .head.sha == $sha and .head.repo.full_name == $repo and .base.ref == "main"')
+          echo "current=$current" >> "$GITHUB_OUTPUT"
+
+      - name: Verify the dedicated Direct Upload project
+        if: steps.source.outputs.current == 'true'
+        id: target
+        env:
+          PROJECT: ${{ vars.CLOUDFLARE_PREVIEW_PROJECT }}
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          [[ "$PROJECT" =~ ^[a-z0-9][a-z0-9-]*$ && "$ACCOUNT" =~ ^[a-f0-9]{32}$ && -n "$TOKEN" ]]
+          curl -fsS -H "Authorization: Bearer $TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT/pages/projects/$PROJECT" |
+            jq -e '.success and .result.production_branch == "main" and .result.source == null' >/dev/null
+          echo "project=$PROJECT" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Node for Wrangler without a shared cache
+        if: steps.source.outputs.current == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Publish the preview branch
+        if: steps.source.outputs.current == 'true'
+        id: deploy
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4
+        env:
+          NPM_CONFIG_IGNORE_SCRIPTS: 'true'
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: preview
+          packageManager: npm
+          wranglerVersion: '4.176.2'
+          command: >-
+            pages deploy public --project-name=${{ steps.target.outputs.project }}
+            --branch=pr-${{ env.PR }} --commit-hash=${{ env.HEAD_SHA }}
+
+      - name: Link the tested revision in the run summary
+        if: steps.source.outputs.current == 'true'
+        env:
+          KIND: ${{ steps.deploy.outputs.pages-environment }}
+          URL: ${{ steps.deploy.outputs.deployment-url }}
+          ALIAS: ${{ steps.deploy.outputs.pages-deployment-alias-url }}
+        run: |
+          [[ "$KIND" == preview && "$URL" =~ ^https://[a-z0-9-]+\.[a-z0-9-]+\.pages\.dev/?$ ]]
+          echo "[Preview PR #$PR at ${HEAD_SHA:0:7}]($URL)" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$ALIAS" =~ ^https://pr-$PR\.[a-z0-9-]+\.pages\.dev/?$ ]]; then
+            echo " · [Latest successful preview]($ALIAS)" >> "$GITHUB_STEP_SUMMARY"
+          fi

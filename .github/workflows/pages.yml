@@ -26,6 +26,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - run: python3 -B -m unittest discover -s tests -p preview_test.py
       - id: discover
         name: Discover machine checks
         run: |
@@ -90,9 +91,23 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  # One stable required status, even when the number of machines changes.
+  required:
+    name: Workshop checks
+    if: always()
+    needs: [build, check]
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Require every suite
+        env:
+          BUILD: ${{ needs.build.result }}
+          CHECKS: ${{ needs.check.result }}
+        run: test "$BUILD" = success && test "$CHECKS" = success
+
   deploy:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: check
+    needs: required
     permissions:
       pages: write
       id-token: write
