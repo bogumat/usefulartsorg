@@ -7,6 +7,7 @@ import { Box3, BoxGeometry, Mesh, GLTFLoader, Group, MeshoptDecoder, Orthographi
 import { definitions } from '../tools/build/definitions.js';
 import { Axis, Motor, leadscrew, spindle, rotation, travel, tau } from '../engine/mechanics/mechanics.js';
 import { controlFor, actionHint, shouldActivate } from '../engine/interactions/interactions.js';
+import { Block, Bar } from '../engine/materials/stock.js';
 import { Machine } from '../engine/mechanics/machine.js';
 import { bindMachine } from '../engine/mechanics/bindings.js';
 import { liftPart } from '../engine/interactions/part-inspection.js';
@@ -312,7 +313,11 @@ for (const [id, spec] of cuttingMachines) {
     assert.equal(model.stock.volume, 0);
   });
 
-  test(id + ' · chips fall after power stops and follow the supporting slide', () => {
+  // This fixture exercises the table of a mill or saddle of a lathe.
+  // Select the process by its stock geometry, independent of machine identity.
+  const contact = spec.process.stock === Block ? { support: 0, feed: 'X' }
+    : spec.process.stock === Bar ? { support: 1, feed: 'Z' } : null;
+  if (contact && spec.process.chips) test(id + ' · chips fall after power stops and follow the supporting slide', () => {
     const model = withCutter(spec);
     const depth = model.axes[spec.process.depth];
     model.advance(.02);
@@ -328,10 +333,10 @@ for (const [id, spec] of cuttingMachines) {
     assert.ok(chip.vy < up);
     for (let i=0; i<120; i++) model.advance(1/60);
     assert.ok(!model.busy);
-    const landed = model.chips.particles.find(p => p.support === (spec === mill ? 0 : 1));
+    const landed = model.chips.particles.find(p => p.support === contact.support);
     assert.ok(landed);
     const x = landed.x;
-    const feed = model.axes[spec === mill ? 'X' : 'Z'];
+    const feed = model.axes[contact.feed];
     const cutDepth = depth.position;
     model.retract();
     model.jog(feed.spec.id, 1);
@@ -390,7 +395,7 @@ for (const [id, spec] of cuttingMachines) {
       const model = new Machine(spec);
       model.load({ ...model.blank, material: 'Copper' });
       model.changeTool(spec.process.tools[1]);
-      if (spec === mill) model.setCnc(true);
+      if (spec.cnc) model.setCnc(true);
       sample(model);
       if (model.cnc) {
         model.jogSteps = 1;
@@ -398,7 +403,7 @@ for (const [id, spec] of cuttingMachines) {
         model.advance(.1);
       }
       model.zero();
-      if (spec === lathe) {
+      if (model.slides.tailstock) {
         const slide = model.slides.tailstock;
         model.toggleClamp(slide, false);
         model.moveSlide(slide, 130);
@@ -417,7 +422,7 @@ for (const [id, spec] of cuttingMachines) {
       assert.deepEqual(restored.stock.field, model.stock.field);
       assert.deepEqual(restored.blank, model.blank);
       assert.equal(restored.stock.volume, model.stock.volume);
-      if (spec === lathe) {
+      if (model.slides.tailstock) {
         const slide = restored.slides.tailstock;
         near(slide.position, 130);
         assert.ok(slide.secured);

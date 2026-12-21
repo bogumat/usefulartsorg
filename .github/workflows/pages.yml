@@ -11,6 +11,8 @@ permissions:
 
 jobs:
   build:
+    outputs:
+      suites: ${{ steps.discover.outputs.suites }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -22,7 +24,13 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: npm run typecheck
       - run: npm test
+      - id: discover
+        name: Discover machine checks
+        run: |
+          matrix=$(node tools/validation/run-suite.mjs --matrix)
+          echo "suites=$matrix" >> "$GITHUB_OUTPUT"
       - run: npm run build
       - name: Share the tested build with Chrome and reviewers
         uses: actions/upload-artifact@v7
@@ -42,8 +50,7 @@ jobs:
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      matrix:
-        suite: [gallery, unimat-3, sherline-5400, xtool-d1, laser-files, bambu-p1p]
+      matrix: ${{ fromJSON(needs.build.outputs.suites) }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -57,21 +64,23 @@ jobs:
         with:
           name: site-preview
           path: dist
-      - name: Check the workshop in Chrome
+      - name: Install Firefox
+        if: matrix.suite == 'firefox'
+        run: npx playwright-core install --with-deps firefox
+      - name: Check the workshop
         env:
           SUITE: ${{ matrix.suite }}
+          MACHINE: ${{ matrix.id }}
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          MOZ_WEBRENDER: '1'
         run: |
           python3 -m http.server 8000 --bind 127.0.0.1 --directory dist &
           server=$!
           trap 'kill "$server"' EXIT
           curl --retry 5 --retry-connrefused -fsS http://127.0.0.1:8000/ -o /dev/null
-          if [ "$SUITE" = gallery ]; then
-            npm run test:browser -- http://127.0.0.1:8000/ screenshots
-          elif [ "$SUITE" = laser-files ]; then
-            node tools/validation/laser.mjs http://127.0.0.1:8000/
-          else
-            node tools/validation/operations.mjs http://127.0.0.1:8000/ "$SUITE"
-          fi
+          runner=()
+          if [ "$SUITE" = firefox ]; then runner=(xvfb-run -a); fi
+          "${runner[@]}" node tools/validation/run-suite.mjs "$SUITE" http://127.0.0.1:8000/ "$MACHINE" screenshots
       - name: Save workshop screenshots for review
         if: always() && matrix.suite == 'gallery'
         uses: actions/upload-artifact@v7
