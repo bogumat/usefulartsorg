@@ -92,6 +92,25 @@ async function exercise(page, id) {
   await button('Undo').click();
   await material.waitFor();
   assert.equal(await readMaterial(), original, 'undo must restore the previous workpiece');
+  if (laser) {
+    // Taking the workpiece loads the shared engine for the first time.
+    // Fail both startup attempts, then recover without reloading the page.
+    const url = '**/vendor/rapier.js*', requests = [];
+    const offline = route => {
+      requests.push(route.request().url());
+      return route.abort();
+    };
+    await page.route(url, offline);
+    await material.click();
+    await button('Retry physics').waitFor();
+    assert.equal(new Set(requests).size, 2, 'retry must bypass the failed module URL');
+    await page.unroute(url, offline);
+    await button('Retry physics').click();
+    await run.locator('.physics-note').waitFor({ state:'detached' });
+    await button('Undo').click();
+    await material.waitFor();
+    console.log('Verified automatic retry, basic physics and recovery in the same workshop');
+  }
   if (printer) {
     await state('paused');
     await primary.filter({ hasText: 'Resume' }).waitFor();

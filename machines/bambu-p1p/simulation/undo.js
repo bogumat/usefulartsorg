@@ -26,7 +26,7 @@ export function plateEdit(printer, removed = [], released = []) {
       let found = 0;
       for (const part of p.parts.items) {
         if (ids.has(part.id)) found++;
-        else if (!part.body || p.onPlate(part,256)) return 'Move other parts off the plate';
+        else if ((!part.body && !p.parts.failed) || p.onPlate(part,256)) return 'Move other parts off the plate';
       }
       return found === ids.size ? '' : 'Released pieces are missing';
     },

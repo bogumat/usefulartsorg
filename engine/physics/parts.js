@@ -1,5 +1,6 @@
 // Rigid bodies use centimetres internally for small-part contact tolerances.
 // Poses at the boundary of the workshop are in machine-local millimetres.
+import { advanceBasic, intersectsBasic } from './basic-parts.js';
 import { Bar } from '../materials/stock.js';
 
 const scale = 10, step = 1/240;
@@ -59,12 +60,27 @@ function attachment(body, p) {
     z: t.z+p.z+w*c+x*b-y*a,
   };
 }
-let engine;
-function physics() {
-  // The rest of the workshop does not need a WebAssembly download.
-  return engine ??= import('@dimforge/rapier3d-compat').then(async ({ default: R }) => {
+let engine, attempts = 0;
+async function initialise() {
+  // A failed module import can be cached for the lifetime of the document.
+  // Request a fresh instance on retry. Node tests use the installed package.
+  const url = typeof RAPIER_URL === 'string' ? RAPIER_URL : '@dimforge/rapier3d-compat';
+  const retry = attempts++;
+  const suffix = retry && typeof RAPIER_URL === 'string' ? '&retry=' + retry : '';
+  const { default: R } = await import(url + suffix);
+  try {
     await R.init();
-    return R;
+  } catch (error) {
+    throw new Error('WebAssembly failed to start', { cause: error });
+  }
+  return R;
+}
+
+function physics() {
+  // Load once, when the first part is released. Keep successful loads shared.
+  return engine ??= initialise().catch(error => {
+    engine = undefined;
+    throw error;
   });
 }
 
@@ -178,7 +194,8 @@ function colliders(R, stock) {
 }
 
 export class LooseParts {
-  constructor(supports) {
+  constructor(supports, loadPhysics = physics) {
+    this.loadPhysics = loadPhysics;
     this.supports = supports;
     this.items = [];
     this.nextId = 1;
@@ -212,24 +229,39 @@ export class LooseParts {
   add(part) {
     this.items.push(part);
     this.nextId = Math.max(this.nextId,part.id+1);
-    this.active = !this.failed;
-    this.ready ??= physics().then(R => { this.R = R; }).catch(error => {
-      console.error('Part physics unavailable', error);
+    this.active = true;
+    if (!this.ready) this.retryPhysics();
+  }
+  retryPhysics() {
+    if (this.loading || this.R) return this.ready;
+    this.loading = true;
+    // Recover once from a transient startup failure without a reload.
+    // Further attempts are explicit so a persistent failure can't loop.
+    let pending = this.loadPhysics();
+    if (!this.ready) pending = pending.catch(() => this.loadPhysics());
+    // A retry keeps the current poses and grip. The next full step creates
+    // dynamic bodies from the latest positions, even for a sleeping piece.
+    this.ready = pending.then(R => {
+      this.R = R;
+      this.failed = false;
+      this.failure = null;
+    }).catch(error => {
       this.failed = true;
-      this.grip = null;
-      this.active = false;
+      this.failure = error;
+    }).finally(() => {
+      this.loading = false;
+      this.active = this.items.length > 0;
     });
+    return this.ready;
   }
   remove(part) {
     const index = this.items.indexOf(part);
     if (index < 0) return;
     if (this.grip?.part === part) this.drop();
     this.items.splice(index,1);
-    if (part.body) {
-      this.world.removeRigidBody(part.body);
-      // Removing the bottom of a stack can wake its neighbours.
-      this.active = true;
-    }
+    if (part.body) this.world.removeRigidBody(part.body);
+    // Removing the bottom of a stack can wake its neighbours in either mode.
+    this.active = true;
     if (!this.items.length) {
       this.active = false;
       this.world?.free();
@@ -239,7 +271,9 @@ export class LooseParts {
       this.elapsed = 0;
     }
   }
-  intersectsBox({ body }, centre, size, margin = 0) {
+  intersectsBox(part, centre, size, margin = 0) {
+    if (this.failed) return intersectsBasic(part, centre, size, margin);
+    const { body } = part;
     if (!body) return false;
     const box = new this.R.Cuboid(...size.map(d => (d/2+margin)/scale));
     const pos = vector(centre), rot = identity();
@@ -322,8 +356,9 @@ export class LooseParts {
   // point hit on the mesh, including the off-centre origin of a turned bar.
   grab(part, local, target, lift = 0, floor) {
     if (this.grip?.finishing) this.drop();
-    if (this.grip || this.failed || !this.items.includes(part)) return false;
-    this.grip = { part, local: vector(local), target:vector([target[0],target[1]+lift,target[2]]), lift, floor, age:0 };
+    if (this.grip || !this.items.includes(part)) return false;
+    this.grip = { part, local: vector(local), start: vector(target),
+      target: vector([target[0], target[1] + lift, target[2]]), lift, floor, age: 0 };
     this.active = true;
     part.quiet = 0;
     return true;
@@ -339,10 +374,11 @@ export class LooseParts {
     // A quick swipe can end during pickup, even before the first render.
     // Finish that short gesture over real frames. Never replay a long drag
     // or build up force against a wall after the pointer has stopped.
-    if (finish && grip.age < .12 && grip.part.body) {
-      const p = attachment(grip.part.body,grip.local);
+    if (finish && grip.age < .12) {
+      // The first drag can finish while the engine is still downloading.
+      const p = grip.part.body ? attachment(grip.part.body,grip.local) : grip.start;
       const distance = Math.hypot(grip.target.x-p.x,grip.target.z-p.z);
-      if (distance > 2) {
+      if (distance > 2 || (!grip.hand && distance > 0)) {
         grip.finishing = Math.min(.48,.11+distance/105);
         return;
       }
@@ -413,7 +449,13 @@ export class LooseParts {
     grip.hand.setNextKinematicTranslation({ x:hand.x+dx*t, y:hand.y+dy*t, z:hand.z+dz*t });
   }
   advance(machine, dt, travel) {
-    if (!this.items.length || !this.R) return;
+    if (!this.items.length) return;
+    if (this.failed) {
+      // The printer handles jogs itself when full contacts aren't available.
+      advanceBasic(this, machine, dt);
+      return;
+    }
+    if (!this.R) return;
     if (!this.world) this.setup(machine);
     this.updateTable(machine);
     // Follow the pointer in real time, independently of program playback.
@@ -450,7 +492,7 @@ export class LooseParts {
         for (const { body, pos, goal } of this.moving) {
           body.setNextKinematicTranslation(vector(pos.map((v,j) => v+(goal[j]-v)*t)));
         }
-        if (this.grip?.part.body) this.pull(step/divisions);
+        if (this.grip?.part.body && !this.grip.part.onSpring) this.pull(step/divisions);
         this.world.step();
       }
       if (machine.chips?.count && (i === steps || (this.grip && i%2 === 0)))

@@ -231,7 +231,7 @@ export class Printer {
       this.parts.intersectsBox(part,[x+u,y+v+clearance/2,z+w],[b,h+clearance,d],.1));
   }
   get occupied() {
-    return this.parts.items.some(part => !part.body || this.onPlate(part,256));
+    return this.parts.items.some(part => (!part.body && !this.parts.failed) || this.onPlate(part,256));
   }
   get canClearPlate() {
     return !this.printing && !this.feeding && !this.sheetMoving &&

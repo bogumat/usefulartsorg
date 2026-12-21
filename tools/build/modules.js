@@ -13,13 +13,12 @@ function registry() {
   return imports.join('\n') + '\nexport const workshops = {' + entries.join(',\n') + '};';
 }
 
-export function sharedModules({ vendor, physics, entries, hash }) {
+export function sharedModules({ vendor, entries, hash }) {
   return { name: 'shared-modules', setup(builder) {
     const three = resolve('engine/rendering/three.js');
     builder.onResolve({ filter: /\/three\.js$/ }, args => {
       if (resolve(args.resolveDir, args.path) === three) return { path: vendor, external: true };
     });
-    builder.onResolve({ filter: /^@dimforge\/rapier3d-compat$/ }, () => ({ path: physics, external: true }));
     builder.onResolve({ filter: /^machine-catalogue$/ }, () => ({ path: entries, external: true }));
     builder.onResolve({ filter: /^machine-registry$/ }, () => ({ path: 'registry', namespace: 'machines' }));
     builder.onLoad({ filter: /.*/, namespace: 'machines' }, () => ({

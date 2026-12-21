@@ -89,13 +89,14 @@ const { metafile, outputFiles } = await build({
   define: {
     // String constants stay in their consuming chunks. An object define
     // would invalidate the React runtime each time a model changed.
+    RAPIER_URL: JSON.stringify(physics),
     MACHINE_REVISIONS: JSON.stringify(JSON.stringify(revisions)),
     PREVIEW_FITS: JSON.stringify(JSON.stringify(fits)),
   },
   entryPoints: { field: 'website/components/field.jsx', workshop: 'website/workshop/app.jsx', gallery: 'website/gallery/gallery.js' },
   bundle: true, minify: true, jsx: 'automatic', splitting: true, metafile: true, write: false,
   format: 'esm', outdir: dist + 'assets', chunkNames: 'shared-[name]-[hash]',
-  plugins: [sharedModules({ vendor, physics, entries, hash })],
+  plugins: [sharedModules({ vendor, entries, hash })],
 });
 // A second copy can break instanceof checks across GLB and workshop meshes.
 if (Object.keys(metafile.inputs).some(path => path.startsWith('node_modules/three/build/'))) {

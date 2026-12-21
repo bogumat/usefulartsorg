@@ -14,7 +14,6 @@ export function printBlocker(model) {
 
 export function machineStatus(model) {
   if (!model.powered) return { state: 'off', message: 'Switch on at rear' };
-  if (model.parts.failed) return { state: 'fault', message: 'Part physics unavailable' };
   if (model.sheetMoving || model.coverMoving) return { state: 'running', message: model.hardwareError };
   if (model.liftingPlate || model.plateLift) return { state: 'running', message: 'Flexing plate' };
   if (model.travel.size && !model.feeding) return { state: 'running', message: 'Positioning' };

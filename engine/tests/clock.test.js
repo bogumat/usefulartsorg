@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Machine } from '../mechanics/machine.js';
+import { sceneContacts } from '../physics/scene-contacts.js';
 import { parsePrint } from '../processes/printing/print-gcode.js';
+import { makeStock } from '../rendering/stock-mesh.js';
+import { Group } from '../rendering/three.js';
 import { checkCapabilities } from '../simulation/capabilities.js';
 import { SimulationClock } from '../simulation/clock.js';
 import { definitions } from '../../tools/build/definitions.js';
@@ -60,6 +63,8 @@ test('CNC applies playback once and preserves spindle speed, program cursor and 
   assert.equal(mill.drive.rpm, rpm);
   assert.equal(mill.job.elapsed, elapsed);
   assert.equal(mill.job.paused, false);
+  clock.tick(1500);
+  assert.equal(mill.job.elapsed, elapsed);
   mill.job.pause(mill);
   clock.pause();
   clock.resume();
@@ -112,6 +117,55 @@ test('accelerated manual cuts use small contact steps even after a delayed frame
   near(lathe.sample.elapsed - start, .08 * 20);
   assert.ok(mock.calls.every(({ arguments: [dt] }) => dt > 0 && dt <= 1 / 60));
   assert.ok(lathe.stock.volume > 0);
+});
+
+test('moving stock from idle updates sleeping contacts and a grip stays in real time', async t => {
+  const mill = machine('sherline-5400'), { parts } = mill;
+  const clock = new SimulationClock(mill);
+  let now = 0;
+  const tick = () => clock.tick(now += 1000 / 60);
+  function settle() {
+    for (let i = 0; i < 240 && mill.busy; i++) tick();
+    assert.equal(mill.busy, false);
+  }
+  mill.setFixture(1);
+  mill.moveStock(-55, 0);
+  tick();
+  assert.equal(mill.busy, false, 'no extra frames without loose parts');
+
+  // Put a small offcut beside the real blank mesh on a flat surface.
+  const base = new Group(), blank = makeStock(mill.stock);
+  blank.update();
+  blank.mesh.scale.setScalar(.001);
+  base.add(blank.mesh);
+  parts.createScene = () => sceneContacts(base, base, parts, () => {
+    blank.mesh.position.x = mill.setup.x * .001;
+    base.updateMatrixWorld(true);
+  });
+  const piece = new mill.process.stock({ ...mill.blank, length: 20, width: 15 });
+  parts.create(piece, [0, .04, 0], { x: 0, y: 0, z: 0, w: 1 });
+  await parts.ready;
+  t.after(() => parts.world?.free());
+  settle();
+  const [part] = parts.items;
+  assert.ok(part.body.isSleeping());
+
+  for (let x = -54; x <= -38; x++) {
+    mill.moveStock(x, 0);
+    tick();
+  }
+  assert.ok(part.position[0] > 10, 'the blank pushes the offcut before the next pickup');
+  settle();
+
+  clock.speed = 20;
+  const [x, y, z] = part.position;
+  assert.ok(parts.grab(part, [0, 14, 0], [x, y + 14, z]));
+  parts.moveGrip([x, 140, z]);
+  tick();
+  near(parts.grip.age, 0);
+  tick();
+  assert.ok(part.position[1] > y);
+  assert.ok(parts.grip.age > 0 && parts.grip.age <= 1 / 60);
 });
 
 test('optional capabilities default to real time and reject unsupported speed changes', () => {

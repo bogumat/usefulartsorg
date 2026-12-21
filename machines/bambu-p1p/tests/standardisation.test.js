@@ -55,7 +55,7 @@ test('P1P · shared status follows actual interlocks, job progress and power rec
   assert.equal(state(),'complete');
   assert.ok(p.canFlex);
   p.parts.failed = true;
-  assert.equal(state(),'fault');
+  assert.equal(state(),'complete', 'basic part physics does not disable a finished print');
 });
 
 test('P1P · clearing an uploaded print is reversible without moving the axes or restarting heaters', () => {

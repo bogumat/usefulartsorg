@@ -68,9 +68,17 @@ export function Utilities({ audio, clock, ready, part, status, paused, togglePau
 export function RunPanel({ Run, controls, clock, status, disabled }) {
   const { model, redraw, onUndo, paused } = controls;
   const canUndo = model.spec.capabilities?.undo;
+  const { parts } = model;
   const reason = disabled ? 'Return to the machine first' : paused ? 'Resume the simulation first' : !model.canUndo ?
     model.undoReason || 'No material change available to undo' : '';
   return <section className="run-panel" aria-label="Run">
+    {parts?.failed && !!parts.items.length && <div className="row physics-note">
+      <span role="status" title={parts.failure?.message}>Basic physics · {parts.failure?.cause ? 'WebAssembly failed to start' : 'Engine failed to load'}</span>
+      <button disabled={disabled || paused || parts.loading} title="Reload full collisions and keep your work"
+        onClick={() => { parts.retryPhysics().then(redraw); redraw(); }}>
+        {parts.loading ? 'Retrying…' : 'Retry physics'}
+      </button>
+    </div>}
     <div className="row run-heading">
       <h2>Run</h2>
       <span data-state={status.state} className="run-message">{status.message}</span>

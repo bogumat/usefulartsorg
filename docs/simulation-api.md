@@ -39,6 +39,15 @@ Move prints you want to keep to the bench first. **Reset everything**
 asks for confirmation before discarding this machine's setup, work,
 files and undo history.
 
+## Loose parts
+
+The first loose part loads Rapier on demand. If the download or WebAssembly
+startup fails, the workshop retries once automatically. A second failure
+switches to **Basic physics**. You can still pick up, carry, drop
+and inspect pieces. Their orientation stays fixed and contact uses simplified
+bounds and support surfaces. Choose **Retry physics** in Run to restore
+full collisions without reloading the workshop or throwing away the parts.
+
 ## Register a simulation
 
 For an operable machine, add both of these files under its directory.

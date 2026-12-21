@@ -374,6 +374,8 @@ input[type=range]::-moz-range-thumb { width: 6px; height: 18px; background: var(
 }
 .run-panel fieldset button { flex: 1; min-height: 38px; }
 .run-panel .primary { flex: 2; font-size: 17px; }
+.physics-note { justify-content: space-between; margin-bottom: 8px; color: var(--eu-accent); font-size: 13px; }
+.physics-note button { flex: none; font-size: 14px; padding-inline: 6px; }
 .run-heading h2 { flex: none; }
 .run-message { flex: 1; font-size: 14px; line-height: 1.2; overflow-wrap: anywhere; }
 .run-heading .undo { flex: none; min-height: 28px; font-size: 14px; padding: 4px 7px; }
