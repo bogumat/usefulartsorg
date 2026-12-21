@@ -746,6 +746,18 @@ test('open cabinet leaves every handwheel, the rocker and the clamp accessible f
   rig.update();
   near(rig.node('LeftSide').quaternion.angleTo(pose), 0);
   near(model.panels.Left.value, .3);
+  model.panels.Right.set(0);
+  rig.showCabinet(true, { closeUp: true });
+  rig.update();
+  assert.ok(bounds(rig.node('LeftDoor')).min.x < -.5);
+  assert.ok(bounds(rig.node('RightDoor')).max.x > .5);
+  const door = rig.targets.get(rig.node('RightDoor')).component;
+  assert.equal(door.target, 1);
+  door.set(.6);
+  rig.showCabinet(true);
+  rig.update();
+  near(rig.node('LeftSide').quaternion.angleTo(pose), 0);
+  near(model.panels.Right.value, .6);
 });
 
 test('Unimat clamp moves the socket head and releases the whole tailstock independently of Q', async () => {
@@ -1382,6 +1394,26 @@ test('spherical tip bridges narrow slots, follows a taper and clears parted mate
   assert.equal(gauge.active, false);
 });
 
+test('Unimat defaults to its cabinet and remembers a bare lathe and door settings in this tab', () => {
+  const model = new Machine(lathe);
+  assert.equal(model.cabinet, true);
+  assert.equal(new Machine(mill).cabinet, false);
+  model.panels.Left.set(.35);
+  model.cabinet = false;
+  let saved;
+  globalThis.sessionStorage = { setItem: (_, v) => { saved = v; }, getItem: () => saved };
+  try {
+    saveSession('unimat-3', model);
+    const copy = restoreSession('unimat-3', lathe);
+    assert.equal(copy.cabinet, false);
+    near(copy.panels.Left.value, .35);
+    const old = JSON.parse(saved);
+    delete old.cabinet;
+    saved = JSON.stringify(old);
+    assert.equal(restoreSession('unimat-3', lathe).cabinet, true);
+  } finally { delete globalThis.sessionStorage; }
+});
+
 test('indicator pose and working height survive a page reload with the probe lifted', () => {
   const model = new Machine(lathe), { stock, gauge } = model;
   gauge.deploy(stock);
@@ -1410,9 +1442,6 @@ test('stand links stay joined and the modelled plunger and both hands follow con
   const model = new Machine(lathe), { gauge, stock } = model;
   const rig = await bind(model);
   const part = name => rig.node('Indicator ' + name);
-  assert.equal(part('stand').visible, false);
-  rig.showCabinet(true);
-  rig.update();
   assert.equal(part('stand').visible, true);
   const action = controlFor(part('hand'), rig.targets);
   assert.match(actionHint(action, 'Cabinet')[1], /measure/);
@@ -1421,8 +1450,11 @@ test('stand links stay joined and the modelled plunger and both hands follow con
     assert.equal(controlFor(part(mesh), rig.targets).kind, kind);
   }
   rig.showCabinet(false);
+  rig.update();
+  assert.equal(part('stand').visible, false);
   gauge.deploy(stock);
   rig.update();
+  assert.equal(part('stand').visible, true);
   const base = rig.base.getWorldPosition(new Vector3());
   const tipY = () => (bounds(part('plunger')).min.y - base.y) * 1000;
   const zero = part('hand').rotation.z;
@@ -1449,7 +1481,7 @@ test('stand links stay joined and the modelled plunger and both hands follow con
     checkLink('lower arm', 'collar', 'elbow', gauge.spec.links[0]);
     checkLink('upper arm', 'elbow', 'wrist', gauge.spec.links[1]);
   }
-  rig.showCabinet(true, true);
+  rig.showCabinet(true, { rack: true });
   rig.update();
   assert.equal(part('stand').visible, false);
 });

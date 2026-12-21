@@ -95,7 +95,8 @@ export async function createViewer(container, machine, actions, bind) {
   const tooltip = container.querySelector('.part-tip');
   const repaint = actions.repaint ?? actions.redraw;
   let hover, held, pointer, pendingPointer, focused, inspection, tap, handling;
-  let width, height, framing, current = 'Machine', overview = 'Machine', highlights = !spec.ams;
+  let width, height, framing, current = 'Machine', highlights = !spec.ams;
+  let cabinet = false;
   let monitoring = false;
   const navigation = workshopCamera(camera, controls, cameraMoved);
   function cameraMoved() {
@@ -111,7 +112,7 @@ export async function createViewer(container, machine, actions, bind) {
   const tablePosition = vector(), delta = vector();
   let trackedTable;
   if (machine.parts) machine.parts.createScene = () =>
-    sceneContacts(model,rig.base,machine.parts,() => rig.update(current === 'Tools' ? 1 : undefined));
+    sceneContacts(model,rig.base,machine.parts,() => rig.update());
 
   // Compute the tight bounds in view space once per preset, not per frame.
   function projectedBounds(cabinet) {
@@ -175,15 +176,16 @@ export async function createViewer(container, machine, actions, bind) {
       actions.redraw();
       return;
     }
-    // Close-ups isolate the work or wheel. Fit returns to the selected assembly.
+    // Camera presets leave the selected assembly in place. The rack can
+    // also be inspected temporarily when the cabinet is switched off.
+    const overview = machine.cabinet ? 'Cabinet' : 'Machine';
     if (name === 'Park') { machine.gauge.reset(); name = 'Fit'; }
     if (name === 'Gauge') machine.gauge.deploy(machine.stock);
     if (name === 'Fit') name = overview;
-    if (name === 'Cabinet' || name === 'Machine') overview = name;
     current = name;
     trackedTable = null;
-    const cabinet = name === 'Cabinet' || (name === 'Tools' && !!spec.enclosure);
-    rig.showCabinet?.(cabinet, name === 'Tools');
+    cabinet = !!machine.cabinet || (name === 'Tools' && !!spec.enclosure);
+    rig.showCabinet?.(cabinet, { rack: name === 'Tools', closeUp: name !== overview });
     shadow.visible = !cabinet;
     rig.update();
     const cut = name === 'Cut view';
@@ -211,7 +213,8 @@ export async function createViewer(container, machine, actions, bind) {
       const outward = vector();
       outward[(component.wheel ?? component.dial).axis] = 1;
       outward.transformDirection(focusObject.matrixWorld);
-      direction.multiplyScalar(.30).add(outward).normalize();
+      // Approach the quill from further forward to clear the folded door.
+      direction.multiplyScalar(cabinet ? .65 : .30).add(outward).normalize();
     }
     camera.position.copy(direction);
     camera.lookAt(0, 0, 0);
@@ -362,7 +365,7 @@ export async function createViewer(container, machine, actions, bind) {
     if (inspection?.active || monitoring) return;
     const rect = canvas.getBoundingClientRect();
     ray.setFromCamera(cursor.set((event.clientX - rect.left) / width * 2 - 1, 1 - (event.clientY - rect.top) / height * 2), camera);
-    const root = current === 'Cabinet' || current === 'Tools' ? model : rig.base;
+    const root = cabinet || current === 'Tools' ? model : rig.base;
     // Keep opaque obstructions and layer-1 handles. Hidden assemblies should
     // never consume triangle tests or intercept a click.
     candidates.length = hits.length = 0;
@@ -717,7 +720,7 @@ export async function createViewer(container, machine, actions, bind) {
     actions.redraw();
   }, { capture: true, passive: false });
 
-  view('Machine');
+  view('Fit');
   function blur() {
     handling?.drop();
     machine.releasePlate?.();
@@ -778,8 +781,7 @@ export async function createViewer(container, machine, actions, bind) {
       }
       if (navigation.following && (lidHeight !== lidLift() || gap !== printGap() ||
         (current === 'Work view' && workWidth !== (machine.sheets.length>1 ? 500 : machine.blank.length)))) project();
-      // Inspect the rack with an open sight line, preserving the door settings.
-      rig.update(current === 'Tools' ? 1 : undefined);
+      rig.update();
       // Follow the moving part until the user takes over the camera.
       if (trackedTable && navigation.following) {
         trackedTable.getWorldPosition(delta).sub(tablePosition);
@@ -793,7 +795,7 @@ export async function createViewer(container, machine, actions, bind) {
       }
       camera.updateMatrixWorld();
       if (machine.parts?.items.length || machine.sheetMoving || machine.sheetOff || current === 'Purges') handling ??= createPartHandling(machine,rig,scene,camera,canvas);
-      handling?.update(current === 'Cabinet' || (current === 'Tools' && spec.enclosure), current === 'Purges');
+      handling?.update(cabinet, current === 'Purges');
       inspection?.prepare(performance.now());
       renderer.render(scene, camera);
       if (inspection?.active) {

@@ -21,6 +21,7 @@ export class Machine {
     this.axes = parts(definition.axes, Axis);
     this.inches = false;
     this.cnc = false;
+    this.cabinet = !!definition.enclosure;
     this.steppers = {};
     if (definition.cnc) {
       this.usb = new CncDrive(this);

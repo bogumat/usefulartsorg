@@ -178,7 +178,7 @@ export function Guide({ model }) {
     <p>Click a loose piece or choose Parts to inspect it. Drag to rotate and scroll to zoom. Click again or press Esc to return. {model.slides.tailstock && 'Slide the green ring to read the outside and inside diameters along the part.'} Delete part removes only the selected piece. Undoing the cut returns its material to the blank.</p>
     <p>Reset stock restores the original blank. Undo (⌘/Ctrl Z) reverses a pass, a flip or a stock reset. The top Reset button keeps your cuts.</p>
     {model.chips && <p>Chips appear as the cutter removes fresh material. Clear chips brushes away the swarf and leaves the cut intact. Reset and loading a new blank also clear the chips.</p>}
-    {model.spec.enclosure && <p>Cabinet keeps the lathe controls active. Click or drag the doors and lid, or use the sliders below the model. Press F to return from a close-up.</p>}
+    {model.spec.enclosure && <p>The lathe starts in its cabinet. Use Cabinet to hide or show it. This tab remembers your choice across views and reloads. Click or drag the doors and lid, or use the sliders below the model. Press F to return from a close-up.</p>}
     <p><b>F</b> Fit · <b>C</b> Cut view · <b>H</b> Highlights · <b>Space</b> Power</p>
     <p className="note">Illustrative simulation. Rotation is slowed visually. Stock removal is sampled, with limited collision checks and no backlash.</p>
   </>;

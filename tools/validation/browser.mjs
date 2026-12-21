@@ -48,7 +48,25 @@ try {
       await button('Help').click();
       await page.locator('dialog').waitFor();
       await page.keyboard.press('Escape');
-      const view = { 'sherline-5400': 'CNC', 'unimat-3': 'Cabinet', 'bambu-p1p': 'Display', 'xtool-d1': 'Head' }[id];
+      if (id === 'unimat-3') {
+        const cabinet = button('Cabinet');
+        const enclosure = page.getByRole('group', { name: 'Enclosure' });
+        await enclosure.waitFor();
+        assert.equal(await cabinet.getAttribute('aria-pressed'), 'true');
+        for (const name of ['Gauge', 'Cut view', 'Tools']) {
+          await button(name).click();
+          await page.locator('.viewbar button[aria-pressed=true]').filter({ hasText: name }).waitFor();
+          assert.equal(await cabinet.getAttribute('aria-pressed'), 'true');
+          await button(name === 'Gauge' ? 'Park' : 'Fit machine').click();
+          await enclosure.waitFor();
+        }
+        await cabinet.click();
+        await enclosure.waitFor({ state: 'detached' });
+        await button('Gauge').click();
+        await button('Park').click();
+        assert.equal(await cabinet.getAttribute('aria-pressed'), 'false');
+      }
+      const view = { 'sherline-5400': 'CNC', 'bambu-p1p': 'Display', 'xtool-d1': 'Head' }[id];
       if (view) {
         await button(view).click();
         await page.locator('button[aria-pressed=true]').filter({ hasText: view }).first().waitFor();

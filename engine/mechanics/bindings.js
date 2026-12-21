@@ -96,11 +96,25 @@ export function bindMachine(model, machine) {
       rotate(dial, () => dial.sweep * (.5 - (motor.target - range[0]) / (range[1] - range[0])), true);
     }
   }
+  // Close-ups need a clear sight line without changing saved door positions.
+  // Dragging a temporarily opened panel takes over from its visible pose.
+  const panelControls = [];
   for (const panel of Object.values(machine.panels)) {
+    const handle = {
+      spec: panel.spec, heldOpen: false,
+      get value() { return this.heldOpen ? 1 : panel.value; },
+      get target() { return this.heldOpen ? 1 : panel.target; },
+      set(value, animate) {
+        if (this.heldOpen) panel.set(1);
+        this.heldOpen = false;
+        panel.set(value, animate);
+      },
+    };
+    panelControls.push(handle);
     for (const link of panel.spec.links) {
       const object = node(link.node);
-      control(object, 'panel', panel);
-      rotate(link, opening => link.angle(opening ?? panel.value), true);
+      control(object, 'panel', handle);
+      rotate(link, opening => link.angle(opening ?? handle.value), true);
     }
   }
   const indicator = machine.gauge && bindIndicator(machine, base, node, control);
@@ -161,13 +175,14 @@ export function bindMachine(model, machine) {
     model.updateMatrixWorld(true);
   }
   // Keep the cabinet's scene graph intact so door poses survive view changes.
-  function showCabinet(show, rack = false) {
+  function showCabinet(show, { rack = false, closeUp = rack } = {}) {
     if (!spec.enclosure) return;
+    for (const handle of panelControls) handle.heldOpen = show && closeUp;
     indicator?.show(show, rack);
     if (machine.chips) machine.chips.tray = show;
     for (const child of node(spec.enclosure.root).children) child.visible = child === base || show;
   }
+  showCabinet(machine.cabinet);
   update();
-  showCabinet(false);
   return { node, base, targets, update, showCabinet, partMesh };
 }

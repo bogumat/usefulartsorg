@@ -60,7 +60,7 @@ function Terrain({ id }) {
   return <canvas className="terrain" ref={canvas} aria-hidden="true"/>;
 }
 
-function Camera({ spec, view, select, highlights, toggleHighlights, zoom, cnc, toggleCnc, ams, toggleAms, hasParts }) {
+function Camera({ spec, view, select, highlights, toggleHighlights, zoom, cabinet, toggleCabinet, cnc, toggleCnc, ams, toggleAms, hasParts }) {
   return <div className="viewbar">
     {spec?.laser && ['Work view','Head','Top'].map(name=><button key={name} aria-pressed={view===name}
       onClick={()=>select(view===name?'Fit':name)}>{name}</button>)}
@@ -72,7 +72,7 @@ function Camera({ spec, view, select, highlights, toggleHighlights, zoom, cnc, t
     {spec?.process && <button onClick={() => select(view === 'Cut view' ? 'Fit' : 'Cut view')} aria-pressed={view === 'Cut view'}>Cut view</button>}
     {(hasParts || view === 'Bench') && <button aria-pressed={view === 'Bench'} title="Move loose parts on the bench"
       onClick={() => select(view === 'Bench' ? 'Fit' : 'Bench')}>Bench</button>}
-    {spec?.enclosure && <button aria-pressed={view === 'Cabinet'} onClick={() => select(view === 'Cabinet' ? 'Machine' : 'Cabinet')}>Cabinet</button>}
+    {spec?.enclosure && <button aria-pressed={cabinet} onClick={toggleCabinet}>Cabinet</button>}
     {spec?.toolRack && <button aria-pressed={view === 'Tools'} title={spec.enclosure ? 'Inspect the cabinet tools' : 'Inspect the end mills'}
       onClick={() => select(view === 'Tools' ? 'Fit' : 'Tools')}>Tools</button>}
     {spec?.gauge && <button aria-pressed={view === 'Gauge'} title="Inspect the dial indicator"
@@ -309,6 +309,7 @@ function Workshop({ entry, workshop }) {
         <Terrain id={selected}/>
         <Camera spec={spec} view={view} select={select} highlights={highlights} toggleHighlights={toggleHighlights} zoom={by => viewer.current?.zoom(by)}
           hasParts={!!model.parts?.items.length || model.canFlex || model.sheetOff}
+          cabinet={model.cabinet} toggleCabinet={() => { model.cabinet = !model.cabinet; select('Fit'); }}
           ams={model.ams} toggleAms={() => { model.setAms(!model.ams); select(view === 'Rear' || view === 'Display' ? view : 'Machine'); redraw(); }}
           cnc={model.cnc} toggleCnc={() => { model.setCnc(!model.cnc); select('Machine'); redraw(); }}/>
         <div ref={stage} className="world" data-monitor={view === 'Camera' || undefined}>
