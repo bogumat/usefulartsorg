@@ -6,12 +6,13 @@ import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { machines, assets } from './catalogue.js';
-import { definitions } from './definitions.js';
+import { definitions, checkInterfaces } from './definitions.js';
 import { sharedModules } from './modules.js';
 import { checkModel } from '../validation/models.js';
 
 // Deploy only this directory. Keep public paths stable across the source move.
 const dist = 'dist/';
+await checkInterfaces();
 await rm(dist, { recursive: true, force: true });
 for (const dir of ['assets/fonts', 'vendor', 'machines']) await mkdir(dist + dir, { recursive: true });
 for (const [source, file] of [

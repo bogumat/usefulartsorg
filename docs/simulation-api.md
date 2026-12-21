@@ -55,7 +55,42 @@ For an operable machine, add both of these files under its directory.
 - `simulation/definition.js` exports a default specification with an asset ID, base node, camera angles and axes. Use the shared cutting model with a milling or turning process, or supply a `Model` constructor for another process. Each instance receives its specification. A custom model supplies `spec`, `advance(dt)`, `busy`, `stop()`, `reset()`, `snapshot()` and `restore(saved)`. Time steps are seconds. See the P1P and D1 for existing interfaces.
 - `ui/controls.jsx` exports `Controls`, `Run`, `Guide`, `machineStatus` and `bind`. An optional `Hardware` panel can accompany a close-up. Return its `children` to display the standard camera hints. `bind(scene, model)` returns the base object, a map of interactive targets and an update function. See the [Sherline](../machines/sherline-5400/ui/controls.jsx) for reuse of the shared cutting UI.
 
-The catalogue builder discovers this pair. The browser loads only metadata in the gallery. The workshop bundle contains the registered simulations. Genuinely new interaction types or camera presets can require changes to the shared viewer.
+The catalogue builder discovers this pair. The gallery only needs the metadata
+and preview assets. An inspection-only model can omit both files.
+
+### Check a new definition
+
+Use the [public types](../engine/simulation/contracts.d.ts) in a JavaScript
+definition. Put `// @ts-check` at the top of the file. For a model class named
+`Vice`, annotate its constructor's `spec` argument and the exported object
+with `MachineDefinition<Vice>`. This example assumes an assembly named
+`Vice` in the GLB and no optional features.
+
+```js
+/** @satisfies {import('../../../engine/simulation/contracts.js').MachineDefinition<Vice>} */
+const spec = {
+  asset: 'diy-vice', base: 'Vice', camera: [30, 18],
+  Model: Vice, axes: [], capabilities: {},
+}
+export default spec
+```
+
+Run `npm run typecheck` to check the public API and opted-in definitions.
+All registered machines also pass through the following checks, including
+those written in plain JavaScript.
+
+- `npm run build` checks the definition, creates a fresh model and loads the
+  real UI exports in Node. Keep browser-only work inside a component, event
+  handler or binding. The initial `machineStatus` must return a supported
+  state and a string message. Errors identify the machine or missing export.
+- Each axis has a unique ID, a name and increasing finite limits. If supplied,
+  its initial position must lie within them. Use `travel` and `rotation` for
+  slide and wheel links. The build verifies their names against the GLB,
+  along with the base, fixture, motor controls and enclosure links.
+- `npm test` advances the clock, stops, saves and restores each model, then
+  checks reset. Models offering time-lapse must restore the chosen speed.
+  Add tests for machine-specific jobs, interlocks and saved work in the
+  machine's own `tests/` directory.
 
 ### Capabilities
 
@@ -78,7 +113,7 @@ and **Output** sections in `Controls` with [ControlSection](../engine/ui/control
 Put progress and machine-specific job buttons in `Run`. The shared panel
 provides time-lapse and Undo. Use the supplied `redraw`, `select` and
 `inspect` callbacks. Return `{ state, message }` from `machineStatus(model)`.
-Choose `off`, `ready`, `blocked`, `running`, `paused`, `complete` or `fault`
+Choose `loading`, `off`, `ready`, `blocked`, `running`, `paused`, `complete` or `fault`
 and explain any blocked action. Keep interlocks in the model so the
 sidebar and 3D controls agree.
 
