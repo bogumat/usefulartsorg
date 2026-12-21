@@ -1,0 +1,18 @@
+{
+  "authors": [
+    "Matvey Boguslavskiy"
+  ],
+  "geometry": "binary",
+  "licence": "Model assets are outside the software licence. See LICENSE.md and this machine’s README for references and credits.",
+  "sources": [
+    {
+      "title": "Sherline 5400 base",
+      "basis": "Existing workshop reconstruction in assets/model.glb. No editable base assembly is available in this repository."
+    },
+    {
+      "title": "Sherline 8540 CNC system",
+      "url": "https://www.sherline.com/product/8540/",
+      "basis": "CNC hardware reference. Cable runs and the controller enclosure are illustrative."
+    }
+  ]
+}

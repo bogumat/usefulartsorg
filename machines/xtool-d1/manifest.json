@@ -5,5 +5,6 @@
   "definition": "a belt-driven gantry that moves a 40 W diode laser over a 430 × 348 mm working area to engrave or cut flat stock.",
   "azimuth": 26,
   "elevation": 36,
-  "order": 40
+  "order": 40,
+  "level": "simulated"
 }

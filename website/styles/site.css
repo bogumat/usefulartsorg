@@ -171,6 +171,7 @@ h2 {
 .kind, .model { display: block; text-transform: uppercase; }
 .kind { font: 400 clamp(30px, 3.2vw, 47px)/1 var(--eva-display); letter-spacing: .025em; }
 .model { margin-top: 8px; color: var(--eu-accent); font: 400 clamp(15px, 1.35vw, 19px)/1.2 var(--eva-mono); letter-spacing: .06em; }
+.level { display: block; margin-top: 5px; color: var(--eu-muted); font: 400 13px/1.2 var(--eva-mono); text-transform: uppercase; letter-spacing: .07em; }
 .expand { flex: none; border: 1px solid var(--eu-accent); color: var(--eu-accent); padding: 10px; }
 .machine:is(:hover,:focus-within) .expand { background: var(--eu-accent); color: var(--eu-bg); }
 

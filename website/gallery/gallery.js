@@ -80,6 +80,7 @@ machines.forEach((definition, index) => {
   element.querySelector('.number').textContent = number;
   element.querySelector('.kind').textContent = machine.kind;
   element.querySelector('.model').textContent = machine.model;
+  element.querySelector('.level').textContent = machine.level;
   element.querySelector('a').href = './machine.html?id=' + encodeURIComponent(machine.id);
   grid.append(element);
   cards.set(element, card);

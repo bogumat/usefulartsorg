@@ -1,6 +1,7 @@
 // Stage the generator and all seed geometry in a disposable project layout.
 // This also handles generators that read and rewrite their cabinet in place.
 import { cp, copyFile, mkdir, mkdtemp, readFile, readdir, rm, symlink } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -15,6 +16,13 @@ const configuration = root + '/geometry/build.json';
 const options = existsSync(configuration) ? JSON.parse(await readFile(configuration, 'utf8')) : {};
 if (options.step && !step) throw Error('Specify the frame STEP path as the second argument. See ' + root + '/README.md');
 if (step && !options.step) throw Error(id + ' does not use a STEP input');
+if (step && existsSync(root + '/sources.json')) {
+  const { sources } = JSON.parse(await readFile(root + '/sources.json', 'utf8'));
+  const expected = sources.find(ref => ref.input === 'step')?.sha256;
+  if (expected && createHash('sha256').update(await readFile(step)).digest('hex') !== expected) {
+    throw Error(id + ': STEP file differs from the recorded revision. Check the source before updating sources.json.');
+  }
+}
 const definition = root + '/simulation/definition.js';
 const spec = existsSync(definition) ? (await import('../../' + definition)).default : undefined;
 

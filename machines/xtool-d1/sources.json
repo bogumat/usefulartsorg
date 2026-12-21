@@ -1,0 +1,24 @@
+{
+  "authors": [
+    "Matvey Boguslavskiy"
+  ],
+  "geometry": "generated",
+  "licence": "Model assets are outside the software licence. See LICENSE.md and this machine’s README for references and credits.",
+  "sources": [
+    {
+      "title": "xTool D1 assembly",
+      "url": "https://support.xtool.com/article/192",
+      "basis": "Frame, motion and belt layout. Hardware details include photographic estimates."
+    },
+    {
+      "title": "40 W upgrade",
+      "url": "https://support.xtool.com/article/44",
+      "basis": "Module and rail reference. Material response is illustrative."
+    },
+    {
+      "title": "Honeycomb panel",
+      "url": "https://support.xtool.com/article/689",
+      "basis": "External dimensions. A solid collision surface approximates the foil edges."
+    }
+  ]
+}

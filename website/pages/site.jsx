@@ -17,6 +17,7 @@ function Footer() {
       </svg>
     </button>
     <div id="site-credits" popover="auto" className="eu-popover">
+      <p><a href="https://github.com/bogumat/usefulartsorg/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">Contribute a machine ↗</a></p>
       <p>made by <a href="https://matvey.contact/" target="_blank" rel="noopener noreferrer">matvey.contact</a></p>
       <p><a href="https://www.ff.bio/ui/evangelion" target="_blank" rel="noopener noreferrer">EVA-UI React components</a> by ff.bio</p>
     </div>
@@ -51,7 +52,7 @@ function MachineCard() {
         </div>
       </div>
       <a className="label eu-mono-label">
-        <span className="names"><span className="kind" /><span className="model" /></span>
+        <span className="names"><span className="kind" /><span className="model" /><span className="level" /></span>
         <span className="expand"><Icon path="M4 20 20 4M6 4h14v14"/></span>
       </a>
     </article>

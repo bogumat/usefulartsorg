@@ -2,6 +2,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
+import { contribution } from '../validation/provenance.js';
 import { validId, validateEntry } from '../validation/manifest.js';
 
 const root = fileURLToPath(new URL('../../machines/', import.meta.url));
@@ -19,7 +20,6 @@ for (const dir of readdirSync(root, { withFileTypes: true }).sort((a,b) => a.nam
   const base = root + id + '/';
   const entry = JSON.parse(readFileSync(base + 'manifest.json', 'utf8'));
   validateEntry(id, entry);
-  machines.push(entry);
   asset(id + '.glb', base + 'assets/model.glb');
   asset(id + '.webp', base + 'assets/preview.webp');
   for (const file of readdirSync(base + 'assets')) {
@@ -30,11 +30,14 @@ for (const dir of readdirSync(root, { withFileTypes: true }).sort((a,b) => a.nam
   }
   if (existsSync(base + 'examples')) {
     for (const file of readdirSync(base + 'examples')) {
-      if (/^[\w-]+\.(zip|nc|gcode|svg)$/.test(file)) asset(file, base + 'examples/' + file);
+      if (/^[\w-]+\.(zip|nc|gc|gcode|svg|dxf)$/.test(file)) asset(file, base + 'examples/' + file);
     }
   }
   const definition = existsSync(base + 'simulation/definition.js');
   if (definition !== existsSync(base + 'ui/controls.jsx')) throw Error(id + ': provide both definition.js and controls.jsx');
+  const source = base + 'sources.json';
+  const credits = existsSync(source) ? JSON.parse(readFileSync(source, 'utf8')) : null;
+  machines.push({ ...entry, ...contribution(id, entry.level, definition, credits) });
   if (definition) rigs.push(id);
 }
 machines.sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || a.id.localeCompare(b.id));

@@ -22,12 +22,13 @@ geometry, source notes, controls and tests together.
 
 | Path in the machine folder | Purpose |
 | --- | --- |
-| `manifest.json` | Required ID, model name and kind. Optional definition, azimuth, elevation and order |
+| `manifest.json` | Required ID, model name and kind. Optional definition, level, azimuth, elevation and order |
 | `assets/model.glb` | Self-contained gallery model, also the default workshop asset |
 | `assets/preview.webp` | Loading and non-WebGL still |
+| `sources.json` | [Credits, references and geometry inputs](provenance.md) |
 | `geometry/` | Source models, references or offline generators |
 | `simulation/definition.js` and `ui/controls.jsx` | Optional pair for operable machines |
-| `examples/` | Optional ZIP, G-code, NC or SVG samples with unique filenames |
+| `examples/` | Optional ZIP, G-code, GC, NC, SVG or DXF samples with unique filenames |
 | `checks/browser.mjs` | Machine-specific browser scenarios. The CI matrix discovers each rig |
 | `ui/styles.css` | Optional [scoped styling](machine-assets.md) |
 | `tests/` | Node test files ending in `.test.js` |

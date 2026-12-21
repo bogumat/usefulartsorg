@@ -50,6 +50,8 @@ button:disabled { opacity: .42; cursor: default; }
 }
 .back { text-decoration: none; color: var(--eu-accent); padding-inline: 0; font-size: 17px; }
 .back span { font: 24px/1 system-ui; }
+.machine-credits { color: var(--eu-accent); text-underline-offset: 3px; }
+.topbar > .machine-credits { margin-left: auto; font-size: 14px; overflow-wrap: anywhere; }
 .identity { gap: 16px; border-left: 1px solid var(--line); padding-left: var(--edge); }
 h1, h2 { font: 400 31px/1 var(--eva-display); letter-spacing: .04em; text-transform: uppercase; }
 .identity span, .footnote, .pitch, small, .status { text-transform: uppercase; font: 14px/1.2 var(--eva-mono); color: var(--eu-muted); }

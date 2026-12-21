@@ -66,6 +66,11 @@ function Terrain({ id }) {
   return <canvas className="terrain" ref={canvas} aria-hidden="true"/>;
 }
 
+function Credits({ entry }) {
+  return <a className="machine-credits" href={'https://github.com/bogumat/usefulartsorg/tree/main/machines/' + entry.id}
+    target="_blank" rel="noopener noreferrer">Model notes{entry.authors?.length ? ' · ' + entry.authors.join(', ') : ''} ↗</a>;
+}
+
 // A new catalogue entry can be inspected before it has a working rig.
 function Inspection({ entry }) {
   const stage = useRef(), viewer = useRef();
@@ -84,7 +89,7 @@ function Inspection({ entry }) {
     return () => viewer.current?.dispose();
   }, []);
   return <>
-    <header className="topbar">{back}<div className="identity"><h1>{entry.model}</h1><span>{entry.kind}</span></div></header>
+    <header className="topbar">{back}<div className="identity"><h1>{entry.model}</h1><span>{entry.kind}</span></div><Credits entry={entry}/></header>
     <div className="scene inspection">
       <Terrain id={entry.id}/>
       <Camera view={view} select={name => viewer.current?.view(name)} zoom={by => viewer.current?.zoom(by)}/>
@@ -353,7 +358,7 @@ function Workshop({ entry, workshop, restart, saved }) {
     {dialog && <Modal title={dialog === 'Blank' ? 'Load blank' : dialog === 'Reset' ? 'Reset ' + entry.model : entry.model} close={closeDialog}>
       {dialog === 'Reset' ? <ResetOptions model={model} close={closeDialog} select={select} resetAll={resetAll}/>
         : dialog === 'Blank' ? <BlankForm model={model} finish={blank => { model.load(blank); closeDialog(); showWork(); redraw(); }}/>
-        : <><Shortcuts capabilities={caps}/><Guide model={model}/></>}
+        : <><Shortcuts capabilities={caps}/><Guide model={model}/><p><Credits entry={entry}/></p></>}
     </Modal>}
   </>;
 }

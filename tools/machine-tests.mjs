@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { glob, readFile } from 'node:fs/promises';
 import { run } from './run.mjs';
 import { validId, validateEntry } from './validation/manifest.js';
+import { contribution } from './validation/provenance.js';
 import { checkModel } from './validation/models.js';
 import { checkDefinition } from './validation/simulation.js';
 import { checkInterfaces } from './validation/interfaces.js';
@@ -10,11 +11,15 @@ import { checkInterfaces } from './validation/interfaces.js';
 const id = process.argv[2];
 if (!validId(id)) throw Error('Usage: npm run test:machine -- machine-id');
 const root = 'machines/' + id;
-validateEntry(id, JSON.parse(await readFile(root + '/manifest.json', 'utf8')));
+const entry = JSON.parse(await readFile(root + '/manifest.json', 'utf8'));
+validateEntry(id, entry);
 const definition = root + '/simulation/definition.js';
 if (existsSync(definition) !== existsSync(root + '/ui/controls.jsx')) {
   throw Error(id + ': provide both definition.js and controls.jsx');
 }
+const credits = root + '/sources.json';
+contribution(id, entry.level, existsSync(definition),
+  existsSync(credits) ? JSON.parse(await readFile(credits, 'utf8')) : null);
 const spec = existsSync(definition) ? (await import('../' + definition)).default : undefined;
 if (existsSync(definition)) {
   checkDefinition(id, spec);

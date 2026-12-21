@@ -1,0 +1,21 @@
+{
+  "authors": [
+    "Matvey Boguslavskiy"
+  ],
+  "geometry": "hybrid",
+  "licence": "Model assets are outside the software licence. See LICENSE.md and this machine’s README for references and credits.",
+  "sources": [
+    {
+      "title": "Bambu Lab P1P frame STEP",
+      "url": "https://public-cdn.bambulab.com/wiki/p1p/p1pframe.stp",
+      "basis": "Manufacturer frame and panels. The STEP input retains its separate rights.",
+      "input": "step",
+      "sha256": "274193373321a9154e08b732fbdfc464e9c2a85379d075b79a8fb0f3430d6d1c"
+    },
+    {
+      "title": "P1P specifications",
+      "url": "https://public-cdn.bambulab.com/store/bambulab-P1P-tech-specs.pdf",
+      "basis": "Build volume and LCD. Belt paths and internal hardware estimated from references in README.md."
+    }
+  ]
+}

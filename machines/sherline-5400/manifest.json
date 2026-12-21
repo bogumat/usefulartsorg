@@ -5,5 +5,6 @@
   "definition": "a machine that shapes a workpiece by moving it past a rotating cutter held on a vertical spindle.",
   "azimuth": 33,
   "elevation": 16,
-  "order": 10
+  "order": 10,
+  "level": "simulated"
 }

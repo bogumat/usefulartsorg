@@ -5,5 +5,6 @@
   "definition": "a CoreXY printer that builds objects by depositing successive layers of molten filament.",
   "azimuth": 26,
   "elevation": 14,
-  "order": 30
+  "order": 30,
+  "level": "simulated"
 }
