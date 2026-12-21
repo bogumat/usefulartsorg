@@ -1,3 +1,4 @@
+import { machining } from '../../../engine/simulation/capabilities.js';
 import { leadscrew, twoSpeedSpindle, travel, rotation, hinge, leaf } from '../../../engine/mechanics/mechanics.js';
 import { turning } from '../../../engine/processes/turning/turning.js';
 import { latheSupports } from './supports.js';
@@ -51,6 +52,13 @@ const tailstock = {
 
 const stockStart = [-81, 87, 30];
 export default {
+  capabilities: machining({
+    sound: 'lathe', views: ['Tools', { name: 'Gauge', exit: 'Park', movesHardware: true }],
+    configuration: {
+      label: 'Cabinet', title: 'Show or hide the enclosure',
+      active: m => m.cabinet, toggle: m => { m.cabinet = !m.cabinet; return 'Fit'; },
+    },
+  }),
   asset: 'unimat-3-cabinet',
   base: 'Unimat',
   shadows: true,

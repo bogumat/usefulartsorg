@@ -47,5 +47,5 @@ export const milling = ({ clearance, table, tableOrigin, supports }) => ({
     const feed = { ...plunge, X: setup.x + b.length * .24 };
     return [[0, start], [.5, start], [1.2, plunge], [3.7, feed], [4.3, { ...feed, Z: start.Z }]];
   },
-  guide: 'Fit a cutter from Tools or Setup. Start the spindle, jog Z − once to plunge, then feed with X or Y. Raise Z to retract.',
+  guide: 'Fit a cutter from the rack or the Tool section. Start the spindle, jog Z − once to plunge, then feed with X or Y. Raise Z to retract.',
 });

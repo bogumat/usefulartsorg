@@ -1,10 +1,11 @@
 import { useMemo, useRef, useState } from 'react';
-import { media, heatLoad, recipe } from '../simulation/mechanics.js';
+import { media, heatLoad, recipe, machineStatus } from '../simulation/mechanics.js';
 import { artwork, layout, svgPaths, anchorPoint } from '../../../engine/processes/laser/laser-paths.js';
-import { TimeLapse } from '../../../engine/ui/time-lapse.jsx';
 import { ControlSection } from '../../../engine/ui/control-section.jsx';
-import { clock } from '../../../engine/processes/printing/print-profile.js';
-import { clamp } from '../../../engine/mechanics/mechanics.js';
+import { RunProgress } from '../../../engine/ui/time-lapse.jsx';
+import { NumberField } from '../../../website/components/axis.jsx';
+
+export { machineStatus };
 
 const origins=['Top left','Top centre','Top right','Middle left','Centre','Middle right','Bottom left','Bottom centre','Bottom right'];
 
@@ -22,20 +23,14 @@ function Preview({settings:s,anchor}) {
   </svg>;
 }
 
-function Parameter({name,min,max,value,change,step=1}) {
-  const [draft,edit]=useState(null);
-  return <input type="number" className="numeric" aria-label={name} min={min} max={max} step={step} value={draft??value}
-    onFocus={e=>e.target.select()} onChange={e=>edit(e.target.value)} onKeyDown={e=>{
-      if(e.key==='Enter') e.target.blur();
-      if(e.key==='Escape') edit(null);
-    }} onBlur={()=>{
-      if(draft!==null && draft!=='' && Number.isFinite(+draft)) change(clamp(Math.round(+draft/step)*step,min,max));
-      edit(null);
-    }}/>;
+function Parameter({name, min, max, value, change, step = 1}) {
+  return <NumberField label={name} apply={change} {...{min, max, value, step}}/>;
 }
 
 export function Controls({model,redraw,inspect,select,view,AxisColumn}) {
-  const {sheet,sheets,settings:s,blank,locked,running,program,parts}=model;
+  const {sheet,sheets,settings:s,blank,locked,parts}=model;
+  const lockReason=locked?'Stop the job before adjusting this setting':undefined;
+  const axisReason=lockReason || (!model.adjustable ? machineStatus(model).message : undefined);
   const space=model.newPosition;
   const file=useRef();
   const [error,setError]=useState('');
@@ -59,24 +54,57 @@ export function Controls({model,redraw,inspect,select,view,AxisColumn}) {
     } catch(e) {setError(e.message);}
   }
   return <>
-    <ControlSection className="laser-setup" title="Workpiece" actions={<>
-        <button disabled={!model.onBed} onClick={()=>inspect(model.onBed)}>Inspect</button>
-        {!!parts.items.length && <button onClick={()=>inspect(parts.items.at(-1))}>Parts · {parts.items.length}</button>}
-      </>}>
+    <ControlSection className="laser-axes" title="Axes" readout={<small>430 × 348 mm</small>}>
+      <fieldset disabled={!!axisReason} title={axisReason}>
+        <div className="axis-columns">
+          {Object.values(model.axes).map(axis=><AxisColumn key={axis.spec.id} {...{axis,model,redraw}} inches={false}/>)}
+        </div>
+        <div className="row laser-feed">
+          <span>Jog</span>
+          <Parameter name="Jog distance" min={1} max={300} value={model.jogSize} change={change(model,'jogSize')}/> mm
+          <Parameter name="Jog speed" min={1} max={150} value={model.jogSpeed} change={change(model,'jogSpeed')}/> mm/s
+        </div>
+      </fieldset>
+    </ControlSection>
+    <ControlSection title="Tool" className="laser-tool" readout={<small>{model.spec.laser.watts} W diode</small>}>
+      <fieldset disabled={locked} title={lockReason}>
+        <div className="row laser-toggles">
+          <button aria-pressed={s.air} onClick={act(()=>s.air=!s.air)}>Air {s.air?'on':'off'}</button>
+          <button aria-pressed={model.focus} onClick={act(()=>model.toggleFocus())}>{model.focus?'Fold arm':'Focus arm'}</button>
+          <button aria-pressed={model.focusLoose} onClick={act(()=>model.toggleClamp())}>{model.focusLoose?'Tighten':'Loosen'}</button>
+        </div>
+        {(model.focusLoose || s.plate>0 || s.cutPlane>0 && s.mode!=='Engrave') && <div className="row laser-heat">
+          <label htmlFor="rear-plate">Rear plate</label>
+          <input id="rear-plate" type="range" disabled={!model.focusLoose} title={model.focusLoose?undefined:'Loosen the head clamp to adjust'} min="0" max="4" value={s.plate}
+            onChange={e=>{model.setPlate(+e.target.value);redraw();}}/>
+          <output>{s.plate} mm</output>
+        </div>}
+        {(model.focusLoose || s.lift>0 || model.focus) && <div className="row laser-heat">
+          <label htmlFor="stand-off">Gauge gap</label>
+          <input type="range" id="stand-off" disabled={!model.focusLoose} title={model.focusLoose?undefined:'Loosen the head clamp to adjust'} min="0" max="12" step=".1"
+            value={s.lift} onChange={e=>{model.setLift(+e.target.value);redraw();}}/>
+          <output>+{s.lift.toFixed(1)} mm</output>
+        </div>}
+      </fieldset>
+    </ControlSection>
+    <ControlSection title="Material" className="laser-setup">
       <div className="row laser-stock">
-        <select aria-label="Stock" value={sheet.material} disabled={running} onChange={e=>{model.load(e.target.value);redraw();}}>
-          {Object.entries(media).map(([key,m])=><option key={key} value={key} disabled={!model.replacement(key)}>{m.name}</option>)}
+        <select aria-label="Stock" value={sheet.material} disabled={locked} title={lockReason} onChange={e=>{model.load(e.target.value);redraw();}}>
+          {Object.entries(media).map(([key,m])=>{
+            const fits=!!model.replacement(key);
+            return <option key={key} value={key} disabled={!fits} title={fits?undefined:'No space for this size'}>{m.name}</option>;
+          })}
         </select>
-        <select aria-label="Thickness" value={sheet.height} disabled={running||blank.round}
+        <select aria-label="Thickness" value={sheet.height} disabled={locked||blank.round}
+          title={lockReason || (blank.round?'Cork mats have a fixed thickness':undefined)}
           onChange={e=>{model.load(sheet.material,+e.target.value);redraw();}}>
           {blank.heights.map(h=><option key={h} value={h}>{h} mm</option>)}
         </select>
       </div>
       <div className="row laser-measure">
         <small>{blank.round?'Ø190':blank.length+' × '+blank.width} mm</small>
-        {model.canTake ? <button onClick={act(()=>{model.take();select('Bench');})}>Take {model.through?'disc':'piece'}</button>
-          :sheets.length>1 && <button disabled={locked} onClick={arrange(()=>model.removeSheet())}>Remove</button>}
-        <button disabled={running} onClick={arrange(()=>model.load(sheet.material,sheet.height))}>Reset stock</button>
+        {sheets.length>1 && <button disabled={locked} title={lockReason} onClick={arrange(()=>model.removeSheet())}>Remove</button>}
+        <button disabled={locked} title={lockReason} onClick={arrange(()=>model.resetMaterial())}>Reset stock</button>
       </div>
       {!model.taken && <div className="row stock-position">
         {sheets.length>1 ? <div className="rocker" role="group" aria-label="Selected workpiece">
@@ -87,12 +115,40 @@ export function Controls({model,redraw,inspect,select,view,AxisColumn}) {
           onClick={arrange(()=>model.addSheet())}>+ Add blank</button>
       </div>}
     </ControlSection>
+    <ControlSection title="Setup" className="laser-position">
+      <fieldset disabled={locked} title={lockReason}>
+        <div className="row laser-origin">
+          <select aria-label="Positioning" value={model.alignment?'cross':'spot'} onChange={e=>{
+            model.alignment=e.target.value==='cross';model.spot=false;redraw();
+          }}>
+            <option value="cross">Red cross</option><option value="spot">Laser spot</option>
+          </select>
+          <select aria-label="Job origin" title="Place this point of the design at the current pointer" value={model.anchor}
+            onChange={e=>change(model,'anchor')(e.target.value)}>
+            {origins.map(a=><option key={a}>{a}</option>)}
+          </select>
+          <button disabled={!model.adjustable} title={!model.adjustable?machineStatus(model).message:"Move the head to centre the design on this blank"}
+            onClick={act(()=>model.centreDesign())}>Re-centre</button>
+        </div>
+        {!model.alignment && <div className="row laser-heat">
+          <button disabled={!model.powered} title={model.powered?undefined:'Switch on the laser first'} aria-pressed={model.spot} onClick={act(()=>model.spot=!model.spot)}>Spot {model.spot?'on':'off'}</button>
+          <input aria-label="Positioning power" type="range" min="1" max="10" value={model.spotPower}
+            onChange={e=>change(model,'spotPower')(+e.target.value)}/>
+          <output>{model.spotPower}%</output>
+        </div>}
+        <div className="row laser-heat">
+          <label htmlFor="frame-speed">Frame</label>
+          <input id="frame-speed" type="range" min="1" max="150" value={s.frameSpeed} onChange={e=>change(s,'frameSpeed')(+e.target.value)}/>
+          <output>{s.frameSpeed} mm/s</output>
+        </div>
+      </fieldset>
+    </ControlSection>
     <ControlSection className="laser-path" title="Job" actions={
         <div className="rocker" role="group" aria-label="Operation">
-          {['Engrave','Cut','Both'].map(mode=><button key={mode} disabled={locked} aria-pressed={s.mode===mode}
+          {['Engrave','Cut','Both'].map(mode=><button key={mode} disabled={locked} title={lockReason} aria-pressed={s.mode===mode}
             onClick={act(()=>s.mode=mode)}>{mode}</button>)}
         </div>}>
-      <fieldset disabled={locked}>
+      <fieldset disabled={locked} title={lockReason}>
         <div className="row laser-art">
           <Preview settings={s} anchor={model.anchor}/>
           <div>
@@ -112,26 +168,7 @@ export function Controls({model,redraw,inspect,select,view,AxisColumn}) {
             </div>
           </div>
         </div>
-        <div className="row laser-origin">
-          <select aria-label="Positioning" value={model.alignment?'cross':'spot'} onChange={e=>{
-            model.alignment=e.target.value==='cross';model.spot=false;redraw();
-          }}>
-            <option value="cross">Red cross</option><option value="spot">Laser spot</option>
-          </select>
-          <select aria-label="Job origin" title="Place this point of the design at the current pointer" value={model.anchor}
-            onChange={e=>change(model,'anchor')(e.target.value)}>
-            {origins.map(a=><option key={a}>{a}</option>)}
-          </select>
-          <button disabled={!model.adjustable} title="Move the head to centre the design on this blank"
-            onClick={act(()=>model.centreDesign())}>Re-centre</button>
-        </div>
-        {!model.alignment && <div className="row laser-heat">
-          <button disabled={!model.powered} aria-pressed={model.spot} onClick={act(()=>model.spot=!model.spot)}>Spot {model.spot?'on':'off'}</button>
-          <input aria-label="Positioning power" type="range" min="1" max="10" value={model.spotPower}
-            onChange={e=>change(model,'spotPower')(+e.target.value)}/>
-          <output>{model.spotPower}%</output>
-        </div>}
-        {error&&<p className="laser-error">{error}</p>}
+        {error&&<p className="laser-error" role="alert">{error}</p>}
         <div className="laser-params">
           <small>Layer</small><small>Power %</small><small>mm/s</small><small>Passes</small>
           {ops.map(op=><div key={op}>
@@ -156,60 +193,39 @@ export function Controls({model,redraw,inspect,select,view,AxisColumn}) {
           <small>{blank.round?'Cork estimate':'Est. depth'}</small>
           <span>{ops.map(op=>model.estimate(op)<.005?'<0.01':model.estimate(op).toFixed(op==='cut'?1:2)).join(' / ')} mm</span>
         </div>
-        <div className="row laser-toggles">
-          <button aria-pressed={s.air} onClick={act(()=>s.air=!s.air)}>Air {s.air?'on':'off'}</button>
-          <button aria-pressed={model.focus} onClick={act(()=>model.toggleFocus())}>{model.focus?'Fold arm':'Focus arm'}</button>
-          <button aria-pressed={model.focusLoose} onClick={act(()=>model.toggleClamp())}>{model.focusLoose?'Tighten':'Loosen'}</button>
-        </div>
-        {(model.focusLoose || s.plate>0 || s.cutPlane>0 && s.mode!=='Engrave') && <div className="row laser-heat">
-          <label htmlFor="rear-plate">Rear plate</label>
-          <input id="rear-plate" type="range" disabled={!model.focusLoose} min="0" max="4" value={s.plate}
-            onChange={e=>{model.setPlate(+e.target.value);redraw();}}/>
-          <output>{s.plate} mm</output>
-        </div>}
-        {(model.focusLoose || s.lift>0 || model.focus) && <div className="row laser-heat">
-          <label htmlFor="stand-off">Gauge gap</label>
-          <input type="range" id="stand-off" disabled={!model.focusLoose} min="0" max="12" step=".1"
-            value={s.lift} onChange={e=>{model.setLift(+e.target.value);redraw();}}/>
-          <output>+{s.lift.toFixed(1)} mm</output>
-        </div>}
       </fieldset>
     </ControlSection>
-    <ControlSection title="Run" className="pass laser-run"
-      readout={<span className="status" data-ready={model.ready&&!running}>{model.status}</span>}
-      actions={<small>{program?Math.floor(model.progress*100)+'% · '+clock((program.duration-model.elapsed)/model.timeScale):model.spec.laser.watts+' W diode'}</small>}>
-      <TimeLapse label="Laser time-lapse" speeds={[1,2,5,10,25,50,100]} value={model.timeScale} onChange={change(model,'timeScale')}/>
-      <progress aria-label="Job progress" value={model.progress} max={1}/>
-      <div className="row">
-        {model.taken?<button className="primary" onClick={act(()=>model.load(sheet.material,sheet.height))}>New blank</button>
-        :program?.frame?<button className="primary" onClick={act(()=>model.endJob())}>Stop frame</button>
-        :<>
-          <button className="primary" disabled={!model.ready} onClick={act(()=>model.toggle())}>
-            {running?'Pause':locked?'Resume':'▶ Start'}</button>
-          {locked?<button onClick={act(()=>model.endJob())}>Stop</button>
-          :<button disabled={!model.ready} title="Trace the bounds at the current origin" onClick={act(()=>model.toggle(true))}>Frame</button>}
-        </>}
-        <button className="power" role="switch" aria-label="Machine power" aria-checked={model.powered}
-          onClick={act(()=>model.switchPower())}>{model.powered?'On':'Off'}</button>
+    <ControlSection title="Output" className="laser-output">
+      <div className="row laser-toggles">
+        <button disabled={model.taken} title={model.taken?'Load a new blank to inspect it':'Inspect the selected workpiece'}
+          onClick={()=>inspect(model.onBed)}>Inspect</button>
+        {model.canTake && <button onClick={act(()=>{model.take();select('Bench');})}>Take {model.through?'disc':'piece'}</button>}
+        {!!parts.items.length && <button onClick={()=>inspect(parts.items.at(-1))}>Parts · {parts.items.length}</button>}
       </div>
     </ControlSection>
-    <ControlSection className="laser-axes" title="Axes" readout={<small>430 × 348 mm</small>}>
-      <fieldset disabled={!model.adjustable}>
-        <div className="axis-columns">
-          {Object.values(model.axes).map(axis=><AxisColumn key={axis.spec.id} {...{axis,model,redraw}} inches={false}/>)}
-        </div>
-        <div className="row laser-feed">
-          <span>Jog</span>
-          <Parameter name="Jog distance" min={1} max={300} value={model.jogSize} change={change(model,'jogSize')}/> mm
-          <Parameter name="Jog speed" min={1} max={150} value={model.jogSpeed} change={change(model,'jogSpeed')}/> mm/s
-        </div>
-        <div className="row laser-heat">
-          <label htmlFor="frame-speed">Frame</label>
-          <input id="frame-speed" type="range" min="1" max="150" value={s.frameSpeed} onChange={e=>change(s,'frameSpeed')(+e.target.value)}/>
-          <output>{s.frameSpeed} mm/s</output>
-        </div>
-      </fieldset>
-    </ControlSection>
+  </>;
+}
+
+export function Run({model,redraw}) {
+  const {running,program,locked}=model;
+  const act=fn=>()=>{fn();redraw();};
+  const blocked=model.ready?undefined:machineStatus(model).message;
+  return <>
+    {program && <RunProgress label="Job progress" fraction={model.progress}
+      remaining={program.duration - model.elapsed} speed={model.timeScale}/>}
+    <div className="row laser-run">
+      {model.taken?<button className="primary" onClick={act(()=>model.resetMaterial())}>New blank</button>
+        :program?.frame?<button className="primary" onClick={act(()=>model.endJob())}>Stop frame</button>
+        :<>
+          <button className="primary" disabled={!model.ready} title={blocked} onClick={act(()=>model.toggle())}>
+            {running?'Pause':locked?'Resume':'▶ Start'}</button>
+          {locked?<button onClick={act(()=>model.endJob())}>Stop</button>
+            :<button disabled={!model.ready} title={blocked || 'Trace the bounds at the current origin'} onClick={act(()=>model.toggle(true))}>Frame</button>}
+        </>}
+      <button className="power" role="switch" aria-label="Machine power" aria-checked={model.powered}
+        title={locked?'Switch off and end the job':'Machine power'}
+        onClick={act(()=>model.switchPower())}>{model.powered?'On':'Off'}</button>
+    </div>
   </>;
 }
 
@@ -222,9 +238,8 @@ export function Guide() {
     <p>Stock starts in focus. To adjust, loosen the side screw, lower the focus arm and drag the module vertically until the arm touches the stock. Tighten the screw and fold the arm away. Raising the head widens the mark and reduces penetration. Air assist clears the plume and improves the cut.</p>
     <p>For a deeper focal point, loosen the screw and move the rear plate before setting the gauge. Use zero for surface marks. xTool illustrates 3 mm for 15 mm stock. Other thick-board settings are estimates.</p>
     <p>Ref restores the reference engraving preset. Power above the reference darkens the edges at the same speed. Slow passes and repeated marks build up heat. Heavy burns leave permanent blackening and a brief ember trail.</p>
-    <p>Press the front button or Space to start, pause or resume. Hold the button or choose Stop to end a job where it is. Move the head and change designs to add another engraving. Earlier marks stay on the same piece. Inspect pauses a running job. Drag to rotate, scroll to zoom and press Esc to return. Resume continues from the same point.</p>
-    <p>Take piece moves a finished engraving to the bench. A full perimeter cut releases a disc. Reset stock replaces the workpiece and keeps the parts on the bench.</p>
-    <p><b>C</b> Work view · <b>F</b> Fit · <b>H</b> Highlights</p>
+    <p>Press the front button to start, pause or resume the job. Space pauses or resumes the entire simulation. Hold the button or choose Stop to end a job where it is. Move the head and change designs to add another engraving. Earlier marks stay on the same piece. Inspect pauses a running job. Drag to rotate, scroll to zoom and press Esc to return. Returning continues from the same point unless already paused.</p>
+    <p>In Output, Take piece moves a finished engraving to the bench. A full perimeter cut releases a disc. Reset stock replaces the selected workpiece and keeps the parts on the bench. Once the job ends, Undo can reverse a pass across all affected sheets, a stock replacement or a transfer to the bench.</p>
     <p className="note">Simulation only. The depth display estimates each layer from xTool wood trials and a thin cork sample. The 10 mm HEAT mat is an extrapolation. Material density, glue and charring vary. These values are unsuitable as machine settings.</p>
   </>;
 }

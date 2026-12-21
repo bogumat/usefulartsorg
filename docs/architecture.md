@@ -25,6 +25,15 @@ read-only checks from deployment permissions.
 - The [gallery](../website/gallery/) uses a shared WebGL renderer, lazy loading,
   still posters and batched geometry. The [workshop](../website/workshop/)
   loads the articulated model. Both use the same Three.js module and terrain.
+- The [workshop toolbar](../website/workshop/toolbar.jsx) reads each
+  definition's [capabilities](simulation-api.md#capabilities) to offer views,
+  configuration, playback and reset options. Each rig supplies its status,
+  operation controls and interlocks. The build checks capability declarations
+  when it loads the definitions.
+- The [simulation clock](../engine/simulation/clock.js) tracks independent
+  holds for user pause, hidden tabs, dialogs and inspection. Releasing one
+  leaves the others in force. The viewer can redraw the camera while the
+  clock is held. Physical power, job pause and stop remain machine commands.
 - [Session storage](../website/workshop/session.js) keeps the tab's workpiece,
   machine state and supported undo history. Preserve the existing storage
   prefix and migration behaviour when editing snapshots.

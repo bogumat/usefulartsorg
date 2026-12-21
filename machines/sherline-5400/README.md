@@ -6,9 +6,13 @@ Click the wooden block or **Tools** to see the six sockets. The Ø1, 2, 3,
 4, 5 and 8 mm cutters share a 64 mm tip offset from the spindle nose. The
 collet starts empty. Clicking a cutter stops the drive and feed, retracts Z
 and swaps the same mesh between the rack and the collet. Click the fitted
-tool or its socket to put it back. Setup also offers a Ø6 mm end mill,
-a ball nose and a V-bit. Reset empties the collet and preserves cuts.
+tool or its socket to put it back. **Tool** also offers a Ø6 mm end mill,
+a ball nose and a V-bit. **Reset machine** empties the collet and preserves cuts.
 Manual and CNC modes use the same rack.
+
+For a manual pass, fit a cutter and choose **Sample cut** in **Run**.
+**Space** freezes the whole simulation, including spindle motion.
+**Stop pass** ends the sample. See [workshop controls](../../docs/simulation-api.md#workshop-controls).
 
 Click any step clamp to release all four, or loosen the slider in Setup.
 Once the straps stop moving, drag the blank across the table or slide an
@@ -16,7 +20,7 @@ individual clamp along its T-slot. The block can push loose studs aside.
 Tightening seats any out-of-reach toes on the block. The displayed blank
 centre is relative to the table. Moving the stock keeps the work zero and
 past cuts. Manual tool contact, CNC checks and cutout release use the new
-positions. Reset centres the setup again.
+positions. **Reset machine** centres the setup again.
 
 ## Sherline 5400 CNC variant
 
@@ -37,8 +41,8 @@ for direct drags. Manual mode retains the short sample pass.
 
 ### CNC programs
 
-Choose **CNC**, select the **2 mm end mill** in **Setup** or from the rack,
-then **Run G-code**. On the default blank, Smiley.nc engraves a face and
+Choose **CNC**, select the **2 mm end mill** in **Tool** or from the rack,
+then **Run G-code** in **Run**. On the default blank, Smiley.nc engraves a face and
 beaded rim, bores a hanging hole and cuts out a 44 mm medallion in seven
 2 mm passes. The final pass follows the loaded blank's thickness. When
 the piece separates, the simulator stops and parks the tool 58 mm above
@@ -48,10 +52,10 @@ the stock to leave room for lifting the piece out. Choose
 The [USB drive](../../engine/mechanics/cnc-drive.js) starts inserted in the upper
 blue port. Choose **Controller** and tap **Files** on the display to browse
 Smiley.nc, Compass.nc and any imported programs. Tap a filename to select it
-or use the USB selector in the sidebar. Selection leaves the cutter in place
+or use the USB selector under **Job**. Selection leaves the cutter in place
 and waits for **Run G-code**. Both examples suit the 2 mm end mill.
 
-Use **+ Add** on the display or **Upload G-code** in the sidebar to add
+Use **+ Add** on the display or **Upload** under **Job** to add
 one or more local files up to 4 MiB each. The first new file becomes the
 selection. Use the page arrows or scroll over the list to see more files.
 Click the stick to eject it. Click the loose stick beside the controller or
@@ -83,8 +87,9 @@ Unknown commands, invalid arcs, travel and clamp violations report the
 source line before running. Rapid and unpowered moves stop on contact
 with remaining material. The model samples the workpiece and simplifies
 clamp geometry. It cannot validate a file for use on physical hardware.
-Pause keeps the current segment. Stop cancels the job. Undo reverses a
-program's material removal in one pass.
+In **Run**, **Pause** keeps the current segment and stops the spindle.
+**Stop** cancels the job. Finish or stop the program before using **Undo**
+or **Reset material**. One undo reverses the program's material removal.
 
 The custom [controller](../../engine/mechanics/controller.js) uses the
 [Pi 5 mechanical drawing](https://pip-assets.raspberrypi.com/categories/892-raspberry-pi-5/documents/RP-008347-DS-1-raspberry-pi-5-mechanical-drawing.pdf)

@@ -42,13 +42,15 @@ uses the actual 3D surfaces, so the mark breaks at edges and follows the
 height of the work. [Spot mode](https://support.xtool.com/article/501)
 uses the beam axis. The simulated positioning lights have no thermal effect.
 
-Choose one of nine design origins at the current pointer. **Frame** follows
-the bounding box. **Start** shifts the beam onto the selected position.
+Choose one of nine design origins in **Setup** and select the design
+under **Job**. In **Run**, **Frame** follows the bounding box and
+**Start** shifts the beam onto the selected position.
 Completed jobs return to the starting pose. [Press the button](https://support.xtool.com/article/901)
 to pause or resume, or hold to stop. The [indicator](https://support.xtool.com/article/976)
 models a machine with Wi-Fi unconfigured. Stopping preserves the strokes
-and holds the current position. **Inspect** pauses and lifts the work
-towards the camera. Further jobs can be layered over the same piece.
+and holds the current position. **Inspect** in **Output** lifts the work
+towards the camera and holds the simulation until you return. Further
+jobs can be layered over the same piece.
 A finished piece or disc can be moved to the bench.
 
 Drag stock anywhere on the honeycomb, including during a simulated pass.
@@ -56,6 +58,15 @@ When the centre is clear, **Add blank** puts a matching piece in the nearest
 available space. Drag a sheet or choose its number to select it. **Re-centre**
 aims at that sheet. **Reset stock** and material changes replace only that
 sheet. All pieces share the same head height, set for the tallest blank.
+
+**Space** freezes or resumes the [simulation](../../docs/simulation-api.md#workshop-controls).
+The front button pauses or resumes the laser job independently.
+**Reset machine** folds the focus arm and keeps the marks. **Reset material**
+replaces the selected sheet. Finish or stop a job before replacing
+stock or using **Undo**. Undo keeps the last eight material changes in
+memory until you leave the workshop. One step reverses an entire job across
+all affected sheets, even if they moved. Adding, removing or replacing a
+blank and moving a piece to the bench each count as a separate step.
 
 [laser-paths.js](../../engine/processes/laser/laser-paths.js) generates timed polylines
 in bed coordinates. Each sheet records changes of position against job time

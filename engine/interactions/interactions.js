@@ -13,6 +13,30 @@ export function shouldActivate(start, end, moved) {
   return start.pointerType !== 'touch' || end.timeStamp - start.timeStamp < 400;
 }
 
+// During a simulation pause every drag belongs to the camera. Only these
+// clicks have a read-only meaning. Unknown or newly added controls stay inert.
+export function pausedInspection(action, view) {
+  switch (action.kind) {
+    case 'part': case 'purge': return { piece: action.component };
+    case 'workpiece': {
+      if (action.laser.sheet !== action.component) return;
+      const piece = action.laser.onBed;
+      if (piece) return { piece };
+      return;
+    }
+    case 'axis': case 'speed': return { view: 'Detail', focus: action.object };
+    case 'camera': return { view: 'Camera' };
+    case 'display': case 'lcd': return { view: view === 'Display' ? 'Fit' : 'Display' };
+    case 'controller': case 'cncScreen': case 'encoder':
+      return { view: view === 'Controller' ? 'Fit' : 'Controller' };
+    case 'millRack': return { view: view === 'Tools' ? 'Fit' : 'Tools' };
+    case 'travel': {
+      const target = action.laser ? 'Head' : 'Print view';
+      return { view: view === target ? 'Fit' : target };
+    }
+  }
+}
+
 export function actionHint({ kind, component, mode, laser, stud, machine }, view) {
   const { spec } = component;
   if (['indicator', 'arm', 'collar', 'probe'].includes(kind) && view !== 'Gauge') {

@@ -1,3 +1,4 @@
+import { machining } from '../../../engine/simulation/capabilities.js';
 import { leadscrew, spindle, travel, rotation } from '../../../engine/mechanics/mechanics.js';
 import { milling } from '../../../engine/processes/milling/milling.js';
 import { millSupports } from './supports.js';
@@ -5,6 +6,13 @@ import { millSupports } from './supports.js';
 // Control IDs belong to the machine. A position refers to the tool relative to
 // the stock, so the physical table can travel in the opposite direction.
 export default {
+  capabilities: machining({
+    sound: 'mill', fileFormats: ['G-code'], views: ['Tools', { name: 'Controller', when: m => m.cnc }],
+    configuration: {
+      label: 'CNC', title: 'Stop motion and fit or remove X, Y and Z stepper motors',
+      active: m => m.cnc, toggle: m => { m.setCnc(!m.cnc); return 'Fit'; },
+    },
+  }),
   asset: 'sherline-5400',
   base: 'Base',
   hide: ['DrillChuck'],

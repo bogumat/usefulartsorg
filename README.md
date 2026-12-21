@@ -4,6 +4,9 @@
 geometry, controls, sound, material removal and rigid body simulation run
 locally. The models are illustrative and are unsuitable for setting up real machinery.
 
+See [workshop controls](docs/simulation-api.md#workshop-controls) for camera
+shortcuts, simulation pause, job controls, Undo and reset options.
+
 ## Run locally
 
 Install Node.js 24, npm and Python 3. From the project root run
@@ -34,7 +37,8 @@ model can be added entirely inside one machine directory.
 ## Check and publish
 
 Run `npm test` and `npm run build`. With the local server running and Google
-Chrome installed, run `npm run test:browser` in a second terminal. The
+Chrome installed, run `npm run test:browser` and `node tools/validation/operations.mjs`
+in a second terminal. The
 [workflow](.github/workflows/pages.yml) runs these checks on pull requests,
 saves screenshots and a downloadable preview, and publishes successful
 builds on main to GitHub Pages at usefularts.org.

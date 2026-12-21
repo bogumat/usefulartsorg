@@ -11,7 +11,7 @@ import { createPartInspection } from '../../engine/interactions/part-inspection.
 import { createPartHandling } from '../../engine/interactions/part-handling.js';
 import { sceneContacts } from '../../engine/physics/scene-contacts.js';
 import { createHighlights } from '../../engine/interactions/highlights.js';
-import { actionHint, controlFor, shouldActivate } from '../../engine/interactions/interactions.js';
+import { actionHint, controlFor, pausedInspection, shouldActivate } from '../../engine/interactions/interactions.js';
 import { clamp, mm, tau } from '../../engine/mechanics/mechanics.js';
 
 const vector = (...args) => new Vector3(...args);
@@ -95,7 +95,8 @@ export async function createViewer(container, machine, actions, bind) {
   const tooltip = container.querySelector('.part-tip');
   const repaint = actions.repaint ?? actions.redraw;
   let hover, held, pointer, pendingPointer, focused, inspection, tap, handling;
-  let width, height, framing, current = 'Machine', highlights = !spec.ams;
+  let width, height, framing, current = 'Machine', highlights = true;
+  let paused = false, cancelGesture;
   let cabinet = false;
   let monitoring = false;
   const navigation = workshopCamera(camera, controls, cameraMoved);
@@ -166,6 +167,7 @@ export async function createViewer(container, machine, actions, bind) {
     // composition when already looking at that work area.
     if (!monitoring && !navigation.following && current === name &&
         (name === 'Cut view' || name === 'Work view')) return;
+    cancelGesture?.();
     handling?.drop();
     clearHover();
     if (inspection?.active && !controls.enabled) actions.inspect(null);
@@ -179,8 +181,11 @@ export async function createViewer(container, machine, actions, bind) {
     // Camera presets leave the selected assembly in place. The rack can
     // also be inspected temporarily when the cabinet is switched off.
     const overview = machine.cabinet ? 'Cabinet' : 'Machine';
-    if (name === 'Park') { machine.gauge.reset(); name = 'Fit'; }
-    if (name === 'Gauge') machine.gauge.deploy(machine.stock);
+    if (name === 'Park') {
+      if (!paused) machine.gauge.reset();
+      name = 'Fit';
+    }
+    if (name === 'Gauge' && !paused) machine.gauge.deploy(machine.stock);
     if (name === 'Fit') name = overview;
     current = name;
     trackedTable = null;
@@ -304,7 +309,9 @@ export async function createViewer(container, machine, actions, bind) {
     if (tooltip) tooltip.hidden = true;
   }
   function showHint(action, point) {
-    const [title, instruction] = actionHint(action, current);
+    const [title, hint] = actionHint(action, current);
+    const instruction = !paused ? hint : pausedInspection(action, current)
+      ? 'Click to inspect · Drag to orbit' : 'Resume simulation to operate';
     const heading = tooltip.firstElementChild, description = tooltip.lastElementChild;
     if (heading.textContent !== title) heading.textContent = title;
     if (description.textContent !== instruction) description.textContent = instruction;
@@ -326,6 +333,13 @@ export async function createViewer(container, machine, actions, bind) {
     pendingPointer = null;
     const hit = pick(event);
     if (!hit) { clearHover(false); return; }
+    if (paused) {
+      hover = hit;
+      pointer = event;
+      canvas.style.cursor = pausedInspection(hit, current) ? 'pointer' : 'grab';
+      showHint(hit, pointer);
+      return;
+    }
     if (current==='Display' && ['lcd','display','printerKey'].includes(hit.kind)) {
       clearHover(false);
       canvas.style.cursor=hit.kind==='display'?'zoom-out':'pointer';
@@ -374,13 +388,13 @@ export async function createViewer(container, machine, actions, bind) {
       const control = controlFor(hit.object, rig.targets);
       if (control?.kind === 'sheet' && !machine.sheetOff && control.object.name === 'Coating')
         return machine.motionLocked ? undefined : rig.targets.get(rig.node('Bed'));
-      if (control?.kind === 'travel' && machine.motionLocked) return;
+      if (!paused && control?.kind === 'travel' && machine.motionLocked) return;
       if (control?.kind === 'part' || control?.kind === 'purge') {
         const local = control.object.worldToLocal(hit.point.clone());
         const point = control.object.parent.worldToLocal(hit.point.clone());
         return { ...control, local, point };
       }
-      if (control?.kind === 'travel' && (machine.printing || (spec.laser && !machine.adjustable &&
+      if (!paused && control?.kind === 'travel' && (machine.printing || (spec.laser && !machine.adjustable &&
         !(machine.focusLoose && control.component===machine.axes.X)))) return;
       if (control?.kind === 'plate' && !machine.canFlex) continue;
       // Resolve a click in the switch's own coordinates so orbiting the
@@ -403,6 +417,12 @@ export async function createViewer(container, machine, actions, bind) {
   }
   function activate(action) {
     const { kind, component } = action;
+    if (paused) {
+      const target = pausedInspection(action, current);
+      if (target?.piece) actions.inspect(target.piece);
+      else if (target?.view) view(target.view, target.focus);
+      return;
+    }
     if (kind === 'part' || kind === 'purge') actions.inspect(component);
     else if (kind === 'workpiece') {
       const selected = machine.sheet === component;
@@ -552,7 +572,13 @@ export async function createViewer(container, machine, actions, bind) {
     }
   }
   function start(event, action) {
-    if (!action || !event.isPrimary || event.button !== 0) return;
+    if (cancelGesture || !action || !event.isPrimary || event.button !== 0) return;
+    if (paused) {
+      // Let OrbitControls receive the entire gesture, even over a handwheel.
+      if (event.pointerType === 'touch') showHint(action, event);
+      tap = { event, action };
+      return;
+    }
     const el = event.currentTarget, { kind, component } = action;
     const loose = kind === 'part' || kind === 'purge';
     if (kind === 'block' && !machine.canPosition) return;
@@ -644,12 +670,9 @@ export async function createViewer(container, machine, actions, bind) {
       } else if (kind === 'grip') machine.setFixture(initial + delta / 120);
       actions.redraw();
     };
-    const end = e => {
-      if (e.type === 'pointerdown') {
-        if (e.pointerType !== 'touch' || e.pointerId === event.pointerId) return;
-      } else if (e.pointerId !== event.pointerId) return;
-      if ((dragPlane || loose) && e.type === 'pointerup' && (moved || Math.hypot(e.clientX-startX,e.clientY-startY)>=3)) move(e);
-      if (loose) handling?.drop(e.type === 'pointerup');
+    function finish(released) {
+      cancelGesture = null;
+      if (loose) handling?.drop(released);
       if (kind === 'plate') machine.releasePlate();
       held = null;
       clearHover();
@@ -660,8 +683,22 @@ export async function createViewer(container, machine, actions, bind) {
       el.removeEventListener('pointercancel', end, true);
       el.removeEventListener('lostpointercapture', end);
       clearTimeout(holdTimer);
+    }
+    const end = e => {
+      if (e.type === 'pointerdown') {
+        if (e.pointerType !== 'touch' || e.pointerId === event.pointerId) return;
+      } else if (e.pointerId !== event.pointerId) return;
+      if ((dragPlane || loose) && e.type === 'pointerup' && (moved || Math.hypot(e.clientX-startX,e.clientY-startY)>=3)) move(e);
+      finish(e.type === 'pointerup');
       if (!heldToStop && shouldActivate(event, e, moved)) activate(action);
       if (e.type === 'pointerup' && e.pointerType !== 'touch' && (moved || (!rotary && kind !== 'controller'))) queueHover(e);
+    };
+    cancelGesture = () => {
+      finish(false);
+      // OrbitControls owns capture for touches and drags over the controller.
+      if (!touch && kind !== 'controller' && el.hasPointerCapture(event.pointerId)) {
+        el.releasePointerCapture(event.pointerId);
+      }
     };
     if (touch) el.addEventListener('pointerdown', end, true);
     el.addEventListener('pointermove', move, true);
@@ -671,19 +708,24 @@ export async function createViewer(container, machine, actions, bind) {
   }
   canvas.addEventListener('pointerdown', e => {
     pendingPointer = null;
+    tap = null;
     if (inspection?.active) {
-      tap = !controls.enabled && e.isPrimary && e.button === 0 ? e : null;
+      if (!controls.enabled && e.isPrimary && e.button === 0) tap = { event: e };
       return;
     }
     start(e, pick(e));
   }, true);
   canvas.addEventListener('pointerup', e => {
-    if (tap?.pointerId === e.pointerId && shouldActivate(tap, e, false)) actions.inspect(null);
+    if (tap?.event.pointerId === e.pointerId && shouldActivate(tap.event, e, false)) {
+      if (tap.action) activate(tap.action);
+      else actions.inspect(null);
+    }
+    if (paused && e.pointerType === 'touch') clearHover();
     tap = null;
   });
   canvas.addEventListener('pointercancel', () => { tap = null; });
   canvas.addEventListener('pointermove', e => {
-    if (tap && Math.hypot(e.clientX - tap.clientX, e.clientY - tap.clientY) > 3) tap = null;
+    if (tap && Math.hypot(e.clientX - tap.event.clientX, e.clientY - tap.event.clientY) > 3) tap = null;
     if (!e.buttons && e.pointerType !== 'touch' && highlight) queueHover(e);
   });
   canvas.addEventListener('pointerleave', () => clearHover());
@@ -691,7 +733,7 @@ export async function createViewer(container, machine, actions, bind) {
     // At a zoom limit OrbitControls won't emit a change event.
     if (monitoring) { cameraMoved(); return; }
     // A trackpad pinch must zoom even over a handwheel or LCD.
-    if (e.ctrlKey || e.altKey) return;
+    if (paused || e.ctrlKey || e.altKey) return;
     if (handling?.dragging) {
       e.stopPropagation(); e.preventDefault();
       handling.lift(-clamp(e.deltaY * (e.deltaMode ? 4 : .16), -16, 16));
@@ -721,19 +763,23 @@ export async function createViewer(container, machine, actions, bind) {
   }, { capture: true, passive: false });
 
   view('Fit');
-  function blur() {
+  function cancelInput() {
+    tap = null;
+    cancelGesture?.();
     handling?.drop();
-    machine.releasePlate?.();
-    actions.redraw();
+    clearHover();
+    repaint();
   }
-  window.addEventListener('blur', blur);
+  window.addEventListener('blur', cancelInput);
   const observer = new ResizeObserver(resize);
   observer.observe(container);
   return {
     view,
     dispose() {
+      cancelGesture?.();
+      handling?.drop();
       observer.disconnect();
-      window.removeEventListener('blur', blur);
+      window.removeEventListener('blur', cancelInput);
       inspection?.dispose();
       highlight?.dispose();
       controls.dispose();
@@ -742,6 +788,7 @@ export async function createViewer(container, machine, actions, bind) {
       renderer.forceContextLoss();
     },
     inspect(part) {
+      cancelGesture?.();
       handling?.drop();
       clearHover();
       tap = null;
@@ -755,6 +802,11 @@ export async function createViewer(container, machine, actions, bind) {
       actions.redraw();
     },
     section(i) { inspection?.section(i); },
+    setPaused(value) {
+      if (paused === value) return;
+      paused = value;
+      cancelInput();
+    },
     setHighlights(value) { highlights = value; repaint(); },
     zoom(factor) {
       if (controls.enabled) navigation.zoom(factor);

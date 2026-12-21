@@ -12,7 +12,7 @@ body, h1, h2, p, fieldset, input { margin: 0; }
 .workshop {
   --line: rgb(240 135 36 / 36%);
   --edge: var(--bar-edge);
-  --gap: clamp(10px, 2dvh, 21px);
+  --gap: clamp(8px, 1.22dvh, 16px);
   height: 100dvh;
   font: 16px/1.15 var(--eva-mono);
 }
@@ -55,6 +55,22 @@ h1, h2 { font: 400 31px/1 var(--eva-display); letter-spacing: .04em; text-transf
 .identity span, .footnote, .pitch, small, .status { text-transform: uppercase; font: 14px/1.2 var(--eva-mono); color: var(--eu-muted); }
 .utilities { margin-left: auto; gap: 7px; }
 .utilities button { min-width: 34px; color: var(--eu-accent); }
+.machine-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  text-transform: uppercase;
+  font-size: 14px;
+  margin-right: 8px;
+}
+.machine-state::before { content: ''; width: 8px; height: 8px; background: currentColor; }
+:is(.machine-state, .run-message) { color: var(--eu-muted); }
+:is(.machine-state, .run-message):is([data-state=ready],[data-state=complete]) { color: var(--eu-mint); }
+:is(.machine-state, .run-message)[data-state=running] { color: #ffbf59; }
+:is(.machine-state, .run-message)[data-state=paused] { color: #ffe572; }
+:is(.machine-state, .run-message)[data-state=blocked] { color: var(--eu-accent); }
+:is(.machine-state, .run-message)[data-state=fault] { color: #ff7565; }
+.simulation-toggle[data-paused=true] { border-color: #ffe572; color: #ffe572; }
 .workspace {
   --panel-width: clamp(304px, 28vw, 390px);
   --slide: 320ms cubic-bezier(.22,.75,.22,1);
@@ -104,8 +120,12 @@ h1, h2 { font: 400 31px/1 var(--eva-display); letter-spacing: .04em; text-transf
 .controls-tab:not(:disabled):is(:hover,:active) { background: transparent; }
 .controls-tab:is(:hover,:focus-visible) .tab-edge { fill: #29180c; stroke: currentColor; }
 .controls-tab:is(:hover,:focus-visible) .tab-grip { opacity: .8; }
-.viewbar { padding: var(--edge) var(--edge) 0; gap: 8px; }
-.zoom { margin-left: auto; }
+.viewbar { padding: var(--edge) var(--edge) 0; gap: 8px; flex-wrap: wrap; }
+.preset-group, .display-group, .configuration { display: flex; align-items: center; gap: inherit; }
+.preset-group { flex-wrap: wrap; }
+.display-group { margin-left: auto; }
+.configuration { border-left: 1px solid var(--line); padding-left: 8px; }
+.scene-tools { display: contents; }
 .zoom button { height: 34px; width: 34px; padding: 0; font: 20px/1 var(--eva-mono); }
 .zoom button + button, .units button + button { border-left: none; }
 .world { position: relative; flex: 1; min-height: 0; overflow: hidden; }
@@ -175,7 +195,16 @@ h1, h2 { font: 400 31px/1 var(--eva-display); letter-spacing: .04em; text-transf
 .enclosure input { touch-action: none; }
 .cnc-controls { padding: 0 8px var(--edge); justify-content: center; color: var(--eu-muted); text-transform: uppercase; }
 .cnc-controls > button { color: var(--eu-accent); }
-aside { flex: none; width: var(--panel-width); border-left: 1px solid var(--line); overflow-y: auto; background: var(--eu-surface); }
+aside {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  width: var(--panel-width);
+  border-left: 1px solid var(--line);
+  min-height: 0;
+  background: var(--eu-surface);
+}
+.panel-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 @media (min-width: 741px) {
   aside { transition: margin-right var(--slide); }
   .workspace[data-controls-open=false] aside { margin-right: calc(-1 * var(--panel-width)); }
@@ -183,14 +212,14 @@ aside { flex: none; width: var(--panel-width); border-left: 1px solid var(--line
 @media (prefers-reduced-motion: reduce) {
   .workspace { --slide: 0s; }
 }
-fieldset { border: none; padding: 0; min-width: 0; display: flex; flex-direction: column; min-height: 100%; }
+fieldset { border: none; padding: 0; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
 section { padding: var(--gap) var(--edge); container-type: inline-size; }
 section + section { border-top: 1px solid var(--line); }
 .row { gap: 8px; }
-.section-title { margin-bottom: 10px; }
+.section-title { margin-bottom: 6px; }
 .sheet .section-title > button { margin-left: auto; }
 h2 { font-size: 25px; color: var(--eu-accent); }
-aside .section-title h2 {
+aside .section-title h2, .run-heading h2 {
   flex: 1;
   min-width: 0;
   font: 700 18px/1.1 var(--eva-telop);
@@ -246,7 +275,7 @@ aside .section-title h2 {
 .axis .numeric { width: 100%; text-align: center; padding-inline: 0; font-size: 18px; }
 .axis .row { gap: 3px; }
 .axis .jog { flex: 1; }
-.axis-track { position: relative; height: clamp(82px, 14dvh, 146px); }
+.axis-track { position: relative; height: clamp(74px, 11.5dvh, 140px); }
 .axis-track :is([aria-hidden], .eu-mtr-lb, .eu-mtr-lb-plot, .eu-life-segs) { height: 100%; }
 .axis-track .eu-life-segs { grid-auto-rows: 1fr; gap: 2px; }
 .axis-track .eu-life-seg { height: auto; }
@@ -336,11 +365,42 @@ input[type=range]::-moz-range-thumb { width: 6px; height: 18px; background: var(
 .stock-position > button { white-space: nowrap; }
 .stock-actions .row { margin-left: auto; width: 72%; gap: 5px; }
 .stock-actions button { flex: 1; padding-inline: 3px; font-size: 14px; }
-.pass { margin-top: auto; background: #140c07; }
-.pass button:where(:not(.section-toggle)) { flex: 1; min-height: 38px; }
-.pass .primary { flex: 2; font-size: 17px; }
-.pass-status { justify-content: space-between; margin-bottom: 10px; }
-.pass .brush { flex: none; min-height: 24px; margin-block: -4px; padding: 2px 5px; font-size: 13px; color: var(--eu-accent); }
+/* Keep the operation and its time controls reachable as the settings scroll. */
+.run-panel {
+  flex: none;
+  border-top: 1px solid var(--eu-border);
+  background: #140c07;
+  padding-block: 9px 14px;
+}
+.run-panel fieldset button { flex: 1; min-height: 38px; }
+.run-panel .primary { flex: 2; font-size: 17px; }
+.run-heading h2 { flex: none; }
+.run-message { flex: 1; font-size: 14px; line-height: 1.2; overflow-wrap: anywhere; }
+.run-heading .undo { flex: none; min-height: 28px; font-size: 14px; padding: 4px 7px; }
+.run-progress { margin-bottom: 7px; }
+.run-progress small { flex: none; white-space: nowrap; }
+.run-progress progress {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  appearance: none;
+  border: 0;
+  width: 100%;
+  height: 4px;
+  margin: 0;
+  background: var(--line);
+  accent-color: var(--eu-mint);
+}
+.run-progress progress::-webkit-progress-bar { background: transparent; }
+.run-progress progress::-webkit-progress-value { background: var(--eu-mint); }
+.run-progress progress::-moz-progress-bar { background: var(--eu-mint); }
+.run-panel .time-scale { margin-block: 6px 9px; }
+.run-panel .time-scale label { white-space: nowrap; }
+@container (max-width: 295px) {
+  .run-heading { gap: 6px; }
+  .run-message { font-size: 13px; }
+  .run-panel fieldset button { padding-inline: 6px; }
+}
 .status { color: var(--eu-accent); }
 .status::before { content: ''; display: inline-block; width: 8px; height: 8px; background: currentColor; margin-right: 9px; }
 .status[data-ready=true] { color: var(--eu-mint); }
@@ -353,6 +413,17 @@ dialog::backdrop { background: #040203db; }
 .sheet input { padding: 8px; font: inherit; }
 .sheet form button { flex: 1; }
 .note { color: var(--eu-muted); font-size: 14px; }
+.reset-options { display: grid; gap: 9px; }
+.reset-options button { align-items: start; flex-direction: column; padding: 13px; text-align: left; white-space: normal; }
+.reset-options small { text-transform: none; letter-spacing: 0; }
+.reset-confirm button { flex: 1; }
+.shortcuts { display: grid; grid-template-columns: auto 1fr; gap: 5px 15px; font-size: 14px; }
+.shortcuts dt { color: var(--eu-mint); }
+.shortcuts dd { margin: 0; }
+@media (max-width: 870px) {
+  .simulation-toggle span { display: none; }
+  .machine-state { font-size: 12px; margin-right: 0; gap: 5px; }
+}
 @media (max-width: 1020px) {
   .identity span { display: none; }
   .viewbar { gap: 5px; }
@@ -360,32 +431,27 @@ dialog::backdrop { background: #040203db; }
   .footnote { gap: 7px; font-size: 12px; }
   .footnote span + span::before { margin-right: 7px; }
 }
-@media (min-width: 741px) and (max-height: 795px) {
-  .workspace:has(.attachments) section { padding-block: 8px; }
-  .workspace:has(.attachments) .section-title { margin-bottom: 6px; }
-  .workspace:has(.attachments) .axis-track { height: clamp(72px, 13dvh, 102px); }
-}
-@media (min-width: 741px) and (max-height: 755px) {
-  .workspace:has(.attachments) section { padding-block: 6px; }
-  .workspace:has(.attachments) .axis-track { height: 10dvh; }
-  .setup:has(.attachments) .setting + .setting { margin-top: 4px; }
-}
-@media (max-height: 735px) {
-  .workshop { --gap: 10px; }
-  .section-title { margin-bottom: 6px; }
-  .pass button:where(:not(.section-toggle)) { min-height: 34px; }
+@media (max-height: 795px) {
+  .workshop { --gap: 7px; }
+  .section-title { margin-bottom: 5px; }
+  .axis-track { height: clamp(60px, 10dvh, 80px); }
+  .setup .setting + .setting { margin-top: 4px; }
+  .run-panel { padding-block: 7px 10px; }
+  .run-panel fieldset button { min-height: 34px; }
 }
 @media (max-width: 740px) {
-  :root { --bar-edge: 12px; }
-  .workshop { --gap: 14px; height: auto; }
-  .workspace { display: block; --full-height: calc(100svh - var(--bar-height)); }
+  :root { --bar-edge: 12px; --bar-height: 56px; }
+  .workshop { --gap: 10px; }
+  .workspace { flex-direction: column; --full-height: calc(100dvh - var(--bar-height)); }
+  .machine-state { gap: 0; font-size: 0; }
+  .machine-state::before { margin-right: 3px; }
   .topbar { gap: 10px; }
   .identity { padding-left: 10px; }
   h1 { font-size: clamp(19px, 5.5vw, 27px); }
   .back { font-size: 14px; gap: 4px; }
   .utilities { gap: 4px; }
   .utilities button { min-width: 28px; padding-inline: 6px; font-size: 13px; }
-  .scene { position: sticky; z-index: 2; top: 0; height: clamp(255px, 49svh, 590px); border-bottom: 1px solid var(--line); }
+  .scene { flex: none; height: clamp(242px, 43dvh, 590px); border-bottom: 1px solid var(--line); }
   .scene.inspection { height: calc(100svh - var(--bar-height)); }
   .footnote { display: none; }
   .workspace .scene { transition: height var(--slide); }
@@ -394,23 +460,23 @@ dialog::backdrop { background: #040203db; }
   .controls-tab { top: auto; right: 50%; bottom: 0; transform-origin: right center; transform: translateY(50%) rotate(90deg); }
   .scene:has(.cnc-controls, .enclosure, .gauge-controls, .lcd-keys) { padding-bottom: 32px; }
   .scene .part-readout { bottom: 38px; }
-  aside { display: grid; grid-template-rows: 1fr; transition: grid-template-rows var(--slide); width: 100%; border: 0; overflow: clip; }
-  aside > fieldset { min-height: 0; }
-  .workspace[data-controls-open=false] aside { grid-template-rows: 0fr; }
-  .zoom { position: absolute; right: 10px; bottom: 8px; z-index: 2; }
-  .scene:has(.enclosure, .cnc-controls) .zoom { position: static; }
+  aside { flex: 1; width: 100%; border: 0; overflow: clip; }
+  .run-panel { padding-block: 6px max(9px, env(safe-area-inset-bottom)); }
+  .run-panel .time-scale { margin-block: 3px 6px; }
+  .viewbar { padding-top: 8px; }
+  .viewbar button { padding-inline: 6px; font-size: 13px; }
   .scene:has(.enclosure, .cnc-controls, .gauge-controls) .world { margin-bottom: 0; }
   .cnc-controls { padding-bottom: 5px; }
   .cnc-controls button { padding-inline: 7px; font-size: 14px; }
   .enclosure { padding-bottom: 4px; gap: 7px; }
   .enclosure button { font-size: 13px; padding-inline: 5px; }
-  .viewbar { flex-wrap: wrap; }
+  .preset-group { display: contents; }
   .gauge-controls { padding-bottom: 6px; font-size: 12px; }
   .gauge-reading { gap: 4px; padding-block: 5px; }
   .gauge-reading b { font-size: 14px; }
   .gauge-traverse > span { display: none; }
   .gauge-traverse button { min-width: 48px; font-size: 13px; }
-  .scene:has(.gauge-controls) .zoom { bottom: 75px; }
+
   .world { margin-bottom: 26px; }
   .jog { width: 38px; height: 36px; }
 }
@@ -423,16 +489,18 @@ dialog::backdrop { background: #040203db; }
   .back { font-size: 13px; }
   .identity { padding-left: 6px; }
 }
+@media (max-width: 440px) {
+  .back { font-size: 0; gap: 0; min-width: 26px; }
+}
 @media (max-width: 370px) {
   .topbar { gap: 6px; }
-  .back { font-size: 0; gap: 0; min-width: 26px; }
   .identity { border: 0; padding: 0; }
   .utilities button { padding-inline: 4px; }
   .viewbar button { font-size: 12px; }
 }
 
 @media (min-width: 741px) and (max-width: 795px) {
-  .viewbar:has([title="Inspect the dial indicator"]) button { font-size: 13px; padding-inline: 5px; }
+  .viewbar button { font-size: 13px; padding-inline: 5px; }
   .viewbar .zoom button { width: 29px; }
 }
 
@@ -454,7 +522,7 @@ dialog::backdrop { background: #040203db; }
   box-shadow: 0 0 0 1px #031d14, inset 0 0 0 1px #031d14;
 }
 /* Keep the machine framing fixed while its controls are out of use. */
-.scene:has(.part-actions) > :is(.viewbar, .footnote, .cnc-controls, .gauge-controls, .enclosure, .printer-hardware),
+.scene:has(.part-actions) > :is(.viewbar, .scene-tools),
 .scene:has(.part-actions) .inspect-control { visibility: hidden; }
 .part-actions, .part-readout {
   position: absolute;
@@ -536,33 +604,6 @@ dialog::backdrop { background: #040203db; }
 .manual-feed { margin-top: 6px; }
 .manual-feed button { flex: 1; padding-inline: 4px; }
 .manual-feed button:last-child:not(:disabled) { color: var(--eu-mint); border-color: currentColor; }
-@media (min-width: 741px) and (max-height: 815px) {
-  .workspace:has(.printer-job) section { padding-block: 9px; }
-  .workspace:has(.printer-job) .axis-track { height: clamp(70px, 12dvh, 94px); }
-  .workspace:has(.printer-job) .section-title { margin-bottom: 7px; }
-}
-@media (min-width: 741px) and (max-height: 770px) {
-  .workspace:has(.printer-job) aside { --gap: 6px; }
-  .workspace:has(.printer-job) section { padding-block: var(--gap); }
-  .workspace:has(.printer-job) .axis-track { height: clamp(60px, 10dvh, 77px); }
-  .filament-palette, .lid { margin-top: var(--gap); }
-  .filament .temperatures { margin-top: 6px; }
-  .printer-job.pass progress { margin: 8px 0; }
-  .printer-job .pass-status { margin-bottom: 7px; }
-}
-.pass progress {
-  display: block;
-  appearance: none;
-  border: 0;
-  width: 100%;
-  height: 4px;
-  margin: 12px 0;
-  background: var(--line);
-  accent-color: var(--eu-mint);
-}
-.pass progress::-webkit-progress-bar { background: transparent; }
-.pass progress::-webkit-progress-value { background: var(--eu-mint); }
-.pass progress::-moz-progress-bar { background: var(--eu-mint); }
 .time-scale input { min-width: 0; }
 .time-scale output { flex: 0 0 100px; white-space: nowrap; text-align: right; color: var(--eu-mint); font: 15px var(--eva-mono); }
 .temperatures { margin-top: 10px; font: 14px var(--eva-mono); color: var(--eu-muted); justify-content: space-between; }
@@ -571,20 +612,12 @@ dialog::backdrop { background: #040203db; }
 .lcd-keys { justify-content: center; padding: 6px var(--edge) var(--edge); }
 .lcd-keys button { min-width: 38px; min-height: 36px; font: 16px var(--eva-mono); }
 .scene:has(.lcd-keys) .world { margin-bottom: 0; }
-.viewbar { flex-wrap: wrap; }
 @media (max-width: 740px) {
-  .scene:has(.lcd-keys) .zoom { position: static; }
   .lcd-keys { gap: 4px; }
   .lcd-keys button { min-width: 34px; padding-inline: 6px; }
 }
 
 /* Sliced printer jobs */
-.printer-job .section-name { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
-.printer-job .parts-button { min-height: 26px; }
-.printer-job .pass-status small { flex: none; white-space: nowrap; }
-.printer-job .pass-status { gap: 4px; }
-.printer-job .row:has(> button:nth-child(3)) > .primary { flex: 1; }
-.printer-job .pass-status :is(.status, small) { font-size: 13px; }
 .print-file { margin-bottom: 7px; gap: 5px; }
 .print-file > :last-child { margin-left: auto; }
 .printer-job .print-file button { flex: none; }
@@ -618,10 +651,6 @@ dialog::backdrop { background: #040203db; }
 .gcode .section-actions { gap: 5px; }
 .gcode .usb-eject { color: var(--eu-mint); }
 .usb-picker .program-time { flex: none; margin-left: auto; color: var(--eu-muted); }
-.gcode .time-scale { margin-bottom: 7px; }
-.gcode .status { font-size: 13px; overflow-wrap: anywhere; }
-.gcode .pass-status { min-height: 22px; margin-bottom: 7px; }
-.gcode progress { margin: 0 0 5px; }
 .program-preview .row { justify-content: space-between; }
 .program-preview b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .program-preview span { flex: none; }
@@ -635,27 +664,9 @@ dialog::backdrop { background: #040203db; }
 .path-key span:nth-child(2)::before { border-top-style: dashed; }
 .program-preview pre { font: 15px/1.4 var(--eva-mono); background: #080605; padding: 8px; border: 1px solid var(--line); max-height: 25dvh; overflow: auto; }
 .program-error { color: var(--eu-accent); }
-@media (min-width: 741px) {
-  .workspace:has(.gcode) section { padding-block: clamp(7px, 1.15dvh, 14px); }
-  .workspace:has(.gcode) .section-title { margin-bottom: 7px; }
-  .workspace:has(.gcode) .axis-track { height: clamp(65px, 12dvh, 146px); }
-}
-@media (min-width: 741px) and (max-height: 790px) {
-  .workspace:has(.gcode) section { padding-block: 5px; }
-  .workspace:has(.gcode) .section-title { margin-bottom: 4px; }
-  .workspace:has(.gcode) .pitch { margin-top: 5px; }
-  .workspace:has(.gcode) .axis .jog { min-height: 28px; }
-  .program-strip { margin-block: 4px; }
-  .gcode .time-scale, .gcode .pass-status { margin-bottom: 4px; }
-  .workspace:has(.gcode) .setting + .setting { margin-top: 4px; }
-  .workspace:has(.gcode) .axis-track { height: clamp(48px, 100dvh - 673px, 9dvh); }
-}
-
 /* D1 work surface, vector layers and manual gantry */
-.workspace:has(.laser-run) aside { --gap: clamp(7px, 1.35dvh, 16px); }
-.workspace:has(.laser-run) aside fieldset fieldset { min-height: 0; }
-.workspace:has(.laser-run) .section-title { margin-bottom: 7px; }
-.workspace:has(.laser-run) aside button:not(.section-toggle) { min-height: 29px; padding: 4px 8px; }
+.laser-setup button:not(.section-toggle), .laser-position button:not(.section-toggle),
+.laser-tool button:not(.section-toggle), .laser-path button:not(.section-toggle) { padding-inline: 7px; }
 .laser-stock select:first-child, .laser-art select, .laser-art > div { flex: 1; min-width: 0; }
 .laser-measure { margin-top: 5px; justify-content: space-between; }
 .laser-measure button { color: var(--eu-accent); }
@@ -674,15 +685,7 @@ dialog::backdrop { background: #040203db; }
 .laser-toggles,.laser-origin { gap: 5px; }
 .laser-toggles > *, .laser-origin button { flex: 1; }
 .laser-toggles select { flex: 1.4; font-size: 14px; }
-.laser-run.pass { margin-top: 0; }
-.laser-run.pass progress { margin: 8px 0; }
-.laser-axes .axis-track { height: clamp(58px,10dvh,105px); }
 .laser-origin { margin-top: 7px; }
-@media(max-height: 835px) {
-  .workspace:has(.laser-run) aside { --gap: 6px; }
-  .workspace:has(.laser-run) .section-title { margin-bottom: 5px; }
-  .laser-axes .axis-track { height: 55px; }
-}
 .laser-params .numeric { border-color: var(--line); }
 .laser-heat { margin-top: 6px; color: var(--eu-muted); font-size: 14px; }
 .laser-heat button { flex: none; color: var(--eu-mint); }
@@ -718,4 +721,10 @@ dialog::backdrop { background: #040203db; }
 }
 @media (max-width: 640px) {
   .scene:has(.printer-hardware) { padding-bottom: 36px; min-height: 295px; }
+}
+
+/* Allow vertical scrolling when a short landscape viewport cannot fit both panes. */
+@media (max-width: 740px) and (max-height: 580px) {
+  .workshop:has([data-controls-open=true]) { min-height: 630px; }
+  .workspace[data-controls-open=false] .scene { min-height: 0; }
 }

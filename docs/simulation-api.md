@@ -1,11 +1,79 @@
 # Simulation API
 
+## Workshop controls
+
+On all four machines, **Work** frames the operation and **Bench** frames
+the loose parts. **Highlights** starts on. The speaker enables simulated
+machine sounds independently of the music.
+
+With the 3D view focused, use these shortcuts.
+
+| Key | Action |
+| --- | --- |
+| Space | Pause or resume the simulation |
+| C / B / F | Work / Bench / Fit machine |
+| H or L | Toggle highlights |
+| Tab | Hide or show the controls |
+| Ctrl Z or ⌘ Z | Undo a supported material change |
+| ? / Esc | Open Help / leave inspection or close a dialog |
+
+**Pause simulation** freezes motion, heat and job progress. You can still
+orbit, pan, zoom and inspect loose pieces. Opening Help or inspecting a
+part temporarily holds the clock. Closing it restores the prior pause
+state. Inspecting a P1P purge curl lets the printer keep running.
+
+Use **Run** for the operation itself. A job's **Pause** holds its place
+while the rest of the simulation continues. **Time-lapse** changes playback
+speed. The remaining time reflects the current setting.
+
+| Machine | Time-lapse | What Undo reverses |
+| --- | --- | --- |
+| [Unimat](../machines/unimat-3/) | 1–20× | A turning or drilling pass, reversal or stock reset |
+| [Sherline](../machines/sherline-5400/) | 1–20× | A pass, CNC program, flip or stock reset. Finish or stop a program first. |
+| [D1](../machines/xtool-d1/) | 1–100× | One change to sheets, marks or released pieces at a time, up to eight steps. Finish or stop a job first. |
+| [P1P](../machines/bambu-p1p/) | 1–600× | The last eligible feed, retraction, waste clear, plate clear or print release |
+
+**Reset machine** resets controls and keeps the work. **Reset material**
+replaces the mounted blank or selected sheet, or clears the build plate.
+Move prints you want to keep to the bench first. **Reset everything**
+asks for confirmation before discarding this machine's setup, work,
+files and undo history.
+
+## Register a simulation
+
 For an operable machine, add both of these files under its directory.
 
 - `simulation/definition.js` exports a default specification with an asset ID, base node, camera angles and axes. Use the shared cutting model with a milling or turning process, or supply a `Model` constructor for another process. Each instance receives its specification. A custom model supplies `spec`, `advance(dt)`, `busy`, `stop()`, `reset()`, `snapshot()` and `restore(saved)`. Time steps are seconds. See the P1P and D1 for existing interfaces.
-- `ui/controls.jsx` exports `Controls`, `Guide` and `bind`. Controls receive the model, redraw callback, view selection and inspection helpers. `bind(scene, model)` returns the base object, a map of interactive targets and an update function. A rig can export an optional `Hardware` panel. See the Sherline for reuse of the shared cutting UI.
+- `ui/controls.jsx` exports `Controls`, `Run`, `Guide`, `machineStatus` and `bind`. An optional `Hardware` panel can accompany a close-up. Return its `children` to display the standard camera hints. `bind(scene, model)` returns the base object, a map of interactive targets and an update function. See the [Sherline](../machines/sherline-5400/ui/controls.jsx) for reuse of the shared cutting UI.
 
 The catalogue builder discovers this pair. The browser loads only metadata in the gallery. The workshop bundle contains the registered simulations. Genuinely new interaction types or camera presets can require changes to the shared viewer.
+
+### Capabilities
+
+Declare supported features in `spec.capabilities`. Cutting machines share
+the [machining defaults](../engine/simulation/capabilities.js). See the
+[D1 definition](../machines/xtool-d1/simulation/definition.js) for a custom model.
+
+| Field | Contract |
+| --- | --- |
+| `workView`, `views`, `bench` | Map Work to a camera preset. Add preset names or objects with `name`, optional `when(model)`, `exit` and `movesHardware`. Enable Bench where applicable. |
+| `configuration` | Provide `label`, `active(model)` and `toggle(model, view)`. Return a preset when the assembly change needs a new view. |
+| `speeds`, `speedField` | Supply increasing multipliers from 1× and the model property holding the selected speed. The clock scales manual cutting. CNC and custom models apply their own multiplier. |
+| `sound`, `fileFormats` | Choose a synthesised profile (`lathe`, `mill`, `laser`, `printer`) and list supported file formats. Keep file handling with the machine. |
+| `keypad`, `extruder` | Enable the P1P display keys and manual extrusion shortcut where supported. |
+| `undo` | Expose `model.canUndo`, optional `model.undoReason` and `model.undo()`. The model owns the history and checks when restoration is safe. |
+| `resetHint`, `resetReason`, `material` | Describe `model.reset()` and any restrictions. A separate material reset provides `hint`, `reason(model)` and `reset(model)`. A reason is empty when the command can run. |
+
+Group the applicable **Axes**, **Tool**, **Material**, **Setup**, **Job**
+and **Output** sections in `Controls` with [ControlSection](../engine/ui/control-section.jsx).
+Put progress and machine-specific job buttons in `Run`. The shared panel
+provides time-lapse and Undo. Use the supplied `redraw`, `select` and
+`inspect` callbacks. Return `{ state, message }` from `machineStatus(model)`.
+Choose `off`, `ready`, `blocked`, `running`, `paused`, `complete` or `fault`
+and explain any blocked action. Keep interlocks in the model so the
+sidebar and 3D controls agree.
+
+### Bindings
 
 Model parts with local origins at the pivots. Put each moving part under
 its mechanical parent. For example, the chuck carries the jaws and blank.
@@ -14,6 +82,8 @@ The Unimat's full asset includes its cabinet. The lighter preview omits it.
 Register each interactive assembly once in `bindings.js`. The closest registered
 ancestor of a mesh controls both pointer actions and its outline. Parts behind
 the cabinet are occluded. Add prompts for new control types in `interactions.js`.
+During simulation pause, the viewer routes drags to the camera. Add a
+click target to `pausedInspection` only if it leaves the model unchanged.
 **H** toggles the idle outlines. Hover or touch and hold to preview an action.
 
 ```js
@@ -52,7 +122,7 @@ edge against mounted stock, excluding holders and loose parts.
 
 ## Reversing and resetting stock
 
-In **Setup**, **Reverse** swaps the ends of the Unimat bar. A and B identify
+In **Material**, **Reverse** swaps the ends of the Unimat bar. A and B identify
 the exposed end. Both drilled profiles stay with the bar and the jaws close
 on the largest radius in their grip. After a parting cut, only the section
 still in the chuck can be reversed. The displayed length follows that piece.
@@ -162,6 +232,6 @@ is capped to reduce aliasing. The mill samples two height fields and the lathe
 samples a radius profile. Collision checks are limited. Neither backlash nor
 cutting forces are modelled. These are illustrative models.
 
-When leaving a machine, the tab retains the setup, workpiece and latest undo
-if session storage is available. Motors always resume stopped. Reset preserves
-the cuts. Use **Reset stock** to start with a fresh blank of the same size.
+When leaving a machine, the tab retains supported setup and workpiece data
+if session storage is available. The mill and lathe also retain the latest
+stock undo. D1 and P1P undo histories last only while the workshop is open.

@@ -38,6 +38,10 @@ function decode({ data, back, volume, bore, backBore, flipped, parted, released 
     volume, bore, backBore, flipped: !!flipped, parted: !!parted, released };
 }
 
+export function clearSession(id) {
+  try { sessionStorage.removeItem(key(id)); } catch {}
+}
+
 export function saveSession(id, model) {
   if (model.spec.Model) {
     try { sessionStorage.setItem(key(id), JSON.stringify(model.snapshot())); } catch {}
@@ -46,7 +50,7 @@ export function saveSession(id, model) {
   const { stock, gauge } = model;
   const snapshot = {
     blank: model.blank, loaded: !!stock, tool: model.tool?.name ?? null, cnc: model.cnc,
-    cabinet: model.cabinet,
+    cabinet: model.cabinet, playback: model.playback,
     removableCutter: model.initialTool === null,
     gauge: gauge?.active ? [gauge.station, gauge.height, gauge.collar, gauge.reference, gauge.returnHeight] : null,
     axes: mapParts(model.axes, axis => [axis.position, axis.datum * axis.quantum]),
@@ -84,6 +88,7 @@ export function restoreSession(id, spec) {
     const saved = JSON.parse(sessionStorage.getItem(key(id)));
     if (!saved || !Object.hasOwn(materials, saved.blank.material)) return model;
     model.setCnc(!!saved.cnc);
+    if (spec.capabilities?.speeds?.includes(saved.playback)) model.playback = saved.playback;
     if (spec.enclosure) model.cabinet = saved.cabinet !== false;
     model.load(saved.blank);
     if (!saved.loaded) model.load(null);

@@ -1,9 +1,29 @@
+import { timeScales } from '../../../engine/processes/printing/print-profile.js';
 import { travel, hinge, leaf } from '../../../engine/mechanics/mechanics.js';
 import { Printer } from './mechanics.js';
 
 // The P1P moves its head in X, the entire gantry in Y and the bed down
 // in Z. All three coordinates measure from the front left of the plate.
 export default {
+  capabilities: {
+    sound: 'printer', workView: 'Print view', views: ['Toolhead', 'Nozzle', 'Plate', 'Camera', 'Display', 'Rear'],
+    bench: true, undo: true, speeds: timeScales, speedField: 'timeScale',
+    fileFormats: ['G-code', '3MF'], extruder: true, keypad: true,
+    configuration: {
+      label: 'AMS', title: 'Fit or remove the four-spool feeder',
+      active: m => m.ams,
+      toggle(m, view) { m.setAms(!m.ams); return ['Rear', 'Display'].includes(view) ? view : 'Fit'; },
+    },
+    resetHint: 'Park the axes, return to the home screen and keep the print.',
+    resetReason: m => !m.powered ? 'Switch on the printer first' : m.coverOff ? 'Refit the front cover' :
+      m.sheetMoving ? 'Wait for the sheet to settle' : '',
+    material: {
+      hint: 'Clear the build plate, including partial prints. Keep bench parts and filament settings.',
+      reason: m => m.printing ? 'Pause the print first' : m.feeding ? 'Wait for extrusion to finish' :
+        m.sheetMoving ? 'Wait for the sheet to settle' : !m.canClearPlate ? 'The plate is clear' : '',
+      reset: m => m.clear(),
+    },
+  },
   Model: Printer,
   asset: 'bambu-p1p', base: 'P1P', camera: [24, 10], shadows: true,
   external: { name: 'Ivory', colour: '#eee3d2' },

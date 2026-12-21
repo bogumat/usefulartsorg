@@ -8,8 +8,14 @@ Use `twoSpeedSpindle` for a centre-off motor with paired belt speeds. Each
 belt supplies `name`, `slow` and `fast` spindle RPM. The Unimat pairs are from
 the Austrian headstock plate. Its rocker uses the local hit point
 to select I (Slow), 0 (Off) or II (Fast). The panel and model both call
-`Machine.setPower`. Switching speeds keeps the current pass intact. Space
-restarts the last speed. Belt changes are available at rest.
+`Machine.setPower`. Switching speeds keeps the current pass intact. Use
+the rocker in **Tool** or on the motor to start or stop the spindle.
+Change the belt only after the spindle comes to rest.
+
+Choose **Sample cut** in **Run** to try a pass. **Space** freezes and
+resumes the simulation at the current spindle speed. **Stop pass** ends
+the sample. **Cabinet** changes the assembly and this tab remembers the
+choice across camera presets and reloads. See [workshop controls](../../docs/simulation-api.md#workshop-controls).
 
 The tool post swivels about its inboard screw. Unbolt it, drag the holder
 or set **Tool post °** in Setup and tighten it again. The simulator allows
@@ -23,7 +29,7 @@ The Unimat tailstock uses `ClampedSlide`. Its position measures from the chuck
 face to the retracted quill in mm. Q extends the quill independently, so the
 actual gap to an uncut bar is `position - Q - tool reach - bar length`. Unbolt the base,
 drag the body or enter the position, then tighten to enable the spindle.
-Reset returns the assembly to its original clamped position.
+**Reset machine** returns the assembly to its original clamped position.
 
 The slide's optional `socket` defines a mount, a rack, a feed axis and
 accessories. [attachments.js](../../engine/processes/turning/attachments.js) moves the original

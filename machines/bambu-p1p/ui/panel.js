@@ -46,6 +46,7 @@ export class PrinterPanel {
     this.factory();
   }
   factory() {
+    this.p.lastEdit = null;
     Object.assign(this.p, defaults);
     Object.assign(this, preferences);
     this.home();
@@ -247,6 +248,7 @@ export class PrinterPanel {
           return this.notice('Heating · Retry at ' + minExtrusionTemp);
         }
         p.releaseStrand();
+        p.lastEdit = null;
         p.loaded = enabled;
         p.extrude(enabled ? 40 : -40);
         this.notice(enabled ? 'Filament loaded' : 'Filament unloaded');

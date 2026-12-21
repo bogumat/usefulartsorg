@@ -39,6 +39,11 @@ same strip as the LCD lamp control.
 
 ### Operating the P1P
 
+Choose filament in **Material** and a sliced file in **Job**, then
+choose **Print** in **Run**. Use **Pause** in Run to jog the axes or
+flex a partial print. **Space** freezes the whole simulation, including
+the heaters. See [workshop controls](../../docs/simulation-api.md#workshop-controls).
+
 The **AMS** toggle swaps the four-reel unit, supports, buffer and bus cables
 for the [rear spool holder](https://wiki.bambulab.com/en/p1/manual/unboxing-p1p).
 The external strand enters the same [PTFE anchor](https://wiki.bambulab.com/en/p1/manual/loading-filament).
@@ -61,13 +66,13 @@ pigments according to the wall direction, approximating a co-extruded strand.
 The printer saves each deposited colour and finish with the job so editing a
 reel only affects new plastic. Heater targets are simulation presets.
 
-For manual extrusion, heat the nozzle from **Filament** or the display’s
+For manual extrusion, heat the nozzle from **Tool** or the display’s
 Controls tab. At a measured 170°C or above, use **Extrude 10 mm** in the
 sidebar or the display’s **Feeding** menu. The E arrows feed (▼) and
 retract (▲) without changing the loaded state. **Nozzle** follows the tip.
 The simulation feeds 1.75 mm stock at 4 mm/s and estimates strand length
-from volume, assuming 15% die swell. Press **E** in **Nozzle** or **Print
-view** while dragging the head, or use the axes and LCD jog controls.
+from volume, assuming 15% die swell. Press **E** in **Nozzle** or **Work**
+while dragging the head, or use the axes and LCD jog controls.
 At Z = 0.2 mm, stationary extrusion pools and a steady sweep leaves a
 flattened line. A sharp pull can peel the warm tail. At larger gaps the
 strand hangs and coils. Adhesion, cooling and draw limits are approximations.
@@ -88,8 +93,9 @@ nozzle prints four solid base layers and a continuous 0.48 mm wall rising
 of model time. The vase uses the selected reel. The time slider runs from
 1× to 600×. Printer speed mode independently scales the print feed.
 The sidebar estimates wall time at the slider setting and the LCD shows
-time on the printer clock. Switching tabs pauses printing. Reloading
-restores paused and loose vases from the stored position and colour changes.
+time on the printer clock. Hiding the tab holds the simulation until you
+return. Reloading restores paused and loose vases from the stored position
+and colour changes.
 
 After the first extrusion, pause and lift the front edge or use **Flex
 plate** to take off a partial print. A shallow bend still allows **Resume**.
@@ -97,6 +103,16 @@ Release ends the job and keeps only deposited strands, including the
 printed portion of a move in progress. The LCD stop confirmation can
 also release the print. **Clear plate** discards the attached job and
 loose pieces touching the sheet.
+
+**Reset machine** parks the head and keeps the print. **Reset material**
+does the same as **Clear plate** in **Output**. Once motion stops,
+**Undo** can reverse the last feed, retraction, plate clear or print
+release. Clearing waste is reversible when the printer is idle.
+Restoring a partial print requires clearance and leaves it paused until
+**Resume**. Starting or resuming a print, changing files, switching the
+AMS, removing or refitting the sheet, cycling power or leaving the workshop
+clears this history. The LCD's load, unload and factory reset commands
+also clear it.
 
 **Mini rocket · AMS** loads a four-filament sample from the sidebar or the
 printer's Files screen. [Cute Mini Rocket](https://makerworld.com/en/models/2635909-cute-mini-rocket#profileId-2911512)

@@ -63,6 +63,25 @@ export function recipe(id) {
   return {mark:{power:mark[0],speed:mark[1],passes:1},cut:{power:cut[0],speed:cut[1],passes:cut[2]}};
 }
 
+export function machineStatus(model) {
+  if (!model.powered) return { state:'off', message:'Switch on the laser' };
+  if (model.running || model.jogging) return { state:'running', message:model.status };
+  if (model.focusLoose) return { state:'blocked', message:'Tighten the head clamp' };
+  if (model.focus) return { state:'blocked', message:'Fold the focus arm' };
+  if (model.arm) return { state:'blocked', message:'Folding the focus arm' };
+  if (model.taken) return { state:'blocked', message:'Load a new blank' };
+  if (model.locked) return { state:'paused', message:'Resume or stop the job' };
+  if (model.done) {
+    if (model.through) return { state:'complete', message:'Disc ready to take' };
+    const last = model.sheet.history.at(-1);
+    if (last.elapsed >= historyPlan(last).duration) {
+      return { state:'complete', message:model.canTake ? 'Piece ready to take' : 'Job complete' };
+    }
+    return { state:'ready', message:'Partial job saved' };
+  }
+  return { state:'ready', message:model.status };
+}
+
 class Sheet {
   constructor(material,height,spot,position=[0,0]) {
     Object.assign(this,{material,height,spot,position,history:[],removed:[],contours:[]});
@@ -103,7 +122,51 @@ export class Laser {
     this.spot=false;
     this.spotPower=1;
     this.sheets=[];
+    this.undoStack=[];
     this.load('cork');
+  }
+  // A single exposure can cross several moving blanks. Keep completed
+  // records by reference, never the live stroke, toolpath or GPU textures.
+  checkpoint({replacement=false, exposure=false, released}={}) {
+    const {mark,cut,lift,plate,cutPlane}=this.settings;
+    this.undoStack.push({
+      selected:this.sheets.indexOf(this.sheet), exposure, released,
+      recipe:replacement ? structuredClone({mark,cut,lift,plate,cutPlane}) : null,
+      sheets:(this.taken ? [this.sheet] : this.sheets).map(sheet=>({
+        material:sheet.material,height:sheet.height,spot:sheet.spot,position:[...sheet.position],
+        history:sheet.history.slice(),removed:sheet.removed.slice(),
+      })),
+    });
+    if(this.undoStack.length>8) this.undoStack.shift();
+  }
+  get undoReason() {
+    if(this.locked) return 'Stop the job first';
+    if(this.parts.grip) return 'Release the held part';
+    return this.undoStack.length ? '' : 'No material change available to undo';
+  }
+  get canUndo() {return !this.undoReason;}
+  undo() {
+    if(!this.canUndo) return false;
+    const {selected,exposure,released,recipe,sheets}=this.undoStack.pop();
+    this.haltFeed();
+    this.spot=false;
+    this.smoke=0;
+    // New sheet identities force the renderer to rebuild the burn maps.
+    // Remove just the disc or blank transferred by this particular action.
+    const part=released!==undefined && this.parts.items.find(p=>p.id===released);
+    if(part) this.parts.remove(part);
+    if(recipe) Object.assign(this.settings,recipe);
+    const restored=sheets.map((sheet,i)=>{
+      // Undo a burn where the user has put the sheet since that exposure.
+      if(exposure) sheet.position=this.sheets[i].position;
+      return this.restoreSheet(sheet);
+    });
+    this.sheets=selected<0?[]:restored;
+    this.sheet=restored[Math.max(0,selected)];
+    return true;
+  }
+  resetMaterial() {
+    if(!this.locked) this.load(this.sheet.material,this.sheet.height);
   }
   replacement(material) {
     const others=this.sheets.filter(s=>s!==this.sheet);
@@ -115,9 +178,10 @@ export class Laser {
     if(this.running || !media[material]?.heights.includes(height)) return;
     const position=this.replacement(material);
     if(!position) return;
-    if(this.sheet?.material!==material) Object.assign(this.settings,recipe(material));
     const index=this.sheets.indexOf(this.sheet);
     this.endJob();
+    if(this.sheet) this.checkpoint({replacement:true});
+    if(this.sheet?.material!==material) Object.assign(this.settings,recipe(material));
     this.sheet=new Sheet(material,height,this.spec.laser.spot,position);
     if(index<0) this.sheets.push(this.sheet);
     else this.sheets[index]=this.sheet;
@@ -137,6 +201,7 @@ export class Laser {
   addSheet() {
     const position=this.newPosition;
     if(!position) return;
+    this.checkpoint();
     const {material,height,spot}=this.sheet;
     this.sheet=new Sheet(material,height,spot,position);
     this.sheets.push(this.sheet);
@@ -289,7 +354,7 @@ export class Laser {
     }
     this.running=true;
   }
-  // Shared workshop stop (inspection, backgrounding, Space) is resumable.
+  // A physical pause preserves the job, except for framing.
   stop() {
     this.haltFeed();
     this.spot=false;
@@ -304,6 +369,7 @@ export class Laser {
   }
   endJob() {
     if(!this.program) return;
+    if(this.sheets.some(sheet=>sheet.run?.touched)) this.checkpoint({exposure:true});
     for(const sheet of this.sheets) {
       if(sheet.run?.touched) sheet.history.push(sheet.run);
       delete sheet.run;
@@ -393,15 +459,20 @@ export class Laser {
     const stock={spec,laser:structuredClone({...this.sheet.snapshot(),settings,disc:!!disc})};
     if(round || disc) stock.bands=[l/2];
     const y=this.parts.items.reduce((max,p)=>Math.max(max,p.position[1]+p.stock.spec.height),0);
-    this.parts.create(stock,[0,y+4,440],{x:0,y:0,z:0,w:1});
+    const released=this.parts.create(stock,[0,y+4,440],{x:0,y:0,z:0,w:1});
+    this.checkpoint({released});
     if(disc) {
       disc.removed=true;
       this.sheet.removed.push(this.contours.indexOf(disc));
-    } else this.removeSheet();
+    } else this.detachSheet();
     return this.parts.items.at(-1);
   }
   removeSheet() {
     if(this.locked || this.taken) return;
+    this.checkpoint();
+    this.detachSheet();
+  }
+  detachSheet() {
     this.sheets.splice(this.sheets.indexOf(this.sheet),1);
     this.sheet=this.sheets.at(-1)??this.sheet;
   }
@@ -415,25 +486,26 @@ export class Laser {
       nextId:this.parts.nextId,parts:this.parts.items.map(({id,stock,position,rotation,velocity,spin})=>
         ({id,stock,position,rotation,velocity,spin}))};
   }
+  restoreSheet(s) {
+    const sheet=new Sheet(s.material,s.height,s.spot,s.position);
+    sheet.history=s.history??[];
+    sheet.removed=s.removed??[];
+    for(const record of sheet.history) this.expose(sheet,record);
+    for(const i of sheet.removed) sheet.contours[i].removed=true;
+    sheet.run=s.run;
+    return sheet;
+  }
   restore(data) {
     if(!data) return;
+    this.undoStack=[];
     const {settings,powered,position,timeScale,jogSize,run,parts}=data;
     let {taken}=data;
     this.jogSpeed=data.jogSpeed??100;
     this.settings={plate:0,cutPlane:0,frameSpeed:120,...settings};
     Object.assign(this,{powered,timeScale,jogSize,anchor:data.anchor??'Centre',
       alignment:data.alignment??true,focus:!!data.focus,focusLoose:!!data.focusLoose,spotPower:data.spotPower??1});
-    const restoreSheet=s=>{
-      const sheet=new Sheet(s.material,s.height,s.spot,s.position);
-      sheet.history=s.history??[];
-      sheet.removed=s.removed??[];
-      for(const record of sheet.history) this.expose(sheet,record);
-      for(const i of sheet.removed) sheet.contours[i].removed=true;
-      sheet.run=s.run;
-      return sheet;
-    };
-    this.sheets=(data.sheets??[data.sheet]).map(restoreSheet);
-    this.sheet=this.sheets[data.selected??0]??restoreSheet(data.sheet);
+    this.sheets=(data.sheets??[data.sheet]).map(sheet=>this.restoreSheet(sheet));
+    this.sheet=this.sheets[data.selected??0]??this.restoreSheet(data.sheet);
     this.running=false;
     this.program=null;
     if(run) {

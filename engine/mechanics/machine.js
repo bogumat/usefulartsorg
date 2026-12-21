@@ -21,11 +21,11 @@ export class Machine {
     this.axes = parts(definition.axes, Axis);
     this.inches = false;
     this.cnc = false;
+    this.playback = 1;
     this.cabinet = !!definition.enclosure;
     this.steppers = {};
     if (definition.cnc) {
       this.usb = new CncDrive(this);
-      this.playback = 1;
       for (const id of Object.keys(definition.cnc.axes)) {
         this.steppers[id] = new Stepper(this.axes[id], definition.cnc.stepsPerTurn);
       }
@@ -64,6 +64,8 @@ export class Machine {
   }
   get secured() { return !this.fixture.value && !this.fixture.moving; }
   get canCut() { return !!this.tool && this.secured && this.drive.enabled && this.drive.rpm > 0; }
+  get canUndo() { return !!this.stock?.history.length && !this.job; }
+  get undoReason() { return this.job ? 'Stop the program first' : ''; }
   get fixturePresent() { return !!this.stock || !this.spec.fixture.removable; }
   get running() { return Object.values(this.motors).some(m => m.enabled || m.rpm > 0); }
   get looseSlide() { return Object.values(this.slides).find(slide => !slide.secured); }
@@ -423,24 +425,29 @@ export class Machine {
       this.message = error.message;
     }
   }
-  sampleCut() {
-    if (this.sample) { this.stop(); return; }
-    if (!this.tool || !this.stock || !this.secured || this.looseSlide) return;
-    this.stop();
+  // Check the same path for the Run button and the actual pass.
+  planSample() {
+    if (!this.tool || !this.stock) return {};
     const path = this.process.sample(this.workpiece, this.edge, this.setup);
     if (this.setup) {
       const limits = this.process.clampLimits(this.workpiece, this.edge, this.setup);
       if (path.some(([, p], i) => i && crossesClamp(path[i-1][1], p, limits))) {
-        this.message = 'Step clamp in sample path';
-        return;
+        return { error: 'Step clamp in sample path' };
       }
     }
     for (const slide of Object.values(this.slides)) {
       if (path.some(([, axes]) => slide.position < slide.minimum(axes, this.workpiece))) {
-        this.message = 'Move ' + slide.spec.name.toLowerCase() + ' back for sample cut';
-        return;
+        return { error: 'Move ' + slide.spec.name.toLowerCase() + ' back for sample cut' };
       }
     }
+    return { path };
+  }
+  sampleCut() {
+    if (this.sample) { this.stop(); return; }
+    if (!this.tool || !this.stock || !this.secured || this.looseSlide) return;
+    this.stop();
+    const { path, error } = this.planSample();
+    if (error) { this.message = error; return; }
     for (const [id, value] of Object.entries(path[0][1])) this.axes[id].moveTo(value);
     this.setPower(this.drive, 'on');
     this.sample = { elapsed: 0, path };
@@ -468,7 +475,10 @@ export class Machine {
       const fraction = (time - start) / (end - start);
       for (const id in a) this.axes[id].moveTo(a[id] + fraction * (b[id] - a[id]));
       this.cut();
-      if (time >= path.at(-1)[0] && this.sample) this.toggle();
+      if (time >= path.at(-1)[0] && this.sample) {
+        this.toggle();
+        this.message = 'Sample complete';
+      }
     } else if (!this.job) this.cut();
     this.chips?.advance(this, dt);
     this.parts.advance(this, dt);

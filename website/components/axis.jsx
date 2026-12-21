@@ -14,7 +14,12 @@ function Step({ axis, direction, model, redraw }) {
     e.currentTarget.setPointerCapture(e.pointerId);
     stop();
     jog();
-    function repeat() { jog(true); timer.current = setTimeout(repeat, 75); }
+    const button = e.currentTarget;
+    function repeat() {
+      if (!button.isConnected || button.matches(':disabled') || button.closest('[inert]') || document.hidden) return;
+      jog(true);
+      timer.current = setTimeout(repeat, 75);
+    }
     timer.current = setTimeout(repeat, 360);
   }
   return <button className="jog" aria-label={axis.spec.id + (direction < 0 ? ' decrease' : ' increase')}
@@ -22,13 +27,17 @@ function Step({ axis, direction, model, redraw }) {
     onClick={e => { if (!e.detail) jog(); }}>{direction < 0 ? '−' : '+'}</button>;
 }
 
-export function NumberField({ value, label, apply, disabled = false }) {
+export function NumberField({ value, label, apply, disabled = false, title, min, max, step }) {
   const [draft, setDraft] = useState(null);
-  return <input className="numeric" aria-label={label} disabled={disabled} inputMode="decimal" value={draft ?? value}
-    onFocus={e => { setDraft(value); e.target.select(); }}
+  return <input className="numeric" aria-label={label} title={title} disabled={disabled}
+    type={step ? 'number' : 'text'} min={min} max={max} step={step} inputMode="decimal" value={draft ?? value}
+    onFocus={e => { setDraft(String(value)); e.target.select(); }}
     onChange={e => setDraft(e.target.value)}
-    onBlur={() => {
-      if (draft?.trim() && Number.isFinite(Number(draft))) apply(Number(draft));
+    onBlur={e => {
+      if (!e.target.matches(':disabled') && draft?.trim() && Number.isFinite(Number(draft))) {
+        const n = Number(draft);
+        apply(step ? Math.min(max, Math.max(min, Math.round(n / step) * step)) : n);
+      }
       setDraft(null);
     }}
     onKeyDown={e => {

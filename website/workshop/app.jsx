@@ -5,15 +5,21 @@ import { machines } from 'machine-catalogue';
 import { workshops } from 'machine-registry';
 import { AxisColumn } from '../components/axis.jsx';
 import { Modal } from '../components/modal.jsx';
-import { BlankForm, GaugeControls, CncControls, Enclosure } from './cutting.jsx';
-import { restoreSession, saveSession } from './session.js';
+import { BlankForm } from './cutting.jsx';
+import { clearSession, restoreSession, saveSession } from './session.js';
 import { createViewer } from './viewer.js';
-import { MotorSound } from '../../engine/audio/audio.js';
-import { feedStep, filamentLabel } from '../../engine/processes/printing/filament.js';
+import { Camera, RunPanel, Utilities, ResetOptions, Shortcuts } from './toolbar.jsx';
+import { SimulationClock } from '../../engine/simulation/clock.js';
+import { MachineSound } from '../../engine/audio/audio.js';
+import { filamentLabel } from '../../engine/processes/printing/filament.js';
 
 const back = <a href="./#machines" className="back"><span aria-hidden="true">←</span> Machines</a>;
 
-function PartControls({ part, parts, inspect, remove, viewer }) {
+const hints = <div className="footnote">
+  <span>Drag to orbit</span><span>Scroll to zoom</span><span>Hover for actions</span>
+</div>;
+
+function PartControls({ part, parts, inspect, remove, viewer, paused }) {
   const curl = part.kind === 'purge';
   const { stock } = part, { material, length, width, height } = stock?.spec ?? {};
   const index = parts.indexOf(part);
@@ -33,7 +39,7 @@ function PartControls({ part, parts, inspect, remove, viewer }) {
       {parts.length > 1 && <button aria-label="Previous part" onClick={() => inspect(parts[(index+parts.length-1)%parts.length])}>‹</button>}
       <span aria-live="polite">{curl ? 'Purge curl' : stock.spec.label ?? 'Part'} {String(part.id).padStart(2,'0')}</span>
       {parts.length > 1 && <button aria-label="Next part" onClick={() => inspect(parts[(index+1)%parts.length])}>›</button>}
-      <button className="delete-part" onClick={() => remove(part)}>{curl ? 'Delete curl' : 'Delete part'}</button>
+      <button className="delete-part" disabled={paused} title={paused ? 'Resume the simulation first' : undefined} onClick={() => remove(part)}>{curl ? 'Delete curl' : 'Delete part'}</button>
     </div>
     <div className="part-readout">
       <div className="part-spec">{curl ? filamentLabel(part.filament) : material+' · '+dimensions+' mm'}</div>
@@ -58,38 +64,6 @@ function Terrain({ id }) {
   const canvas = useRef();
   useEffect(() => observeTerrain(canvas.current, id), [id]);
   return <canvas className="terrain" ref={canvas} aria-hidden="true"/>;
-}
-
-function Camera({ spec, view, select, highlights, toggleHighlights, zoom, cabinet, toggleCabinet, cnc, toggleCnc, ams, toggleAms, hasParts }) {
-  return <div className="viewbar">
-    {spec?.laser && ['Work view','Head','Top'].map(name=><button key={name} aria-pressed={view===name}
-      onClick={()=>select(view===name?'Fit':name)}>{name}</button>)}
-    {spec?.ams && <>
-      <button aria-pressed={view === 'Print view'} onClick={() => select(view === 'Print view' ? 'Fit' : 'Print view')}>Print view</button>
-      {['Toolhead','Nozzle','Plate','Camera','Display','Rear'].map(name=><button key={name} aria-pressed={view===name} onClick={()=>select(view===name?'Fit':name)}>{name}</button>)}
-      <button aria-pressed={ams} title="Fit or remove the original four-spool AMS" onClick={toggleAms}>AMS</button>
-    </>}
-    {spec?.process && <button onClick={() => select(view === 'Cut view' ? 'Fit' : 'Cut view')} aria-pressed={view === 'Cut view'}>Cut view</button>}
-    {(hasParts || view === 'Bench') && <button aria-pressed={view === 'Bench'} title="Move loose parts on the bench"
-      onClick={() => select(view === 'Bench' ? 'Fit' : 'Bench')}>Bench</button>}
-    {spec?.enclosure && <button aria-pressed={cabinet} onClick={toggleCabinet}>Cabinet</button>}
-    {spec?.toolRack && <button aria-pressed={view === 'Tools'} title={spec.enclosure ? 'Inspect the cabinet tools' : 'Inspect the end mills'}
-      onClick={() => select(view === 'Tools' ? 'Fit' : 'Tools')}>Tools</button>}
-    {spec?.gauge && <button aria-pressed={view === 'Gauge'} title="Inspect the dial indicator"
-      onClick={() => select(view === 'Gauge' ? 'Park' : 'Gauge')}>Gauge</button>}
-    {spec?.cnc && <button aria-pressed={cnc} title="Fit or remove X, Y and Z stepper motors" onClick={toggleCnc}>CNC</button>}
-    {cnc && spec.cnc.controller && <button aria-pressed={view === 'Controller'}
-      onClick={() => select(view === 'Controller' ? 'Fit' : 'Controller')}>Controller</button>}
-    {spec && view !== 'Camera' && <button onClick={toggleHighlights}
-      aria-pressed={highlights}>Highlights</button>}
-    <div className="zoom">
-      <button aria-label="Zoom out" onClick={() => zoom(.8)}>−</button>
-      <button aria-label="Fit machine" title="Fit machine (F)" onClick={() => select('Fit')}>
-        <svg width="17" height="17" viewBox="0 0 20 20" stroke="currentColor" strokeWidth="2" fill="none"><path d="M7 2H2v5M13 2h5v5M18 13v5h-5M7 18H2v-5"/></svg>
-      </button>
-      <button aria-label="Zoom in" onClick={() => zoom(1.25)}>+</button>
-    </div>
-  </div>;
 }
 
 // A new catalogue entry can be inspected before it has a working rig.
@@ -132,15 +106,18 @@ function ControlsTab({ open, onClick }) {
   </button>;
 }
 
-function Workshop({ entry, workshop }) {
-  const { spec, bind, Controls, Guide, Hardware } = workshop;
+function Workshop({ entry, workshop, restart }) {
+  const { spec, bind, Controls, Guide, Hardware, Run, machineStatus } = workshop;
+  const caps = spec.capabilities ?? {};
   const selected = entry.id;
   const [model] = useState(() => restoreSession(selected, spec));
-  const [audio] = useState(() => spec.process ? new MotorSound() : null);
+  const [clock] = useState(() => new SimulationClock(model));
+  const [audio] = useState(() => caps.sound ? new MachineSound(caps.sound) : null);
+  const discard = useRef(false);
   const usbInput = useRef();
   const stage = useRef(), viewer = useRef(), schedule = useRef(() => {});
   const [view, setView] = useState('Machine');
-  const [highlights, setHighlights] = useState(!spec.ams);
+  const [highlights, setHighlights] = useState(true);
   const [controlsOpen, setControlsOpen] = useState(true);
   const [dialog, setDialog] = useState(null);
   const [part, setPart] = useState(null);
@@ -148,8 +125,22 @@ function Workshop({ entry, workshop }) {
   const [error, setError] = useState('');
   const [, render] = useState(0);
   const redraw = () => schedule.current();
+  const paused = clock.holds.has('user');
+  function hold(source, active) {
+    if (active) clock.pause(source);
+    else clock.resume(source);
+    viewer.current?.setPaused(clock.paused);
+    audio?.update(model, clock.paused);
+    redraw();
+  }
+  function togglePause() { hold('user', !clock.holds.has('user')); }
+  function onUndo() {
+    if (clock.paused || part || !model.canUndo) return;
+    model.undo();
+    redraw();
+  }
   function power(motor, mode) {
-    audio?.context?.resume();
+    if (clock.paused) return;
     if (mode === undefined) model.toggle(motor);
     else model.setPower(motor, mode);
     redraw();
@@ -162,7 +153,7 @@ function Workshop({ entry, workshop }) {
   }
   function showWork() {
     if (view === 'Cabinet' || (view === 'Gauge' && model.gauge.active)) return;
-    select('Cut view');
+    select(caps.workView);
   }
   function toggleHighlights() {
     setHighlights(prev => !prev);
@@ -170,25 +161,22 @@ function Workshop({ entry, workshop }) {
   }
   useEffect(() => {
     document.title = entry.model + ' · Useful Arts';
-    let last, frame, uiTime = 0, dirty = true, paint = true;
+    let frame, uiTime = 0, dirty = true, paint = true;
     function tick(now) {
       frame = null;
-      const input = dirty, simulate = input || last !== undefined || model.busy;
+      const input = dirty, simulate = input || clock.last !== undefined || (!clock.paused && model.busy);
       const hoverOnly = !simulate && !paint;
       dirty = paint = false;
       if (simulate) {
-        const delta = last === undefined ? 0 : (now - last) / 1000;
-        const dt = spec.ams || spec.laser ? delta : Math.min(.08, delta || 1/60);
-        model.advance(dt);
-        audio?.update(model.drive.rpm);
+        clock.tick(now);
+        audio?.update(model, clock.paused);
       }
       viewer.current?.render(hoverOnly);
-      const busy = model.busy;
+      const busy = !clock.paused && model.busy;
       if (simulate && (input || now - uiTime > 55 || !busy)) {
         render(n => n+1);
         uiTime = now;
       }
-      last = busy ? now : undefined;
       if (busy) frame ??= requestAnimationFrame(tick);
     }
     // Orbit and tooltip changes share the frame clock without invalidating
@@ -203,83 +191,100 @@ function Workshop({ entry, workshop }) {
     createViewer(stage.current, model, { redraw, repaint, requestHover, power, view: setView, inspect, upload: () => usbInput.current?.click() }, bind).then(api => {
       if (!api) return;
       viewer.current = api;
+      api.setPaused(clock.paused);
       setReady(true);
       redraw();
     }).catch(reason => {
       console.error(reason);
       setError('3D view unavailable. Check WebGL and reload.');
     });
-    function pause() {
-      if (document.hidden) {
-        if (model.job) model.job.pause(model);
-        else model.stop();
-        audio?.update(0);
-      }
-      redraw();
-    }
+    function visibility() { hold('visibility', document.hidden); }
     function leave() {
       model.stop();
-      audio?.update(0);
-      saveSession(selected, model);
+      audio?.update(model, true);
+      if (!discard.current) saveSession(selected, model);
     }
     const sleepTimer = model.panel && setInterval(()=>{
       const panel = model.panel;
-      if (!panel.asleep && panel.sleep && Date.now()-panel.lastKey>=panel.sleep*60000) {
+      if (!clock.paused && !panel.asleep && panel.sleep && Date.now()-panel.lastKey>=panel.sleep*60000) {
         panel.asleep=true;
         redraw();
       }
     },1000);
-    document.addEventListener('visibilitychange', pause);
+    document.addEventListener('visibilitychange', visibility);
+    if (document.hidden) visibility();
     window.addEventListener('pagehide', leave);
     return () => {
       schedule.current = () => {};
       leave();
       viewer.current?.dispose();
       model.parts?.world?.free();
-      audio?.context?.close();
+      audio?.dispose();
       clearInterval(sleepTimer);
       cancelAnimationFrame(frame);
-      document.removeEventListener('visibilitychange', pause);
+      document.removeEventListener('visibilitychange', visibility);
       window.removeEventListener('pagehide', leave);
     };
   }, []);
   useEffect(() => {
     function shortcut(e) {
-      if (dialog || e.target.closest('dialog, .music') || !ready || e.altKey || (e.repeat && !(view==='Display' && e.code.startsWith('Arrow')))) return;
+      const target = e.target;
+      if (!ready || e.defaultPrevented || dialog || document.querySelector('dialog[open]') ||
+          target.closest('input, select, textarea, [contenteditable], .music') || e.altKey ||
+          (e.repeat && !(view === 'Display' && e.code.startsWith('Arrow')))) return;
       if (part) {
         if (e.code === 'Escape') inspect(null);
         return;
       }
-      if (e.target.matches('input, select, textarea')) return;
-      if (e.code === 'Enter' && e.target.matches('.section-toggle')) return;
       if (e.metaKey || e.ctrlKey) {
-        if (e.code === 'KeyZ' && !e.shiftKey && model.stock?.history.length) {
-          e.preventDefault(); model.undo(); redraw();
+        if (caps.undo && e.code === 'KeyZ' && !e.shiftKey) {
+          e.preventDefault();
+          onUndo();
         }
         return;
       }
-      if (view==='Display') {
-        const key={ArrowUp:'Up',ArrowLeft:'Left',ArrowRight:'Right',ArrowDown:'Down',Enter:'OK',Backspace:'Back',KeyP:'Pause'}[e.code];
-        if(key) {e.preventDefault();model.panel.press(key);redraw();return;}
+      if (target.closest('button, a') && ['Space', 'Enter'].includes(e.code)) return;
+      if (e.code === 'Tab' && target.matches('.world canvas') && !e.shiftKey) {
+        e.preventDefault();
+        setControlsOpen(open => !open);
+        // Leave a forward path to the controls after the panel reopens.
+        if (!controlsOpen) stage.current.parentElement.querySelector('.controls-tab').focus();
       }
-      if (e.code === 'KeyE' && (view === 'Nozzle' || view === 'Print view')) {
+      if (caps.keypad && !clock.paused && view === 'Display') {
+        const key = {ArrowUp:'Up',ArrowLeft:'Left',ArrowRight:'Right',ArrowDown:'Down',Enter:'OK',Backspace:'Back',KeyP:'Pause'}[e.code];
+        if (key) { e.preventDefault(); model.panel.press(key); redraw(); return; }
+      }
+      if (caps.extruder && !clock.paused && e.code === 'KeyE' && (view === 'Nozzle' || view === caps.workView)) {
         e.preventDefault();
         if (!model.feedError) extrude();
         return;
       }
-      if (e.code === 'Space' && !e.target.matches('button')) { e.preventDefault(); power(model.drive); }
+      if (e.code === 'Space') { e.preventDefault(); togglePause(); }
       if (e.code === 'KeyF' || e.code === 'Escape') select('Fit');
-      const detail = spec.laser ? 'Work view' : spec.ams ? 'Print view' : 'Cut view';
-      if (e.code === 'KeyC') select(view === detail ? 'Fit' : detail);
+      if (e.code === 'KeyC' && caps.workView) select(view === caps.workView ? 'Fit' : caps.workView);
+      if (e.code === 'KeyB' && caps.bench) select(view === 'Bench' ? 'Fit' : 'Bench');
       if (e.code === 'KeyH' || e.code === 'KeyL') toggleHighlights();
+      if (e.key === '?') openDialog('Help');
     }
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
-  }, [dialog, part, ready, highlights, view]);
+  }, [dialog, part, ready, highlights, view, controlsOpen]);
 
-  const openDialog = name => { model.stop(); redraw(); setDialog(name); };
+  function openDialog(name) {
+    hold('dialog', true);
+    setDialog(name);
+  }
+  function closeDialog() {
+    setDialog(null);
+    hold('dialog', false);
+  }
+  function resetAll() {
+    discard.current = true;
+    clearSession(selected);
+    restart();
+  }
   function inspect(piece) {
-    if (piece && piece.kind !== 'purge') model.stop();
+    hold('part', !!piece && piece.kind !== 'purge');
     viewer.current.inspect(piece);
     setPart(piece);
   }
@@ -290,64 +295,69 @@ function Workshop({ entry, workshop }) {
     inspect(null);
   }
 
+  const status = error ? { state: 'fault', message: error }
+    : !ready ? { state: 'loading', message: 'Loading model…' }
+    : clock.paused ? { state: 'paused', message: 'Simulation paused' }
+    : machineStatus?.(model) ?? { state: 'ready', message: '' };
+  const controls = { model, redraw, inspect, select, view, AxisColumn, extrude, power, showWork,
+    openDialog, usbInput, status, paused, onUndo };
+
+  // A pointer click on a Run command should leave Space controlling time.
+  // Keyboard users retain native button activation and focus order.
+  function focusStage(event) {
+    if (event.detail && event.target.closest('.run-panel button, .simulation-toggle, .viewbar button')) {
+      stage.current?.querySelector('canvas').focus({ preventScroll: true });
+    }
+  }
   return <>
-    <header className="topbar">
+    <header className="topbar" onClickCapture={focusStage}>
       {back}
       <div className="identity"><h1>{entry.model}</h1><span>{entry.kind}</span></div>
-      <div className="utilities">
-        {audio && <button onClick={() => { audio.toggle(); redraw(); }} aria-label="Motor sound" aria-pressed={!!audio.enabled} title="Motor sound">
-          <svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" fill="none" strokeWidth="2">
-            <path d="M3 9v6h4l5 4V5L7 9Z"/><path d={audio.enabled ? 'M16 8q4 4 0 8M19 5q7 7 0 14' : 'M16 9l6 6m0-6-6 6'}/>
-          </svg>
-        </button>}
-        <button disabled={!!part || !!(spec.ams && (!model.powered || model.coverOff || model.sheetMoving))} title={spec.ams ? 'Reset axes and keep the print' : 'Reset controls and keep cuts'} onClick={() => { model.reset(); select('Fit'); redraw(); }}>Reset</button>
-        <button aria-label="Help" onClick={() => openDialog('Help')}>?</button>
-      </div>
+      <Utilities {...{ audio, clock, ready, part, status, paused, togglePause, openDialog, redraw }}/>
     </header>
-    <div className="workspace" data-controls-open={controlsOpen}>
+    <div className="workspace" data-controls-open={controlsOpen} onClickCapture={focusStage}>
       <div className="scene">
         <Terrain id={selected}/>
-        <Camera spec={spec} view={view} select={select} highlights={highlights} toggleHighlights={toggleHighlights} zoom={by => viewer.current?.zoom(by)}
-          hasParts={!!model.parts?.items.length || model.canFlex || model.sheetOff}
-          cabinet={model.cabinet} toggleCabinet={() => { model.cabinet = !model.cabinet; select('Fit'); }}
-          ams={model.ams} toggleAms={() => { model.setAms(!model.ams); select(view === 'Rear' || view === 'Display' ? view : 'Machine'); redraw(); }}
-          cnc={model.cnc} toggleCnc={() => { model.setCnc(!model.cnc); select('Machine'); redraw(); }}/>
+        <Camera {...{ model, view, select, highlights, toggleHighlights, redraw }} paused={paused || !!part}
+          zoom={by => viewer.current?.zoom(by)}/>
         <div ref={stage} className="world" data-monitor={view === 'Camera' || undefined}>
           <canvas aria-label={view === 'Camera' ? 'Chamber camera' : part ? (part.live ? part.stock.spec.label : (part.kind === 'purge' ? 'Purge curl ' : 'Part ') + part.id) + ' · Drag to rotate, scroll to zoom, click to return' : 'Interactive ' + entry.model} tabIndex={0}/>
           <div role="tooltip" className="part-tip" hidden><strong/><span/></div>
         </div>
-        {part && <PartControls key={part.id} {...{ part, inspect, viewer }} parts={part.kind === 'purge' ? model.waste : model.parts.items} remove={deletePart}/>}
+        {part && <PartControls key={part.id} {...{ part, inspect, viewer, paused }} parts={part.kind === 'purge' ? model.waste : model.parts.items} remove={deletePart}/>}
         {!ready && <div className="loading">{error || 'Loading model…'}</div>}
-        {Hardware && (['Rear','Toolhead','Plate','Camera','Purges'].includes(view) || (!model.powered || (model.hardwareError && view!=='Display'))) ?
-          <Hardware {...{ model, redraw, view, select, inspect }}/> :
-        view === 'Display' ? <div className="row lcd-keys" role="group" aria-label="Display keys">
-          {Object.entries({Back:'↩',Left:'◀',Up:'▲',Down:'▼',Right:'▶',OK:'OK',Pause:'Ⅱ'}).map(([key,label])=>
-            <button key={key} aria-label={'Display '+key} title={key} onClick={()=>{model.panel.press(key);redraw();}}>{label}</button>)}
-        </div> : view === 'Nozzle' ? <div className="footnote">
-          <span>Drag head in X/Y</span><span>{model.feedError || 'E · Extrude ' + feedStep + ' mm'}</span>
-          <span>Z {model.axes.Z.position.toFixed(2)} mm</span>
-        </div> : view === 'Gauge' ? <GaugeControls {...{ model, select, redraw }}/> :
-          model.cnc ? <CncControls model={model} redraw={redraw}/> : view === 'Cabinet' ? <Enclosure panels={Object.values(model.panels)} redraw={redraw}/> :
-          <div className="footnote"><span>Drag to orbit</span><span>Scroll to zoom</span><span>Hover for actions</span></div>}
+        <fieldset className="scene-tools" disabled={paused || !!part}>
+          {Hardware ? <Hardware {...controls}>{hints}</Hardware> : hints}
+        </fieldset>
         <ControlsTab open={controlsOpen} onClick={() => setControlsOpen(open => !open)}/>
       </div>
       <aside id="machine-controls" aria-label="Machine controls" inert={!controlsOpen}>
-        <fieldset disabled={!ready || !!part}>
-          <Controls {...{ model, redraw, inspect, select, view, AxisColumn, extrude, power, showWork, openDialog, usbInput }}/>
-        </fieldset>
+        <div className="panel-scroll">
+          <fieldset disabled={!ready || !!part || paused} title={paused ? 'Resume the simulation first' : undefined}>
+            <Controls {...controls}/>
+          </fieldset>
+        </div>
+        {Run && <RunPanel {...{ Run, controls, clock, status }} disabled={!ready || !!part}/>}
       </aside>
     </div>
-    {dialog && <Modal title={dialog === 'Blank' ? 'Load blank' : entry.model} close={() => setDialog(null)}>
-      {dialog === 'Blank' ? <BlankForm model={model} finish={blank => { model.load(blank); setDialog(null); showWork(); redraw(); }}/>
-        : <Guide model={model}/>}
+    {dialog && <Modal title={dialog === 'Blank' ? 'Load blank' : dialog === 'Reset' ? 'Reset ' + entry.model : entry.model} close={closeDialog}>
+      {dialog === 'Reset' ? <ResetOptions model={model} close={closeDialog} select={select} resetAll={resetAll}/>
+        : dialog === 'Blank' ? <BlankForm model={model} finish={blank => { model.load(blank); closeDialog(); showWork(); redraw(); }}/>
+        : <><Shortcuts capabilities={caps}/><Guide model={model}/></>}
     </Modal>}
   </>;
 }
+
+function WorkshopHost(props) {
+  const [generation, setGeneration] = useState(0);
+  return <Workshop key={generation} {...props} restart={() => setGeneration(n => n + 1)}/>;
+}
+
 export function mountWorkshop(id) {
   const entry = machines.find(machine => machine.id === id);
   const workshop = workshops[id];
   const root = createRoot(document.getElementById('workshop'));
-  root.render(entry ? (workshop ? <Workshop entry={entry} workshop={workshop}/> : <Inspection entry={entry}/>)
+  root.render(entry ? (workshop ? <WorkshopHost entry={entry} workshop={workshop}/> : <Inspection entry={entry}/>)
     : <div className="topbar">{back}Machine unavailable</div>);
   return () => root.unmount();
 }

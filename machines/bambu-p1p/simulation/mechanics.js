@@ -7,6 +7,7 @@ import { bedOrigin, sheetOrigin, plateBoxes, printerSupports } from './supports.
 import { defaultFilaments, feedStep, filamentTypes, hexColour, minExtrusionTemp, validFilament } from '../../../engine/processes/printing/filament.js';
 import { PrintRun, prepareReels, releasedPrint } from '../../../engine/processes/printing/print-run.js';
 import { vaseName } from './print-samples.js';
+import { feedEdit, plateEdit, wasteEdit } from './undo.js';
 
 // Legacy tab snapshots contain turns of the old preview instead of a
 // G-code cursor. Allow these jobs to finish or be taken off the bed.
@@ -116,6 +117,7 @@ export class Printer {
     return '';
   }
   switchPower() {
+    this.lastEdit = null;
     this.powered = !this.powered;
     this.panel.home();
     if (this.powered) {
@@ -124,6 +126,7 @@ export class Printer {
       }
       return;
     }
+    if (this.recovery?.restored) this.recovery.restored = false;
     if (this.started && !this.done && !this.recovery) {
       this.recovery = { hotend:this.hotend, heatbed:this.heatbed, fan:this.fan };
     }
@@ -164,6 +167,7 @@ export class Printer {
   }
   toggleSheet() {
     if (this.sheetError) return;
+    this.lastEdit = null;
     this.releaseStrand();
     this.sheetOff = !this.sheetOff;
   }
@@ -198,6 +202,7 @@ export class Printer {
   }
   selectPrint(plan) {
     if (this.started || this.calibration) return;
+    this.lastEdit = null;
     const initial = !this.plan && plan?.sample === 'vase';
     if (plan?.filaments.length > 1 && !this.ams) this.setAms(true);
     if (plan?.sample === 'vase') this.vasePlan = plan;
@@ -255,6 +260,7 @@ export class Printer {
     this.plateLift = clamp(lift,0,releaseLift);
     this.holdingPlate = true;
     if (this.plateLift < releaseLift) return;
+    const first = this.parts.items.length;
     if (this.run) {
       for (const stock of releasedPrint(this.run.deposited(this.fraction))) {
         const part = stock.path;
@@ -266,9 +272,7 @@ export class Printer {
         const half = plateAngle(releaseLift,part.z)/2;
         this.parts.create(stock,position,{ x:Math.sin(half), y:0, z:0, w:Math.cos(half) },0,true);
       }
-      this.clearJob();
-      this.releasePlate();
-      return;
+      return this.finishRelease(first);
     }
     const runs = [];
     const end = this.layers.length + this.fraction;
@@ -281,10 +285,15 @@ export class Printer {
     position[1] += plateRise(releaseLift,0);
     const half = plateAngle(releaseLift)/2;
     this.parts.create(printedVase(this.palette, runs, end), position, { x:Math.sin(half), y:0, z:0, w:Math.cos(half) });
+    this.finishRelease(first);
+  }
+  finishRelease(first) {
+    const edit = plateEdit(this, [], this.parts.items.slice(first));
     // Clear only the deposition path. Parking here would move the bed
     // under a newly released print if it had been jogged after finishing.
     this.clearJob();
     this.releasePlate();
+    this.lastEdit = edit;
   }
   releasePlate() { this.holdingPlate = this.liftingPlate = false; }
   get feed() {
@@ -374,7 +383,7 @@ export class Printer {
   }
   get status() {
     if (this.hardwareError) return this.hardwareError;
-    if (this.recovery) return 'Power loss · Paused';
+    if (this.recovery && !this.recovery.restored) return 'Power loss · Paused';
     if (this.feeding) return this.feeding.direction > 0 ? 'Extruding' : 'Retracting';
     if (this.calibration) return 'Calibrating';
     if (this.done) return 'Print finish';
@@ -387,6 +396,7 @@ export class Printer {
     return this.prime < ready ? 'Positioning' : 'Printing';
   }
   setAms(enabled) {
+    this.lastEdit = null;
     this.stop();
     this.releaseStrand();
     const previous = this.profile;
@@ -470,10 +480,37 @@ export class Printer {
       this.move(id,targets[id] ?? axis.spec.initial);
     }
   }
+  get undoReason() {
+    if (this.printing) return 'Cannot rewind an active print';
+    if (this.feeding) return 'Finish feeding first';
+    if (this.calibration) return 'Finish calibration first';
+    if (this.reading) return 'Reading toolpaths';
+    if (this.parts.grip || this.heldCurl || this.holdingPlate) return 'Release the held object';
+    if (this.travel.size || this.sheetMoving || this.coverMoving || this.plateLift || this.liftingPlate)
+      return 'Wait for motion to stop';
+    return this.lastEdit?.reason(this) ?? 'No material change available to undo';
+  }
+  get canUndo() { return !this.undoReason; }
+  undo() {
+    if (!this.canUndo) return false;
+    this.lastEdit.restore(this);
+    this.lastEdit = null;
+    // A jog may have moved the nozzle since this strand was removed.
+    const tip = this.strands.at(-1)?.tip;
+    if (tip) {
+      const {x,y,z} = nozzlePoint(this);
+      if (tip.x !== x || tip.y !== y || tip.z !== z) this.releaseStrand();
+    }
+    return true;
+  }
   clear() {
+    const parts = this.parts.items.filter(part => this.onPlate(part));
+    if (!this.started && !parts.length && !this.strands.some(s => s.landed)) return;
+    const edit = plateEdit(this, parts);
     this.strands = this.strands.filter(s => !s.landed);
-    for (const part of this.parts.items.filter(part => this.onPlate(part))) this.parts.remove(part);
+    for (const part of parts) this.parts.remove(part);
     if (this.started) this.cancelJob();
+    this.lastEdit = edit;
   }
   wakeAbove(curl) {
     // Pulling a lower curl out can leave others unsupported.
@@ -506,6 +543,8 @@ export class Printer {
   }
   clearWaste() {
     if (this.feeding) return;
+    if (!this.waste.length && !this.strands.length) return;
+    this.lastEdit = this.printing ? null : wasteEdit(this);
     this.heldCurl = null;
     this.waste = [];
     this.strands = [];
@@ -517,6 +556,7 @@ export class Printer {
     this.reset();
   }
   clearJob() {
+    this.lastEdit = null;
     this.recovery = null;
     this.reheating = false;
     this.layers = [];
@@ -571,6 +611,7 @@ export class Printer {
       this.panel.notice('Load filament first');
       return;
     }
+    this.lastEdit = null;
     this.releaseStrand();
     this.travel.clear();
     // Keep manual preheating settings from the panel.
@@ -622,6 +663,7 @@ export class Printer {
   }
   jogExtruder(direction = 1) {
     if (this.feedError || ![1,-1].includes(direction)) return;
+    this.lastEdit = feedEdit(this);
     const prev = this.strands.at(-1);
     const diameter = this.nozzleSize * 1.15; // approximate swell at the die
     if (prev && (direction < 0 || prev.filament !== this.filament || prev.diameter !== diameter ||

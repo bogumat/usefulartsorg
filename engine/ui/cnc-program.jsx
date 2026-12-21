@@ -1,14 +1,8 @@
 import { useMemo, useState } from 'react';
-import { planGcode } from '../processes/gcode.js';
-import { TimeLapse } from './time-lapse.jsx';
+import { programPreview, runBlock, usbBlock } from './cutting-status.js';
 import { ControlSection } from './control-section.jsx';
-
-const playbackSpeeds = [1, 2, 5, 10, 20];
-
-function duration(seconds) {
-  const s = Math.ceil(seconds);
-  return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
-}
+import { duration } from '../simulation/duration.js';
+import { RunProgress } from './time-lapse.jsx';
 
 // Top view in stock coordinates. Keep the drawn paths static while the
 // live marker and the physical table move. Draw air travel beneath the cut.
@@ -116,28 +110,13 @@ function ProgramPreview({ model, plan, error, Modal, close }) {
   );
 }
 
-export function CncProgram({ model, redraw, showWork, inspect, Modal, usbInput }) {
+export function CncProgram({ model, redraw, Modal, usbInput }) {
   const [preview, setPreview] = useState(false);
-  const { program, job, stock, tool, drive, playback, usb } = model;
+  const { program, job, usb } = model;
   const { mounted, locked, reading } = usb;
-  const moving = model.feeding || model.running;
-  const pose =
-    moving || job
-      ? null
-      : Object.values(model.axes)
-          .map(a => a.ticks + '/' + a.datum)
-          .join(',');
-  const { plan, error } = useMemo(() => {
-    if (!mounted || !model.secured) return {};
-    if (job) return { plan: job.plan };
-    if (program.error || !pose) return { error: program.error };
-    try {
-      return { plan: planGcode(program.source, model) };
-    } catch (e) {
-      return { error: e.message };
-    }
-  }, [mounted, program, job, stock, tool, pose, model.secured, model.setup?.revision, job ? 0 : drive.target]);
-  const ready = plan && tool && stock && model.secured && !locked;
+  const lockReason = usbBlock(model);
+  const fileReason = lockReason || (!mounted ? 'Insert the USB stick' : undefined);
+  const { plan, error } = programPreview(model);
   const line = job?.current.line;
   const blocks = useMemo(() => program.source?.split(/\r\n?|\n/), [program]);
   async function upload(event) {
@@ -148,6 +127,54 @@ export function CncProgram({ model, redraw, showWork, inspect, Modal, usbInput }
     await pending;
     redraw();
   }
+  return (
+    <>
+      <ControlSection title="Job" className="gcode" tooltip={mounted ? program.name : 'G-code'} actions={<>
+          <input
+            hidden
+            ref={usbInput}
+            multiple
+            type="file"
+            aria-label="G-code file"
+            accept=".nc,.ngc,.tap,.gcode,.gco,.cnc,.gc,.txt,.ncc,.ncg"
+            disabled={!mounted || locked} title={fileReason}
+            onChange={upload}
+          />
+          <button className="usb-eject" disabled={locked} title={lockReason}
+            onClick={() => { usb.toggle(); redraw(); }}>
+            {usb.plug.target ? '⏏ Eject USB' : 'Insert USB'}
+          </button>
+          <button disabled={!mounted || locked} title={fileReason} onClick={() => usbInput.current.click()} aria-label="Upload G-code">
+            {reading ? 'Reading…' : '↑ Upload'}
+          </button>
+        </>}>
+        <div className="row program-strip">
+          {mounted ? <div className="program-file">
+            <button className="program-thumb" disabled={locked} onClick={() => setPreview(true)}
+              aria-label={'Preview ' + program.name} title={lockReason || 'Preview ' + program.name}>
+              {plan && <Toolpath plan={plan} model={model} />}
+              <small>Preview ↗</small>
+            </button>
+            <div className="usb-picker">
+              <small>{job ? blocks[line - 1].trim() : 'G-code · USB · ' + usb.files.length + ' files'}</small>
+              <select aria-label="USB G-code file" value={usb.files.indexOf(program)}
+                title={lockReason || program.name} disabled={locked}
+                onChange={e => { usb.select(usb.files[+e.target.value]); redraw(); }}>
+                {usb.files.map((file,i) => <option key={i} value={i}>{file.name}</option>)}
+              </select>
+            </div>
+          </div> : <div className="usb-empty">Insert the USB stick to browse G-code.</div>}
+        </div>
+      </ControlSection>
+      {preview && <ProgramPreview {...{ model, plan, error, Modal }} close={() => setPreview(false)} />}
+    </>
+  );
+}
+
+export function CncRun({ model, redraw, showWork, inspect }) {
+  const { job, playback } = model;
+  const { plan } = programPreview(model);
+  const reason = !job ? runBlock(model) : undefined;
   const run = () => {
     if (job) {
       if (job.paused) job.paused = false;
@@ -159,126 +186,21 @@ export function CncProgram({ model, redraw, showWork, inspect, Modal, usbInput }
     redraw();
   };
   const released = model.message === 'Part separated' && model.parts.items.at(-1);
-  const complete = !!released || model.message === 'Program complete';
-  const status =
-    model.message ||
-    (!mounted && (usb.plug.moving ? usb.plug.target ? 'Inserting USB…' : 'Ejecting USB…' : 'USB disconnected')) ||
-    (reading && 'Reading USB files…') ||
-    error ||
-    (job
-      ? job.paused
-        ? 'Paused'
-        : 'Line ' + line
-      : moving
-        ? 'Stop motion first'
-        : !stock
-          ? 'Load a blank'
-          : !model.secured
-            ? model.canPosition ? 'Drag stock or a step clamp' : 'Close step clamps'
-            : !tool
-              ? 'Choose a tool in Setup'
-              : program.suggestedTool && tool.name !== program.suggestedTool
-                ? 'Ø2 mm end mill suggested'
-                : plan?.notes.join(' · ') || 'Ready');
+  const elapsed = released || model.message === 'Program complete' ? plan?.seconds : job?.elapsed ?? 0;
   return (
     <>
-      <ControlSection title="G-code" className="pass gcode" actions={<>
-          <input
-            hidden
-            ref={usbInput}
-            multiple
-            type="file"
-            aria-label="G-code file"
-            accept=".nc,.ngc,.tap,.gcode,.gco,.cnc,.gc,.txt,.ncc,.ncg"
-            disabled={!mounted || locked}
-            onChange={upload}
-          />
-          <button className="usb-eject" disabled={locked} title={job ? 'Stop the program before ejecting' : undefined}
-            onClick={() => { usb.toggle(); redraw(); }}>
-            {usb.plug.target ? '⏏ Eject USB' : 'Insert USB'}
+      {plan && <RunProgress label="Program progress" speed={playback} remaining={plan.seconds - elapsed}
+        fraction={plan.seconds ? Math.min(1, elapsed / plan.seconds) : 0}/>}
+      <div className="row">
+        {released ? (
+          <button className="primary" onClick={() => inspect(released)}>Inspect part</button>
+        ) : (
+          <button className="primary" disabled={!!reason} title={reason} onClick={run}>
+            {job ? (job.paused ? '▶ Resume' : 'Pause') : '▶ Run G-code'}
           </button>
-          <button disabled={!mounted || locked} onClick={() => usbInput.current.click()} aria-label="Upload G-code">
-            {reading ? 'Reading…' : '↑ Upload'}
-          </button>
-        </>}>
-        <div className="row program-strip">
-          {mounted ? <div className="program-file">
-            <button className="program-thumb" disabled={locked} onClick={() => setPreview(true)}
-              aria-label={'Preview ' + program.name} title={'Preview ' + program.name}>
-              {plan && <Toolpath plan={plan} model={model} />}
-              <small>Preview ↗</small>
-            </button>
-            <div className="usb-picker">
-              <div className="row">
-                <small>{job ? blocks[line - 1].trim() : 'USB · ' + usb.files.length + ' files'}</small>
-                {plan && (
-                  <small className="program-time" title="Time left at the current playback speed">
-                    {complete ? '0:00' : duration((plan.seconds - (job?.elapsed ?? 0)) / playback)} left
-                  </small>
-                )}
-              </div>
-              <select aria-label="USB G-code file" value={usb.files.indexOf(program)}
-                title={program.name} disabled={locked}
-                onChange={e => { usb.select(usb.files[+e.target.value]); redraw(); }}>
-                {usb.files.map((file,i) => <option key={i} value={i}>{file.name}</option>)}
-              </select>
-            </div>
-          </div> : <div className="usb-empty">Insert the USB stick to browse G-code.</div>}
-        </div>
-        <TimeLapse label="Playback speed" speeds={playbackSpeeds} value={playback}
-          onChange={speed => { model.playback = speed; redraw(); }}/>
-        {job && <progress aria-label="Program progress" max={job.plan.seconds} value={job.elapsed} />}
-        <div className="row pass-status">
-          <div
-            role={error ? 'alert' : 'status'}
-            className="status"
-            data-ready={complete || (!model.message && (!!job || !!ready))}
-          >
-            {status}
-          </div>
-          {!!model.chips?.count && (
-            <button
-              className="brush"
-              onClick={() => {
-                model.chips.clear();
-                redraw();
-              }}
-            >
-              Clear chips
-            </button>
-          )}
-        </div>
-        <div className="row">
-          {released ? (
-            <button className="primary" onClick={() => inspect(released)}>Inspect part</button>
-          ) : (
-            <button className="primary" disabled={!job && !ready} onClick={run}>
-              {job ? (job.paused ? '▶ Resume' : 'Pause') : '▶ Run G-code'}
-            </button>
-          )}
-          {job ? (
-            <button
-              onClick={() => {
-                model.stop();
-                redraw();
-              }}
-            >
-              Stop
-            </button>
-          ) : (
-            <button
-              disabled={!stock?.history.length}
-              onClick={() => {
-                model.undo();
-                redraw();
-              }}
-            >
-              ↶ Undo
-            </button>
-          )}
-        </div>
-      </ControlSection>
-      {preview && <ProgramPreview {...{ model, plan, error, Modal }} close={() => setPreview(false)} />}
+        )}
+        {job && <button onClick={() => { model.stop(); redraw(); }}>Stop</button>}
+      </div>
     </>
   );
 }

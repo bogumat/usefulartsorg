@@ -6,7 +6,9 @@ export function PrintFile({ model, redraw }) {
   const input = useRef(), source = useRef(), worker = useRef();
   const [error, setError] = useState('');
   const { plan, reading, started, calibration } = model;
-  const locked = started || !!calibration || reading;
+  const reason = model.printing ? 'Pause and clear the plate first' : started ? 'Clear the plate first' :
+    calibration ? 'Finish calibration first' : reading ? 'Reading toolpaths' : '';
+  const locked = !!reason;
   const supports = plan?.pieces.filter(piece => piece.support).length;
   useEffect(() => () => worker.current?.terminate(), []);
   useEffect(() => { if (started) setError(''); }, [started]);
@@ -51,17 +53,17 @@ export function PrintFile({ model, redraw }) {
       <input ref={input} hidden type="file" aria-label="Sliced print file" disabled={locked}
         accept=".3mf.gcode,.gcode.3mf,.3mf,.gcode,.gco,.gc"
         onChange={e => { load({file:e.target.files[0]}); e.target.value = ''; }}/>
-      <button disabled={locked} title={started ? 'Clear or flex the plate first' : 'Open sliced Bambu Studio G-code or 3MF'}
+      <button disabled={locked} title={reason || 'Open sliced Bambu Studio G-code or 3MF'}
         onClick={() => input.current.click()}>↑ Upload G-code</button>
       {reading ? <button onClick={() => {
         worker.current.terminate(); worker.current = null; model.reading = false; redraw();
       }}>Cancel</button> : plan?.sample !== 'vase' ? <>
-        {plan?.plates?.length > 1 && <select disabled={locked} aria-label="Build plate" value={plan.plate}
+        {plan?.plates?.length > 1 && <select disabled={locked} title={reason || undefined} aria-label="Build plate" value={plan.plate}
           onChange={e => load({file:source.current, plate:e.target.value})}>
           {plan.plates.map(name => <option key={name} value={name}>{name.split('/').pop().replace(/\.gcode$/i,'').replace(/^plate_/i,'Plate ')}</option>)}
         </select>}
-        <button disabled={locked} onClick={() => load({sample:'vase'})}>Vase</button>
-      </> : <button disabled={locked} title="Load a four-filament MakerWorld sample"
+        <button disabled={locked} title={reason || undefined} onClick={() => load({sample:'vase'})}>Vase</button>
+      </> : <button disabled={locked} title={reason || 'Load a four-filament MakerWorld sample'}
         onClick={() => load({sample:'rocket'})}>
         <svg aria-hidden="true" width="16" height="18" viewBox="0 0 20 24">
           <g transform="rotate(32 10 12)">
