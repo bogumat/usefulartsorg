@@ -1,3 +1,4 @@
+import { packJob, unpackJob } from './session.js';
 import { Axis, Stepper, clamp } from '../../../engine/mechanics/mechanics.js';
 import { insideCut, overlaps, sameCut } from '../../../engine/processes/laser/contours.js';
 import { panel } from './routes.js';
@@ -590,13 +591,13 @@ export class Laser {
   }
   snapshot() {
     const {settings,powered,position,timeScale,elapsed,taken,jogSize,alignment,anchor}=this;
-    return {settings,powered,position,timeScale,taken,jogSize,alignment,anchor,cardInserted:this.cardInserted,
+    return packJob({settings,powered,position,timeScale,taken,jogSize,alignment,anchor,cardInserted:this.cardInserted,
       sheets:this.sheets.map(s=>s.snapshot()),selected:this.sheets.indexOf(this.sheet),
       sheet:taken?this.sheet.snapshot():undefined,
       focus:this.focus,focusLoose:this.focusLoose,spotPower:this.spotPower,jogSpeed:this.jogSpeed,
       run:this.program&&!this.program.frame?{start:this.program.start,park:this.program.park,elapsed}:null,
       nextId:this.parts.nextId,parts:this.parts.items.map(({id,stock,position,rotation,velocity,spin})=>
-        ({id,stock,position,rotation,velocity,spin}))};
+        ({id,stock,position,rotation,velocity,spin}))});
   }
   restoreSheet(s) {
     const sheet=new Sheet(s.material,s.height,s.spot,s.position);
@@ -607,7 +608,8 @@ export class Laser {
     sheet.run=s.run;
     return sheet;
   }
-  restore(data) {
+  restore(snapshot) {
+    const data=unpackJob(snapshot);
     if(!data) return;
     this.undoStack=[];
     const {settings,powered,position,timeScale,jogSize,run,parts}=data;

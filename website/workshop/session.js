@@ -3,7 +3,8 @@ import { materials } from '../../engine/materials/materials.js';
 
 // Per-tab snapshots. Store the sampled surface, not a replay of frame-dependent
 // pointer events. Keep the most recent undo across navigation to bound storage.
-const key = id => 'usefularts:shop:v1:' + id;
+import { readSnapshot, saveSnapshot } from './session-store.js';
+export { clearSession, loadSnapshot } from './session-store.js';
 const mapParts = (parts, read) => Object.fromEntries(Object.entries(parts).map(([id, part]) => [id, read(part)]));
 
 function encodeField(field) {
@@ -38,15 +39,15 @@ function decode({ data, back, volume, bore, backBore, flipped, parted, released 
     volume, bore, backBore, flipped: !!flipped, parted: !!parted, released };
 }
 
-export function clearSession(id) {
-  try { sessionStorage.removeItem(key(id)); } catch {}
+export function saveSession(id, model) {
+  try {
+    return saveSnapshot(id, model.spec.Model ? model.snapshot() : cuttingSnapshot(model));
+  } catch {
+    return 'Unable to save this work. Keep this tab open and retry.';
+  }
 }
 
-export function saveSession(id, model) {
-  if (model.spec.Model) {
-    try { sessionStorage.setItem(key(id), JSON.stringify(model.snapshot())); } catch {}
-    return;
-  }
+function cuttingSnapshot(model) {
   const { stock, gauge } = model;
   const snapshot = {
     blank: model.blank, loaded: !!stock, tool: model.tool?.name ?? null, cnc: model.cnc,
@@ -65,27 +66,18 @@ export function saveSession(id, model) {
       id, position, rotation, velocity, spin, spec: stock.spec, nx: stock.nx, nz: stock.nz, shape: encode(stock),
     })),
   };
-  try {
-    sessionStorage.setItem(key(id), JSON.stringify(snapshot));
-  } catch {
-    // If accumulated pieces fill the tab's quota, prioritise the work in the machine.
-    try {
-      snapshot.parts = [];
-      sessionStorage.setItem(key(id), JSON.stringify(snapshot));
-    } catch {}
-  }
+  return snapshot;
 }
 
-export function restoreSession(id, spec) {
-  if (spec.Model) {
-    const model = new spec.Model(spec);
-    try { model.restore(JSON.parse(sessionStorage.getItem(key(id)))); }
-    catch { return new spec.Model(spec); }
-    return model;
-  }
-  const model = new Machine(spec);
+export function restoreSession(id, spec, data) {
+  const create = () => new (spec.Model ?? Machine)(spec);
+  const model = create();
   try {
-    const saved = JSON.parse(sessionStorage.getItem(key(id)));
+    const saved = data === undefined ? readSnapshot(id) : data;
+    if (spec.Model) {
+      model.restore(saved);
+      return model;
+    }
     if (!saved || !Object.hasOwn(materials, saved.blank.material)) return model;
     model.setCnc(!!saved.cnc);
     if (spec.capabilities?.speeds?.includes(saved.playback)) model.playback = saved.playback;
@@ -150,6 +142,6 @@ export function restoreSession(id, spec) {
     }
     return model;
   } catch {
-    return new Machine(spec);
+    return create();
   }
 }

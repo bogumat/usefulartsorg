@@ -72,6 +72,10 @@ export function RunPanel({ Run, controls, clock, status, disabled }) {
   const reason = disabled ? 'Return to the machine first' : paused ? 'Resume the simulation first' : !model.canUndo ?
     model.undoReason || 'No material change available to undo' : '';
   return <section className="run-panel" aria-label="Run">
+    {controls.saveWarning && <div className="row physics-note">
+      <span role="alert">{controls.saveWarning}</span>
+      <button onClick={controls.checkpoint}>Retry save</button>
+    </div>}
     {parts?.failed && !!parts.items.length && <div className="row physics-note">
       <span role="status" title={parts.failure?.message}>Basic physics · {parts.failure?.cause ? 'WebAssembly failed to start' : 'Engine failed to load'}</span>
       <button disabled={disabled || paused || parts.loading} title="Reload full collisions and keep your work"

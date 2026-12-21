@@ -1407,7 +1407,7 @@ test('Unimat defaults to its cabinet and remembers a bare lathe and door setting
     const copy = restoreSession('unimat-3', lathe);
     assert.equal(copy.cabinet, false);
     near(copy.panels.Left.value, .35);
-    const old = JSON.parse(saved);
+    const old = JSON.parse(saved).snapshot;
     delete old.cabinet;
     saved = JSON.stringify(old);
     assert.equal(restoreSession('unimat-3', lathe).cabinet, true);

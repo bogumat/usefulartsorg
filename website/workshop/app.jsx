@@ -6,7 +6,7 @@ import { workshops } from 'machine-registry';
 import { AxisColumn } from '../components/axis.jsx';
 import { Modal } from '../components/modal.jsx';
 import { BlankForm } from './cutting.jsx';
-import { clearSession, restoreSession, saveSession } from './session.js';
+import { clearSession, loadSnapshot, restoreSession, saveSession } from './session.js';
 import { createViewer } from './viewer.js';
 import { Camera, RunPanel, Utilities, ResetOptions, Shortcuts } from './toolbar.jsx';
 import { SimulationClock } from '../../engine/simulation/clock.js';
@@ -106,11 +106,13 @@ function ControlsTab({ open, onClick }) {
   </button>;
 }
 
-function Workshop({ entry, workshop, restart }) {
+function Workshop({ entry, workshop, restart, saved }) {
   const { spec, bind, Controls, Guide, Hardware, Run, machineStatus } = workshop;
   const caps = spec.capabilities ?? {};
   const selected = entry.id;
-  const [model] = useState(() => restoreSession(selected, spec));
+  const [model] = useState(() => restoreSession(selected, spec, saved.data));
+  const [saveWarning, setSaveWarning] = useState(saved.warning);
+  const checkpoint = () => Promise.resolve(saveSession(selected, model)).then(setSaveWarning);
   const [clock] = useState(() => new SimulationClock(model));
   const [audio] = useState(() => caps.sound ? new MachineSound(caps.sound) : null);
   const discard = useRef(false);
@@ -161,7 +163,13 @@ function Workshop({ entry, workshop, restart }) {
   }
   useEffect(() => {
     document.title = entry.model + ' · Useful Arts';
-    let frame, uiTime = 0, dirty = true, paint = true;
+    let frame, uiTime = 0, dirty = true, paint = true, saveTimer;
+    // A pagehide handler cannot reliably finish an IndexedDB transaction.
+    // Save settled work early and coalesce edits during drags and long jobs.
+    function scheduleSave() {
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(checkpoint, 500);
+    }
     function tick(now) {
       frame = null;
       const input = dirty, simulate = input || clock.last !== undefined || (!clock.paused && model.busy);
@@ -177,6 +185,7 @@ function Workshop({ entry, workshop, restart }) {
         render(n => n+1);
         uiTime = now;
       }
+      if (simulate && !busy && viewer.current) scheduleSave();
       if (busy) frame ??= requestAnimationFrame(tick);
     }
     // Orbit and tooltip changes share the frame clock without invalidating
@@ -200,6 +209,7 @@ function Workshop({ entry, workshop, restart }) {
     });
     function visibility() { hold('visibility', document.hidden); }
     function leave() {
+      clearTimeout(saveTimer);
       model.stop();
       audio?.update(model, true);
       if (!discard.current) saveSession(selected, model);
@@ -299,7 +309,7 @@ function Workshop({ entry, workshop, restart }) {
     : !ready ? { state: 'loading', message: 'Loading model…' }
     : clock.paused ? { state: 'paused', message: 'Simulation paused' }
     : machineStatus?.(model) ?? { state: 'ready', message: '' };
-  const controls = { model, redraw, inspect, select, view, AxisColumn, extrude, power, showWork,
+  const controls = { model, redraw, inspect, select, view, AxisColumn, extrude, power, showWork, saveWarning, checkpoint,
     openDialog, usbInput, status, paused, onUndo };
 
   // A pointer click on a Run command should leave Space controlling time.
@@ -350,7 +360,24 @@ function Workshop({ entry, workshop, restart }) {
 
 function WorkshopHost(props) {
   const [generation, setGeneration] = useState(0);
-  return <Workshop key={generation} {...props} restart={() => setGeneration(n => n + 1)}/>;
+  const id = props.entry.id;
+  const [saved, setSaved] = useState(null);
+  useEffect(() => {
+    let active = true;
+    loadSnapshot(id).then(value => { if (active) setSaved(value); });
+    return () => { active = false; };
+  }, [id, generation]);
+  function restart() {
+    setSaved(null);
+    setGeneration(n => n + 1);
+  }
+  if (!saved) return <>{back}<span role="status">Restoring work…</span></>;
+  if (saved.error) return <>{back}<p role="alert">{saved.error}</p>
+    <button onClick={restart}>Retry</button>
+    <button onClick={() => {
+      if (window.confirm('Discard this machine’s saved work?')) { clearSession(id); restart(); }
+    }}>Discard saved work</button></>;
+  return <Workshop key={generation} {...props} saved={saved} restart={restart}/>;
 }
 
 export function mountWorkshop(id) {
