@@ -1,0 +1,89 @@
+/* P1P */
+.printer-jog { margin-top: var(--gap); }
+.printer-jog { justify-content: space-between; color: var(--eu-muted); text-transform: uppercase; }
+.printer-jog button { padding-inline: 9px; }
+.spools button { flex: 1; padding-inline: 4px; font: 17px var(--eva-mono); }
+.spools span { width: 22px; height: 16px; box-shadow: inset 0 0 0 1px #ffffff29; }
+.filament .section-title h2 { min-width: max-content; }
+.filament .section-actions { flex: 0 1 175px; min-width: 0; }
+.filament select { width: 100%; }
+.filament-palette {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 9px;
+  align-items: center;
+  font: 15px/1.15 var(--eva-mono);
+  color: #dfd1c4;
+}
+.filament-colour {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--line);
+  background: #080806;
+}
+.filament-colour:is(:hover, :focus-within) { border-color: var(--eu-accent); }
+.filament-colour input { height: 30px; border: none; background: transparent; }
+.filament-colour input[type=color] { cursor: pointer; padding: 4px; width: 35px; flex: none; }
+.filament-colour input::-webkit-color-swatch-wrapper { padding: 0; }
+.filament-colour input::-webkit-color-swatch { border: 1px solid #fff3; }
+.filament-colour input::-moz-color-swatch { border: 1px solid #fff3; }
+.filament-colour input[type=text] { flex: 1; padding: 0 3px; font: 16px var(--eva-mono); text-align: center; }
+.filament-colour input[aria-invalid=true] { color: #ff875e; }
+.lid { margin-top: 9px; }
+.lid button { min-width: 68px; }
+.manual-feed { margin-top: 6px; }
+.manual-feed button { flex: 1; padding-inline: 4px; }
+.manual-feed button:last-child:not(:disabled) { color: var(--eu-mint); border-color: currentColor; }
+.temperatures { margin-top: 10px; font: 14px var(--eva-mono); color: var(--eu-muted); justify-content: space-between; }
+.waste-controls { margin-top: 8px; }
+.waste-controls button { flex: 1; min-height: 29px; padding-inline: 4px; }
+.lcd-keys { justify-content: center; padding: 6px var(--edge) var(--edge); }
+.lcd-keys button { min-width: 38px; min-height: 36px; font: 16px var(--eva-mono); }
+.scene:has(.lcd-keys) .world { margin-bottom: 0; }
+@media (max-width: 740px) {
+  .scene:has(.lcd-keys) { padding-bottom: 32px; }
+  .lcd-keys { gap: 4px; }
+  .lcd-keys button { min-width: 34px; padding-inline: 6px; }
+}
+
+/* Sliced printer jobs */
+.print-file { margin-bottom: 7px; gap: 5px; }
+.print-file > :last-child { margin-left: auto; }
+.printer-job .print-file button { flex: none; }
+.printer-job .print-file :is(button,select) { min-height: 28px; padding: 4px 7px; font-size: 14px; }
+.print-file select { flex: 1; }
+.print-file:has(select) button { padding-inline: 4px; letter-spacing: .01em; }
+.print-credit { display: block; font-size: 12px; margin-bottom: 7px; }
+.print-credit a { color: inherit; text-underline-offset: 2px; }
+.print-credit a:hover { color: var(--eu-mint); }
+.print-tools { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 7px; }
+.print-tools small { display: flex; align-items: center; gap: 5px; }
+.print-tools i { width: 12px; height: 12px; border: 1px solid #fff3; }
+.print-tools [data-active=true] { color: var(--eu-mint); }
+.printer-job .program-error { margin: 7px 0; font-size: 14px; }
+.spools button:disabled { opacity: .85; }
+
+.printer-hardware {
+  justify-content: center;
+  padding: 6px 10px var(--edge);
+  color: var(--eu-muted);
+  font: 14px/1.1 var(--eva-mono);
+  text-transform: uppercase;
+}
+.printer-hardware [data-live=true] { color: var(--eu-mint); }
+.printer-hardware [data-live=false] { color: var(--eu-accent); }
+.world[data-monitor] { background: #0b0e0e; }
+@media (max-width: 740px) {
+  .scene:has(.printer-hardware) .world { margin-bottom: 0; }
+  .printer-hardware { font-size: 12px; padding: 3px 10px 6px; gap: 5px; }
+  .printer-hardware button { font-size: 13px; padding-inline: 6px; white-space: nowrap; }
+  .printer-hardware span { min-width: 0; overflow-wrap: anywhere; }
+}
+/* The folding controls handle occupies the centre of the bottom edge. */
+@media (min-width: 641px) and (max-width: 740px) {
+  .printer-hardware { justify-content: flex-start; max-width: calc(50% - 54px); }
+}
+@media (max-width: 640px) {
+  .scene:has(.printer-hardware) { padding-bottom: 36px; min-height: 295px; }
+}

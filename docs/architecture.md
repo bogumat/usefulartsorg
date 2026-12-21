@@ -1,6 +1,6 @@
 # Architecture
 
-The site is static. The browser runs the simulation. No database, accounts
+The site is static. The browser runs the simulation. No server-side database, accounts
 or remote simulation service are involved.
 
 ## Build
@@ -9,14 +9,17 @@ The [catalogue builder](../tools/build/catalogue.js) discovers each machine
 directory, checks its manifest and maps its assets to stable public URLs.
 The [build](../tools/build/build.mjs) checks the models, calculates gallery
 bounds and versions the assets. It renders two HTML entry points with React
-and bundles the browser modules with esbuild. The machine registry imports
-only directories with a definition and a UI. The gallery needs only metadata.
+and bundles the browser modules with esbuild. The machine registry provides
+a [lazy module](machine-assets.md) for each directory with a definition and a UI.
+Navigation waits for the selected module before mounting it and discards
+stale requests when you leave. The gallery needs only metadata.
 
 GitHub Pages uses GitHub Actions as its publishing source. Both entry points,
 the custom domain file and browser assets are published from the same checked
 build. The repository root contains source files only. The workflow separates
-read-only checks from deployment permissions. Chrome runs the gallery
-and each machine operation in parallel against the same build. Every
+read-only checks from deployment permissions. The catalogue supplies the CI matrix. Chrome runs the gallery
+and each machine operation in parallel against the same build. Firefox checks
+each operable machine and its optional browser scenarios. Every
 check must pass before deployment.
 
 ## Runtime
@@ -36,11 +39,12 @@ check must pass before deployment.
   holds for user pause, hidden tabs, dialogs and inspection. Releasing one
   leaves the others in force. The viewer can redraw the camera while the
   clock is held. Physical power, job pause and stop remain machine commands.
-- [Session storage](../website/workshop/session.js) keeps the tab's workpiece,
+- [Per-tab storage](sessions.md) keeps the tab's workpiece,
   machine state and supported undo history. Preserve the existing storage
   prefix and migration behaviour when editing snapshots.
 - The shared [engine](../engine/) handles machining, printing paths,
   laser paths, picking, rendering and loose parts. Rapier loads on demand.
   Model-specific supports, controls, geometry, hardware and calibration
-  live with each machine. The viewer still implements shared camera and
-  interaction modes for the supported machine types.
+  live with each machine. Each machine defines its [camera presets](cameras.md) and
+  [interaction handlers](../engine/interactions/README.md). The viewer owns
+  orbit controls, pointer capture, shared gestures and the render loop.

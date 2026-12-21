@@ -380,11 +380,23 @@ function WorkshopHost(props) {
   return <Workshop key={generation} {...props} saved={saved} restart={restart}/>;
 }
 
-export function mountWorkshop(id) {
+// Resolve the requested machine before touching the DOM. Navigation may have
+// changed while that module was in flight, so the caller owns the mount.
+export async function prepareWorkshop(id) {
   const entry = machines.find(machine => machine.id === id);
-  const workshop = workshops[id];
-  const root = createRoot(document.getElementById('workshop'));
-  root.render(entry ? (workshop ? <WorkshopHost entry={entry} workshop={workshop}/> : <Inspection entry={entry}/>)
-    : <div className="topbar">{back}Machine unavailable</div>);
-  return () => root.unmount();
+  const workshop = entry && await workshops.get(id)?.();
+  return () => {
+    const host = document.getElementById('workshop');
+    if (entry) host.dataset.machine = id;
+    const root = createRoot(host);
+    root.render(!entry ? <div className="topbar">{back}Machine unavailable</div>
+      : workshop ? <>
+          {workshop.styles && <style>{workshop.styles}</style>}
+          <WorkshopHost entry={entry} workshop={workshop}/>
+        </> : <Inspection entry={entry}/>);
+    return () => {
+      root.unmount();
+      delete host.dataset.machine;
+    };
+  };
 }

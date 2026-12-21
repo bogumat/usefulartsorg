@@ -1,0 +1,38 @@
+.cnc-controls { padding: 0 8px var(--edge); justify-content: center; color: var(--eu-muted); text-transform: uppercase; }
+.cnc-controls > button { color: var(--eu-accent); }
+@media (max-width: 740px) {
+  .scene:has(.cnc-controls) { padding-bottom: 32px; }
+  .scene:has(.cnc-controls) .world { margin-bottom: 0; }
+  .cnc-controls { padding-bottom: 5px; }
+  .cnc-controls button { padding-inline: 7px; font-size: 14px; }
+}
+
+/* Sherline program and toolpath */
+.gcode { padding-block: 12px; }
+.gcode .section-actions button { flex: none; min-height: 28px; font-size: 14px; padding: 4px 5px; letter-spacing: .02em; }
+.program-strip { margin-bottom: 9px; }
+.gcode .program-file { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; }
+.gcode .program-thumb { flex: none; width: 70px; height: 52px; flex-direction: column; gap: 1px; padding: 2px; }
+.program-thumb svg { width: 59px; height: 31px; color: var(--eu-mint); }
+.program-thumb small { color: var(--eu-accent); font-size: 12px; }
+.usb-picker { flex: 1; min-width: 0; }
+.usb-picker :is(small,select) { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.usb-picker small { color: var(--eu-mint); font-size: 13px; }
+.usb-picker select { margin-top: 4px; min-height: 28px; width: 100%; padding: 2px 4px; }
+.usb-picker select:disabled { opacity: 1; cursor: default; }
+.usb-empty { flex: 1; min-height: 52px; display: flex; align-items: center; font-size: 14px; color: var(--eu-muted); }
+.gcode .section-actions { gap: 5px; }
+.gcode .usb-eject { color: var(--eu-mint); }
+.usb-picker .program-time { flex: none; margin-left: auto; color: var(--eu-muted); }
+.program-preview .row { justify-content: space-between; }
+.program-preview b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.program-preview span { flex: none; }
+.program-preview svg { display: block; width: 100%; height: clamp(100px, 25dvh, 240px); margin: 12px 0 6px; background: #030b08; color: var(--eu-mint); }
+.path-key { font-size: 14px; text-transform: uppercase; color: var(--eu-accent); margin-bottom: 12px; }
+.path-key span:first-child { color: var(--eu-mint); }
+.path-key span:nth-child(2) { color: #d0a07a; }
+.path-key span:first-child::before, .path-key span:nth-child(2)::before {
+  content: ''; display: inline-block; width: 19px; margin: 0 7px 4px 0; border-top: 2px solid;
+}
+.path-key span:nth-child(2)::before { border-top-style: dashed; }
+.program-preview pre { font: 15px/1.4 var(--eva-mono); background: #080605; padding: 8px; border: 1px solid var(--line); max-height: 25dvh; overflow: auto; }

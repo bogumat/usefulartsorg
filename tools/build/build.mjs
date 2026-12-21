@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { machines, assets } from './catalogue.js';
 import { definitions, checkInterfaces } from './definitions.js';
-import { sharedModules } from './modules.js';
+import { checkMachineImports, sharedModules } from './modules.js';
 import { checkModel } from '../validation/models.js';
 
 // Deploy only this directory. Keep public paths stable across the source move.
@@ -100,8 +100,9 @@ const { metafile, outputFiles } = await build({
   entryPoints: { field: 'website/components/field.jsx', workshop: 'website/workshop/app.jsx', gallery: 'website/gallery/gallery.js' },
   bundle: true, minify: true, jsx: 'automatic', splitting: true, metafile: true, write: false,
   format: 'esm', outdir: dist + 'assets', chunkNames: 'shared-[name]-[hash]',
-  plugins: [sharedModules({ vendor, entries, hash })],
+  plugins: [sharedModules({ vendor, entries })],
 });
+checkMachineImports(metafile);
 // A second copy can break instanceof checks across GLB and workshop meshes.
 if (Object.keys(metafile.inputs).some(path => path.startsWith('node_modules/three/build/'))) {
   throw Error('Import Three.js through engine/rendering/three.js to share the gallery runtime');

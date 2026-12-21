@@ -7,6 +7,28 @@ const shopStyle = document.querySelector('#shop-style');
 const modules = document.querySelector('script[data-workshop]').dataset;
 let current, unmount;
 
+// Keep an ordinary way back even if the shared workshop or a rig fails to
+// download. A full retry gets fresh entry URLs after a Pages deployment.
+function workshopMessage(failed = false) {
+  const bar = document.createElement('header');
+  bar.className = 'topbar';
+  const back = document.createElement('a');
+  back.className = 'back';
+  back.href = './#machines';
+  back.textContent = '← Machines';
+  const status = document.createElement('span');
+  status.setAttribute('role', failed ? 'alert' : 'status');
+  status.textContent = failed ? 'Could not load this machine.' : 'Loading workshop…';
+  bar.append(back, status);
+  if (failed) {
+    const retry = document.createElement('button');
+    retry.textContent = 'Retry';
+    retry.addEventListener('click', () => location.reload());
+    bar.append(retry);
+  }
+  document.getElementById('workshop').replaceChildren(bar);
+}
+
 async function showView() {
   const machine = location.pathname.endsWith('/machine.html');
   const view = machine ? location.pathname + location.search : 'catalogue';
@@ -29,8 +51,17 @@ async function showView() {
     }
   }
   if (machine) {
-    const { mountWorkshop } = await import(modules.workshop);
-    if (current === request) unmount = mountWorkshop(new URLSearchParams(location.search).get('id'));
+    workshopMessage();
+    try {
+      const { prepareWorkshop } = await import(modules.workshop);
+      if (current !== request) return;
+      const mount = await prepareWorkshop(new URLSearchParams(location.search).get('id'));
+      if (current === request) unmount = mount();
+    } catch (error) {
+      if (current !== request) return;
+      console.error(error);
+      workshopMessage(true);
+    }
   } else {
     await Promise.all([import(modules.gallery), import(modules.field)]);
   }

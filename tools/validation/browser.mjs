@@ -112,6 +112,7 @@ export async function gallery(origin = 'http://127.0.0.1:8000/', output) {
       await fixture.restored(workshop(page, id));
     }
     assert.deepEqual(errors, []);
+    await (await import('./isolation.mjs')).checkIsolation(browser, origin);
   } finally {
     await browser.close();
   }

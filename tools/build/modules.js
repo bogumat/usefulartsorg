@@ -1,19 +1,48 @@
-import { build } from 'esbuild';
-import { basename, resolve } from 'node:path';
+import { build, transform } from 'esbuild';
+import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { relative, resolve, sep } from 'node:path';
 import { rigs } from './catalogue.js';
 
-// Keep the gallery independent of the simulation and UI code. Each rig's
-// controls, optional hardware panel and binding function travel together.
+// A literal import per rig lets esbuild split shared dependencies without
+// importing the rest of the fleet when a visitor opens one workshop.
 function registry() {
-  const imports = rigs.map((id, i) =>
-    `import spec${i} from './machines/${id}/simulation/definition.js';
-     import * as ui${i} from './machines/${id}/ui/controls.jsx';`);
-  const entries = rigs.map((id, i) =>
-    `'${id}': { ...ui${i}, spec: spec${i} }`);
-  return imports.join('\n') + '\nexport const workshops = {' + entries.join(',\n') + '};';
+  const loaders = rigs.map(id => `['${id}', () => import('rig:${id}')]`);
+  return 'export const workshops = new Map([' + loaders.join(',\n') + ']);';
 }
 
-export function sharedModules({ vendor, entries, hash }) {
+async function rigModule(id) {
+  const dir = './machines/' + id;
+  const file = dir + '/ui/styles.css';
+  let styles = '';
+  if (existsSync(file)) {
+    // :where adds no specificity, so shared controls keep their cascade.
+    const source = await readFile(file, 'utf8');
+    const { code } = await transform(`:where([data-machine="${id}"]) {\n${source}\n}`, {
+      loader: 'css', sourcefile: file, minify: true, supported: { nesting: false },
+    });
+    styles = code;
+  }
+  return `export { default as spec } from '${dir}/simulation/definition.js';
+          export * from '${dir}/ui/controls.jsx';
+          export const styles = ${JSON.stringify(styles)};`;
+}
+
+// Keep the boundary enforceable even when new features are added later.
+// Shared behaviour belongs in the engine, never in a sibling machine.
+export function checkMachineImports({ inputs }) {
+  const owner = file => file.startsWith('rig:') ? file.slice(4) : /^(?:workers:)?machines\/([^/]+)\//.exec(file)?.[1];
+  for (const [file, { imports }] of Object.entries(inputs)) {
+    for (const { path, kind, external } of imports) {
+      if (external || !owner(path)) continue;
+      if (file === 'machines:registry' && path.startsWith('rig:') && kind === 'dynamic-import') continue;
+      if (owner(file) !== owner(path)) throw Error(file + ': cannot import ' + path + ' outside its machine');
+      if (path.endsWith('.css')) throw Error(file + ': place styles in ui/styles.css without importing them');
+    }
+  }
+}
+
+export function sharedModules({ vendor, entries }) {
   return { name: 'shared-modules', setup(builder) {
     const three = resolve('engine/rendering/three.js');
     builder.onResolve({ filter: /\/three\.js$/ }, args => {
@@ -24,16 +53,23 @@ export function sharedModules({ vendor, entries, hash }) {
     builder.onLoad({ filter: /.*/, namespace: 'machines' }, () => ({
       contents: registry(), resolveDir: process.cwd(),
     }));
-    builder.onResolve({ filter: /\.js\?worker$/ }, args => ({
-      path: resolve(args.resolveDir, args.path.split('?')[0]), namespace: 'workers',
+    builder.onResolve({ filter: /^rig:/, namespace: 'machines' }, args => ({
+      path: args.path.slice(4), namespace: 'rig',
     }));
-    const workers = new Set();
+    builder.onLoad({ filter: /.*/, namespace: 'rig' }, async ({ path }) => ({
+      contents: await rigModule(path), resolveDir: process.cwd(),
+    }));
+    builder.onResolve({ filter: /\.js\?worker$/ }, args => ({
+      path: relative(process.cwd(), resolve(args.resolveDir, args.path.split('?')[0])).split(sep).join('/'),
+      namespace: 'workers',
+    }));
     builder.onLoad({ filter: /.*/, namespace: 'workers' }, async ({ path }) => {
-      const file = 'assets/' + basename(path);
-      if (workers.has(file)) throw Error('Duplicate worker: ' + file);
-      workers.add(file);
-      await build({ entryPoints: [path], bundle: true, format: 'esm', minify: true, outfile: 'dist/' + file });
-      return { contents: 'export default ' + JSON.stringify('./' + file + '?v=' + await hash(file)) };
+      // The file loader fingerprints the compiled worker, so unrelated rigs
+      // can both use e.g. "import-worker.js" without one replacing the other.
+      const { outputFiles } = await build({
+        entryPoints: [path], bundle: true, format: 'esm', minify: true, write: false,
+      });
+      return { contents: outputFiles[0].contents, loader: 'file' };
     });
   } };
 }

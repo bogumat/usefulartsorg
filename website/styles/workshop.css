@@ -160,41 +160,6 @@ h1, h2 { font: 400 31px/1 var(--eva-display); letter-spacing: .04em; text-transf
 .loading { position: absolute; top: 50%; width: 100%; text-align: center; color: var(--eu-accent); }
 .footnote { padding: 0 12px var(--edge); justify-content: center; gap: 14px; font-size: 13px; }
 .footnote span + span::before { content: '/'; margin-right: 14px; color: var(--eu-accent); }
-.gauge-controls {
-  width: min(100%, 600px);
-  margin: 0 auto;
-  padding: 0 var(--edge) var(--gap);
-  color: var(--eu-muted);
-  font: 14px/1.15 var(--eva-mono);
-  text-transform: uppercase;
-}
-.gauge-reading { justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--line); }
-.gauge-reading span { white-space: nowrap; }
-.gauge-reading b { color: var(--eu-ink); font: 18px/1 var(--eva-mono); }
-.gauge-reading span:first-child { color: var(--eu-accent); }
-.gauge-reading[data-contact=true] span:first-child { color: var(--eu-mint); }
-.gauge-reading[data-contact=true] span:nth-child(2) b { color: var(--eu-mint); }
-.gauge-traverse { gap: 6px; }
-.gauge-traverse > span { white-space: nowrap; }
-.gauge-traverse input[type=range] { touch-action: none; }
-.gauge-traverse .numeric { width: 54px; font-size: 16px; }
-.gauge-traverse button { min-width: 57px; padding-inline: 7px; }
-.enclosure {
-  display: grid;
-  container-type: inline-size;
-  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
-  align-items: center;
-  gap: clamp(8px, 1.4vw, 18px);
-  width: min(100%, 660px);
-  margin: 0 auto;
-  padding: 0 var(--edge) var(--gap);
-}
-.enclosure > div { display: grid; min-width: 0; gap: 3px; }
-.enclosure > div button { justify-content: space-between; padding-inline: 7px; gap: 3px; }
-.enclosure span { font: 13px/1 var(--eva-mono); letter-spacing: 0; }
-.enclosure input { touch-action: none; }
-.cnc-controls { padding: 0 8px var(--edge); justify-content: center; color: var(--eu-muted); text-transform: uppercase; }
-.cnc-controls > button { color: var(--eu-accent); }
 aside {
   flex: none;
   display: flex;
@@ -341,21 +306,12 @@ input[type=range]::-moz-range-thumb { width: 6px; height: 18px; background: var(
 .setting select:disabled { opacity: .8; cursor: not-allowed; }
 .setting + .setting { margin-top: 8px; }
 .setting select, .setting .blank { margin-left: auto; width: 72%; }
-.setting select.belt { width: calc(100% - 54px); font-size: 14px; }
 .setting .numeric { width: 60px; }
 .slide-control { gap: 5px; }
 .slide-control input[type=range]:disabled { opacity: .4; cursor: not-allowed; }
 .slide-control .numeric { font-size: 16px; width: 52px; padding-inline: 1px; }
 .slide-control .numeric:disabled { color: var(--eu-muted); }
 .slide-control button { min-width: 76px; }
-.attachments { gap: 4px; }
-.attachments button { padding-inline: 3px; font-size: 14px; flex: 1 0 auto; }
-.attachments select.bit-size { width: 69px; font-size: 14px; padding-inline: 3px; }
-@media (min-width: 741px) and (max-width: 1160px), (max-width: 335px) {
-  .attachments button { font-size: 13px; letter-spacing: .02em; }
-  .attachments select.bit-size { width: 64px; font-size: 13px; }
-}
-.attachments button[aria-pressed=true] { background: var(--eu-accent); color: var(--eu-bg); }
 .setup:has(.slide-control) .setting + .setting { margin-top: 5px; }
 .blank { justify-content: space-between; font: 15px var(--eva-mono); letter-spacing: 0; text-transform: none; }
 .blank span { color: var(--eu-accent); }
@@ -398,6 +354,8 @@ input[type=range]::-moz-range-thumb { width: 6px; height: 18px; background: var(
 .run-progress progress::-moz-progress-bar { background: var(--eu-mint); }
 .run-panel .time-scale { margin-block: 6px 9px; }
 .run-panel .time-scale label { white-space: nowrap; }
+.time-scale input { min-width: 0; }
+.time-scale output { flex: 0 0 100px; white-space: nowrap; text-align: right; color: var(--eu-mint); font: 15px var(--eva-mono); }
 @container (max-width: 295px) {
   .run-heading { gap: 6px; }
   .run-message { font-size: 13px; }
@@ -406,6 +364,7 @@ input[type=range]::-moz-range-thumb { width: 6px; height: 18px; background: var(
 .status { color: var(--eu-accent); }
 .status::before { content: ''; display: inline-block; width: 8px; height: 8px; background: currentColor; margin-right: 9px; }
 .status[data-ready=true] { color: var(--eu-mint); }
+.program-error { color: var(--eu-accent); }
 dialog { border: 1px solid var(--eu-accent); padding: 0; background: var(--eu-surface); color: var(--eu-ink); width: min(465px, 93vw); max-height: 90dvh; }
 dialog::backdrop { background: #040203db; }
 .sheet { padding: 22px; }
@@ -460,31 +419,15 @@ dialog::backdrop { background: #040203db; }
   .workspace[data-controls-open=false] .scene { height: var(--full-height); }
   .workspace .terrain { width: 100%; height: var(--full-height); top: 50%; translate: -50% -50%; }
   .controls-tab { top: auto; right: 50%; bottom: 0; transform-origin: right center; transform: translateY(50%) rotate(90deg); }
-  .scene:has(.cnc-controls, .enclosure, .gauge-controls, .lcd-keys) { padding-bottom: 32px; }
   .scene .part-readout { bottom: 38px; }
   aside { flex: 1; width: 100%; border: 0; overflow: clip; }
   .run-panel { padding-block: 6px max(9px, env(safe-area-inset-bottom)); }
   .run-panel .time-scale { margin-block: 3px 6px; }
   .viewbar { padding-top: 8px; }
   .viewbar button { padding-inline: 6px; font-size: 13px; }
-  .scene:has(.enclosure, .cnc-controls, .gauge-controls) .world { margin-bottom: 0; }
-  .cnc-controls { padding-bottom: 5px; }
-  .cnc-controls button { padding-inline: 7px; font-size: 14px; }
-  .enclosure { padding-bottom: 4px; gap: 7px; }
-  .enclosure button { font-size: 13px; padding-inline: 5px; }
   .preset-group { display: contents; }
-  .gauge-controls { padding-bottom: 6px; font-size: 12px; }
-  .gauge-reading { gap: 4px; padding-block: 5px; }
-  .gauge-reading b { font-size: 14px; }
-  .gauge-traverse > span { display: none; }
-  .gauge-traverse button { min-width: 48px; font-size: 13px; }
-
   .world { margin-bottom: 26px; }
   .jog { width: 38px; height: 36px; }
-}
-@container (max-width: 470px) {
-  .enclosure span { display: none; }
-  .enclosure > div button { justify-content: center; padding-inline: 2px; }
 }
 @media (max-width: 415px) {
   .topbar { padding-left: 48px; gap: 7px; }
@@ -569,173 +512,6 @@ dialog::backdrop { background: #040203db; }
   .part-actions button[aria-label] { min-width: 24px; }
 }
 
-/* P1P */
-.printer-jog { margin-top: var(--gap); }
-.printer-jog { justify-content: space-between; color: var(--eu-muted); text-transform: uppercase; }
-.printer-jog button { padding-inline: 9px; }
-.spools button { flex: 1; padding-inline: 4px; font: 17px var(--eva-mono); }
-.spools span { width: 22px; height: 16px; box-shadow: inset 0 0 0 1px #ffffff29; }
-.filament .section-title h2 { min-width: max-content; }
-.filament .section-actions { flex: 0 1 175px; min-width: 0; }
-.filament select { width: 100%; }
-.filament-palette {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  margin-top: 9px;
-  align-items: center;
-  font: 15px/1.15 var(--eva-mono);
-  color: #dfd1c4;
-}
-.filament-colour {
-  display: flex;
-  align-items: center;
-  border: 1px solid var(--line);
-  background: #080806;
-}
-.filament-colour:is(:hover, :focus-within) { border-color: var(--eu-accent); }
-.filament-colour input { height: 30px; border: none; background: transparent; }
-.filament-colour input[type=color] { cursor: pointer; padding: 4px; width: 35px; flex: none; }
-.filament-colour input::-webkit-color-swatch-wrapper { padding: 0; }
-.filament-colour input::-webkit-color-swatch { border: 1px solid #fff3; }
-.filament-colour input::-moz-color-swatch { border: 1px solid #fff3; }
-.filament-colour input[type=text] { flex: 1; padding: 0 3px; font: 16px var(--eva-mono); text-align: center; }
-.filament-colour input[aria-invalid=true] { color: #ff875e; }
-.lid { margin-top: 9px; }
-.lid button { min-width: 68px; }
-.manual-feed { margin-top: 6px; }
-.manual-feed button { flex: 1; padding-inline: 4px; }
-.manual-feed button:last-child:not(:disabled) { color: var(--eu-mint); border-color: currentColor; }
-.time-scale input { min-width: 0; }
-.time-scale output { flex: 0 0 100px; white-space: nowrap; text-align: right; color: var(--eu-mint); font: 15px var(--eva-mono); }
-.temperatures { margin-top: 10px; font: 14px var(--eva-mono); color: var(--eu-muted); justify-content: space-between; }
-.waste-controls { margin-top: 8px; }
-.waste-controls button { flex: 1; min-height: 29px; padding-inline: 4px; }
-.lcd-keys { justify-content: center; padding: 6px var(--edge) var(--edge); }
-.lcd-keys button { min-width: 38px; min-height: 36px; font: 16px var(--eva-mono); }
-.scene:has(.lcd-keys) .world { margin-bottom: 0; }
-@media (max-width: 740px) {
-  .lcd-keys { gap: 4px; }
-  .lcd-keys button { min-width: 34px; padding-inline: 6px; }
-}
-
-/* Sliced printer jobs */
-.print-file { margin-bottom: 7px; gap: 5px; }
-.print-file > :last-child { margin-left: auto; }
-.printer-job .print-file button { flex: none; }
-.printer-job .print-file :is(button,select) { min-height: 28px; padding: 4px 7px; font-size: 14px; }
-.print-file select { flex: 1; }
-.print-file:has(select) button { padding-inline: 4px; letter-spacing: .01em; }
-.print-credit { display: block; font-size: 12px; margin-bottom: 7px; }
-.print-credit a { color: inherit; text-underline-offset: 2px; }
-.print-credit a:hover { color: var(--eu-mint); }
-.print-tools { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 7px; }
-.print-tools small { display: flex; align-items: center; gap: 5px; }
-.print-tools i { width: 12px; height: 12px; border: 1px solid #fff3; }
-.print-tools [data-active=true] { color: var(--eu-mint); }
-.printer-job .program-error { margin: 7px 0; font-size: 14px; }
-.spools button:disabled { opacity: .85; }
-
-/* Sherline program and toolpath */
-.gcode { padding-block: 12px; }
-.gcode .section-actions button { flex: none; min-height: 28px; font-size: 14px; padding: 4px 5px; letter-spacing: .02em; }
-.program-strip { margin-bottom: 9px; }
-.gcode .program-file { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; }
-.gcode .program-thumb { flex: none; width: 70px; height: 52px; flex-direction: column; gap: 1px; padding: 2px; }
-.program-thumb svg { width: 59px; height: 31px; color: var(--eu-mint); }
-.program-thumb small { color: var(--eu-accent); font-size: 12px; }
-.usb-picker { flex: 1; min-width: 0; }
-.usb-picker :is(small,select) { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.usb-picker small { color: var(--eu-mint); font-size: 13px; }
-.usb-picker select { margin-top: 4px; min-height: 28px; width: 100%; padding: 2px 4px; }
-.usb-picker select:disabled { opacity: 1; cursor: default; }
-.usb-empty { flex: 1; min-height: 52px; display: flex; align-items: center; font-size: 14px; color: var(--eu-muted); }
-.gcode .section-actions { gap: 5px; }
-.gcode .usb-eject { color: var(--eu-mint); }
-.usb-picker .program-time { flex: none; margin-left: auto; color: var(--eu-muted); }
-.program-preview .row { justify-content: space-between; }
-.program-preview b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.program-preview span { flex: none; }
-.program-preview svg { display: block; width: 100%; height: clamp(100px, 25dvh, 240px); margin: 12px 0 6px; background: #030b08; color: var(--eu-mint); }
-.path-key { font-size: 14px; text-transform: uppercase; color: var(--eu-accent); margin-bottom: 12px; }
-.path-key span:first-child { color: var(--eu-mint); }
-.path-key span:nth-child(2) { color: #d0a07a; }
-.path-key span:first-child::before, .path-key span:nth-child(2)::before {
-  content: ''; display: inline-block; width: 19px; margin: 0 7px 4px 0; border-top: 2px solid;
-}
-.path-key span:nth-child(2)::before { border-top-style: dashed; }
-.program-preview pre { font: 15px/1.4 var(--eva-mono); background: #080605; padding: 8px; border: 1px solid var(--line); max-height: 25dvh; overflow: auto; }
-.program-error { color: var(--eu-accent); }
-/* D1 work surface, vector layers and manual gantry */
-.laser-setup button:not(.section-toggle), .laser-position button:not(.section-toggle),
-.laser-tool button:not(.section-toggle), .laser-path button:not(.section-toggle) { padding-inline: 7px; }
-.laser-stock select:first-child, .laser-art select, .laser-art > div { flex: 1; min-width: 0; }
-.laser-measure { margin-top: 5px; justify-content: space-between; }
-.laser-measure button { color: var(--eu-accent); }
-.laser-preview { width: 67px; height: 67px; background: #07130f; border: 1px solid var(--line); }
-.laser-art .row { gap: 5px; }
-.laser-size { margin-top: 7px; }
-.laser-size .numeric { width: 45%; min-width: 0; padding: 3px; }
-.laser-size input[type=range] { min-width: 0; flex: 1; }
-.laser-size span { font-size: 15px; white-space: nowrap; }
-.laser-files, .laser-legend { margin-top: 7px; justify-content: space-between; }
-.laser-files button, .laser-depth button { min-height: 27px; padding: 3px 6px; font-size: 14px; }
-.laser-files small, .laser-hint { font-size: 13px; letter-spacing: .03em; }
-.laser-hint { margin-top: 7px; text-transform: none; }
-.laser-bed { display: block; width: 100%; margin-top: 7px; background: #08120f; }
-.laser-legend { font-size: 14px; color: var(--eu-mint); }
-.laser-legend span:nth-child(2) { color: var(--eu-accent); }
-.laser-legend span:nth-child(3) { color: #ff6860; }
-.laser-depth[data-partial=true] span { color: var(--eu-accent); }
-.laser-size output { white-space: nowrap; }
-.laser-error { font-size: 14px; margin: 6px 0; color: var(--eu-accent); }
-.laser-params { display: grid; grid-template-columns: .8fr 1fr 1.2fr .88fr; gap: 4px; align-items: center; margin-top: 8px; }
-.laser-params > div { display: contents; }
-.laser-params small { font-size: 13px; }
-.laser-params .numeric { width: 100%; padding: 4px; font-size: 16px; }
-.laser-params input:disabled { opacity: .75; }
-.laser-depth { justify-content: space-between; margin: 8px 0; }
-.laser-depth span { font-size: 15px; color: var(--eu-mint); }
-.laser-toggles,.laser-origin { gap: 5px; }
-.laser-toggles > *, .laser-origin button { flex: 1; }
-.laser-toggles select { flex: 1.4; font-size: 14px; }
-.laser-origin { margin-top: 7px; }
-.laser-params .numeric { border-color: var(--line); }
-.laser-heat { margin-top: 6px; color: var(--eu-muted); font-size: 14px; }
-.laser-heat button { flex: none; color: var(--eu-mint); }
-.laser-warning { display: flex; justify-content: space-between; padding: 5px 7px; margin-top: 7px; color: var(--eu-accent); background: #2f1807; font-size: 14px; text-transform: uppercase; }
-.laser-warning[data-burn=true] { color: #ff7558; background: #391009; }
-.laser-origin select { flex: 1.35; min-width: 0; padding-inline: 4px; font-size: 14px; }
-.laser-origin select + select { flex: 1.55; }
-.laser-origin button, .laser-heat output { white-space: nowrap; }
-.laser-heat input[type=range] { min-width: 0; flex: 1; }
-.laser-measure button:first-of-type:not(:last-of-type) { color: var(--eu-mint); }
-.laser-feed { margin-top: 8px; font-size: 14px; color: var(--eu-muted); }
-.laser-feed .numeric { flex: 1; min-width: 0; padding: 3px; border-color: var(--line); }
-
-.printer-hardware {
-  justify-content: center;
-  padding: 6px 10px var(--edge);
-  color: var(--eu-muted);
-  font: 14px/1.1 var(--eva-mono);
-  text-transform: uppercase;
-}
-.printer-hardware [data-live=true] { color: var(--eu-mint); }
-.printer-hardware [data-live=false] { color: var(--eu-accent); }
-.world[data-monitor] { background: #0b0e0e; }
-@media (max-width: 740px) {
-  .scene:has(.printer-hardware) .world { margin-bottom: 0; }
-  .printer-hardware { font-size: 12px; padding: 3px 10px 6px; gap: 5px; }
-  .printer-hardware button { font-size: 13px; padding-inline: 6px; white-space: nowrap; }
-  .printer-hardware span { min-width: 0; overflow-wrap: anywhere; }
-}
-/* The folding controls handle occupies the centre of the bottom edge. */
-@media (min-width: 641px) and (max-width: 740px) {
-  .printer-hardware { justify-content: flex-start; max-width: calc(50% - 54px); }
-}
-@media (max-width: 640px) {
-  .scene:has(.printer-hardware) { padding-bottom: 36px; min-height: 295px; }
-}
 
 /* Allow vertical scrolling when a short landscape viewport cannot fit both panes. */
 @media (max-width: 740px) and (max-height: 580px) {

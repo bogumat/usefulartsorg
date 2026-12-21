@@ -1,0 +1,57 @@
+.gauge-controls {
+  width: min(100%, 600px);
+  margin: 0 auto;
+  padding: 0 var(--edge) var(--gap);
+  color: var(--eu-muted);
+  font: 14px/1.15 var(--eva-mono);
+  text-transform: uppercase;
+}
+.gauge-reading { justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--line); }
+.gauge-reading span { white-space: nowrap; }
+.gauge-reading b { color: var(--eu-ink); font: 18px/1 var(--eva-mono); }
+.gauge-reading span:first-child { color: var(--eu-accent); }
+.gauge-reading[data-contact=true] span:first-child { color: var(--eu-mint); }
+.gauge-reading[data-contact=true] span:nth-child(2) b { color: var(--eu-mint); }
+.gauge-traverse { gap: 6px; }
+.gauge-traverse > span { white-space: nowrap; }
+.gauge-traverse input[type=range] { touch-action: none; }
+.gauge-traverse .numeric { width: 54px; font-size: 16px; }
+.gauge-traverse button { min-width: 57px; padding-inline: 7px; }
+.enclosure {
+  display: grid;
+  container-type: inline-size;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  align-items: center;
+  gap: clamp(8px, 1.4vw, 18px);
+  width: min(100%, 660px);
+  margin: 0 auto;
+  padding: 0 var(--edge) var(--gap);
+}
+.enclosure > div { display: grid; min-width: 0; gap: 3px; }
+.enclosure > div button { justify-content: space-between; padding-inline: 7px; gap: 3px; }
+.enclosure span { font: 13px/1 var(--eva-mono); letter-spacing: 0; }
+.enclosure input { touch-action: none; }
+.setting select.belt { width: calc(100% - 54px); font-size: 14px; }
+.attachments { gap: 4px; }
+.attachments button { padding-inline: 3px; font-size: 14px; flex: 1 0 auto; }
+.attachments select.bit-size { width: 69px; font-size: 14px; padding-inline: 3px; }
+@media (min-width: 741px) and (max-width: 1160px), (max-width: 335px) {
+  .attachments button { font-size: 13px; letter-spacing: .02em; }
+  .attachments select.bit-size { width: 64px; font-size: 13px; }
+}
+.attachments button[aria-pressed=true] { background: var(--eu-accent); color: var(--eu-bg); }
+@media (max-width: 740px) {
+  .scene:has(.enclosure, .gauge-controls) { padding-bottom: 32px; }
+  .scene:has(.enclosure, .gauge-controls) .world { margin-bottom: 0; }
+  .enclosure { padding-bottom: 4px; gap: 7px; }
+  .enclosure button { font-size: 13px; padding-inline: 5px; }
+  .gauge-controls { padding-bottom: 6px; font-size: 12px; }
+  .gauge-reading { gap: 4px; padding-block: 5px; }
+  .gauge-reading b { font-size: 14px; }
+  .gauge-traverse > span { display: none; }
+  .gauge-traverse button { min-width: 48px; font-size: 13px; }
+}
+@container (max-width: 470px) {
+  .enclosure span { display: none; }
+  .enclosure > div button { justify-content: center; padding-inline: 2px; }
+}

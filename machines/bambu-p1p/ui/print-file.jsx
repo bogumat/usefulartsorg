@@ -42,7 +42,7 @@ export function PrintFile({ model, redraw }) {
     model.reading = true;
     redraw();
     try {
-      const reader = worker.current = new Worker(printWorker, { type:'module' });
+      const reader = worker.current = new Worker(new URL(printWorker, import.meta.url), { type:'module' });
       reader.onmessage = e => finish(e.data);
       reader.onerror = () => finish({ error:'Could not load this print. Try a smaller sliced plate.' });
       reader.postMessage({ file, plate, sample });
