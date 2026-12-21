@@ -5,6 +5,9 @@ import { Box3, CatmullRomCurve3, GLTFLoader, MeshoptDecoder, Raycaster, Vector3 
 import { definitions } from '../../../tools/build/definitions.js';
 import { Laser } from '../simulation/mechanics.js';
 import { panel, services, riserHeight } from '../simulation/routes.js';
+import { mount } from '../../../engine/rendering/tooling.js';
+import { actionHint, controlFor, pausedInspection } from '../../../engine/interactions/interactions.js';
+import { bindCard } from '../simulation/card.js';
 
 const spec=definitions['xtool-d1'];
 const near=(a,b,eps=.05)=>assert.ok(Math.abs(a-b)<eps,a+' vs '+b);
@@ -65,4 +68,50 @@ test('D1 hardware · both cable folds take up travel without crossing the bed or
       }
     }
   }
+});
+
+test('D1 hardware · the TF card clears the chassis and stays pickable on the bench and risers',()=>{
+  const machine={cardInserted:true,cardPosition:1,locked:false,toggleCard(){this.cardInserted=!this.cardInserted;}};
+  const root=mount(node('D1'),'Laser work'),targets=new Map();
+  const update=bindCard(root,machine,(object,title,hint,activate)=>{
+    targets.set(object,{object,kind:'laserControl',component:{title,hint,activate}});
+  });
+  const pick=(x,y,z)=>{
+    // Pick against the complete GLB from the normal overview direction.
+    const dir=new Vector3(-.32,-.616,-.72).normalize();
+    const ray=new Raycaster(new Vector3(x,y,z).multiplyScalar(.001).addScaledVector(dir,-1),dir);
+    ray.layers.enable(1);
+    return controlFor(ray.intersectObject(scene,true)[0]?.object,targets);
+  };
+  function place(position,rise) {
+    machine.cardPosition=position;
+    node('Chassis').position.y=rise*.001;
+    update(rise);
+    scene.updateMatrixWorld(true);
+    const bounds=new Box3();
+    for(const mesh of node('MicroSD').children) if(mesh.layers.isEnabled(0)) bounds.expandByObject(mesh,true);
+    return bounds;
+  }
+  for(const rise of [0,riserHeight]) {
+    const seat=place(1,rise);
+    assert.ok(seat.min.x<.3 && seat.max.x>.304);
+    const card=pick(304,56+rise,250);
+    assert.equal(card.object.name,'MicroSD');
+    assert.equal(pausedInspection(card,'Machine'),undefined);
+    assert.equal(actionHint(card)[1],'Click to eject');
+    assert.equal(pick(301,72+rise,282),undefined); // Leave the power switch clear.
+    card.component.activate();
+    const withdrawn=place(.75,rise);
+    assert.ok(withdrawn.min.x>.302);
+    near(withdrawn.min.y,seat.min.y,.00001);
+    near(place(0,rise).min.y,0,.00001);
+    assert.equal(pick(338,.5,289),card);
+    const socket=pick(301,56+rise,250);
+    assert.equal(socket.object.name,'TFSlot');
+    assert.equal(actionHint(socket)[1],'Click to insert');
+    socket.component.activate();
+    assert.equal(machine.cardInserted,true);
+  }
+  node('Chassis').position.y=0;
+  root.removeFromParent();
 });

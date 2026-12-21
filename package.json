@@ -20,6 +20,8 @@
     "@fontsource/shippori-mincho-b1": "^5.3.1",
     "react": "19.2.4",
     "react-dom": "19.2.4",
+    "saxes": "^6.0.0",
+    "svgpath": "^2.7.3",
     "three": "0.180.0"
   },
   "devDependencies": {

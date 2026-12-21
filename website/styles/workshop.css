@@ -675,6 +675,18 @@ dialog::backdrop { background: #040203db; }
 .laser-preview { width: 67px; height: 67px; background: #07130f; border: 1px solid var(--line); }
 .laser-art .row { gap: 5px; }
 .laser-size { margin-top: 7px; }
+.laser-size .numeric { width: 45%; min-width: 0; padding: 3px; }
+.laser-size input[type=range] { min-width: 0; flex: 1; }
+.laser-size span { font-size: 15px; white-space: nowrap; }
+.laser-files, .laser-legend { margin-top: 7px; justify-content: space-between; }
+.laser-files button, .laser-depth button { min-height: 27px; padding: 3px 6px; font-size: 14px; }
+.laser-files small, .laser-hint { font-size: 13px; letter-spacing: .03em; }
+.laser-hint { margin-top: 7px; text-transform: none; }
+.laser-bed { display: block; width: 100%; margin-top: 7px; background: #08120f; }
+.laser-legend { font-size: 14px; color: var(--eu-mint); }
+.laser-legend span:nth-child(2) { color: var(--eu-accent); }
+.laser-legend span:nth-child(3) { color: #ff6860; }
+.laser-depth[data-partial=true] span { color: var(--eu-accent); }
 .laser-size output { white-space: nowrap; }
 .laser-error { font-size: 14px; margin: 6px 0; color: var(--eu-accent); }
 .laser-params { display: grid; grid-template-columns: .8fr 1fr 1.2fr .88fr; gap: 4px; align-items: center; margin-top: 8px; }

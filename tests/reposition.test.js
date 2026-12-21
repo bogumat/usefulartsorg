@@ -197,13 +197,18 @@ test('D1 · displaced boards fit together, do not overlap and do not share cuts'
     m.advance(1000);
     assert.ok(m.through);
     assert.equal(a.history.length,0);
-    const disc=m.take();
-    assert.ok(disc);
+    assert.equal(m.parts.items.length,1);
+    const [disc]=m.parts.items;
+    const released=[b.position[0],m.spec.laser.bed+.04,m.spec.laser.centreZ+b.position[1]];
+    assert.deepEqual(disc.position,released);
+    assert.equal(m.take(),undefined);
     assert.ok(!m.onMaterial(b.position));
     m.moveSheet(b,25,110);
+    assert.deepEqual(disc.position,released);
     assert.ok(!m.onMaterial(b.position));
     assert.ok(m.onMaterial([0,110]));
     const copy=reload(m);
+    assert.deepEqual(copy.parts.items.map(p=>p.position),[released]);
     assert.ok(!copy.onMaterial(b.position));
     assert.ok(copy.onMaterial(a.position));
   }
@@ -228,7 +233,7 @@ test('D1 · shifting a cut partway never invents a complete circle on either pie
   assert.deepEqual(copy.sheets.map(s=>s.contours),m.sheets.map(s=>s.contours));
 });
 
-test('D1 · a displaced disc and its hole follow the stock through inspection and reload', () => {
+test('D1 · a hole follows the sheet while its loose disc moves independently across reloads', async () => {
   const m=laser();
   m.settings.mode='Cut';
   m.settings.size=40;
@@ -238,14 +243,30 @@ test('D1 · a displaced disc and its hole follow the stock through inspection an
   m.advance(1000);
   assert.ok(m.through);
   assert.deepEqual(m.disc.offset,[10,15]);
+  const released=[-50,m.spec.laser.bed+.04,m.spec.laser.centreZ+45];
+  assert.deepEqual(m.parts.items[0].position,released);
   m.moveSheet(m.sheet,100,0);
   const copy=reload(m);
   assert.equal(copy.onBed.sheet,copy.sheet);
-  assert.ok(copy.onMaterial([110,15]));
-  const disc=copy.take();
+  assert.equal(copy.take(),undefined);
+  const {parts}=copy, [disc]=parts.items;
+  assert.deepEqual(disc.position,released);
   assert.deepEqual(disc.stock.laser.settings.offset,[10,15]);
   assert.ok(!copy.onMaterial([110,15]));
   assert.ok(copy.onMaterial([78,0]));
+  await parts.ready;
+  const [x,y,z]=released;
+  assert.ok(parts.grab(disc,[0,10,0],[x,y+10,z]));
+  parts.moveGrip([x-80,y+50,z]);
+  for(let i=0;i<100;i++) copy.advance(1/60);
+  assert.ok(disc.position[0]<x-70 && disc.position[1]>y+20);
+  parts.drop();
+  for(let i=0;i<160;i++) copy.advance(1/60);
+  assert.deepEqual(copy.sheet.position,[100,0]);
+  assert.ok(!copy.onMaterial([110,15]));
+  const moved=disc.position.slice();
   copy.moveSheet(copy.sheet,10,45);
-  assert.ok(!reload(copy).onMaterial([20,60]));
+  const restored=reload(copy);
+  assert.ok(!restored.onMaterial([20,60]));
+  assert.deepEqual(restored.parts.items.map(p=>p.position),[moved]);
 });

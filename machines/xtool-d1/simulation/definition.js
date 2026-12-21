@@ -6,7 +6,7 @@ import { panel } from './routes.js';
 // right and forward from the rear left of the usable optical envelope.
 export default {
   capabilities: {
-    sound: 'laser', workView: 'Work view', views: ['Head', 'Top'], fileFormats: ['SVG'],
+    sound: 'laser', workView: 'Work view', views: ['Head', 'Top'], fileFormats: ['SVG', 'DXF', 'G-code'],
     bench: true, undo: true, speeds: [1, 2, 5, 10, 25, 50, 100], speedField: 'timeScale',
     resetHint: 'Pause motion, fold the focus arm and keep the workpieces and marks.',
     material: {

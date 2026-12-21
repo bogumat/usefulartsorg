@@ -45,13 +45,18 @@ uses the beam axis. The simulated positioning lights have no thermal effect.
 Choose one of nine design origins in **Setup** and select the design
 under **Job**. In **Run**, **Frame** follows the bounding box and
 **Start** shifts the beam onto the selected position.
-Completed jobs return to the starting pose. [Press the button](https://support.xtool.com/article/901)
+The head returns to its starting pose, then clears the work to the rear
+after a successful through-cut. Use **Re-centre** to aim again. [Press the button](https://support.xtool.com/article/901)
 to pause or resume, or hold to stop. The [indicator](https://support.xtool.com/article/976)
 models a machine with Wi-Fi unconfigured. Stopping preserves the strokes
 and holds the current position. **Inspect** in **Output** lifts the work
 towards the camera and holds the simulation until you return. Further
 jobs can be layered over the same piece.
-A finished piece or disc can be moved to the bench.
+Drag a released part directly from its opening or click to inspect or
+delete it. **Take piece** transfers a whole engraved blank to the bench.
+The honeycomb retains its individual walls for rendering, picking and light
+projection. Physics uses one 500 mm square support at 22 mm, including
+beneath pieces smaller than a cell.
 
 Drag stock anywhere on the honeycomb, including during a simulated pass.
 When the centre is clear, **Add blank** puts a matching piece in the nearest
@@ -71,14 +76,42 @@ blank and moving a piece to the bench each count as a separate step.
 [laser-paths.js](../../engine/processes/laser/laser-paths.js) generates timed polylines
 in bed coordinates. Each sheet records changes of position against job time
 so the texture can replay the beam path relative to the moving material.
-Moving paused stock leaves a gap. Only full stationary sectors count towards
-disc separation. Built-in designs and simple uploaded SVG outlines
-share the engraving layer. The independent cut layer follows a circular
-perimeter. Repeated passes over that circle deepen individual sectors.
-Only complete, isolated circles inside the stock release a disc. Clipped
-and intersecting cuts leave surface marks. The path planner clips to rail
-travel without modelling stalled motors or belt slip. Uploaded SVG is treated as geometry. Text, images, fills, compound
-paths and embedded styles are outside the supported subset.
+Moving paused stock leaves a gap. Only stationary, completely traced edges count towards part separation.
+Repeated passes deepen matching grooves. Built-in examples cut a circular
+perimeter. The **Preset** button restores simulation settings for the
+selected thickness, focus and air assist. Manual changes are retained when
+switching modes. **Both** shares the cutting focus for engraving and cutting.
+
+## Local jobs
+
+**Job → Upload** reads files locally up to 1 MiB. **Preview** shows the
+design, stock, work origin and estimated duration. Paths outside the travel
+envelope are clipped. **Frame** traces design bounds for vector jobs.
+
+- **SVG and DXF** retain physical scale. SVG uses vector geometry, including
+  compound paths, physical lengths and transforms. Convert text to paths.
+  Raster images, stylesheets, masks and linked artwork are unsupported.
+  ASCII DXF supports planar lines, arcs, circles and polylines. Use mm for
+  unitless drawings. Engrave traces the lines, Cut follows the uploaded
+  outlines, and Both engraves the design within a circular cut.
+- **Laser G-code** uses a
+  [simulated TF card](https://support.xtool.com/article/79). Load a .gc,
+  .gcode or .nc job, insert the card, and use Start or the front button.
+  There is one offline job per card. Click the card or its slot to move it.
+  Card placement below the USB socket is approximate. Offline jobs use
+  Preview instead of hardware framing. The reader maps powered XY strokes
+  to the chosen origin, flips Cartesian Y into bed coordinates and uses
+  commanded feed and power (S1000 is full scale). It handles straight
+  moves and XY arcs. Rapid moves become unpowered travel. M4 acceleration
+  compensation, raster processing, Z motion and powered dwell are outside
+  this model. Files stay in the browser and never drive physical hardware.
+
+Only simple, fully enclosed, isolated contours detach. Open, intersecting,
+nested or clipped outlines can leave marks without releasing a part.
+Overlapping bounding boxes are treated conservatively. The contour solver
+handles up to 2,048 edges per loop with a 0.25 mm kerf. Detailed pieces keep
+their drawn outline while the physics solver uses a bounded set of convex
+prisms. Cut parts and their holes undo with the exposure that made them.
 
 [mechanics.js](simulation/mechanics.js) stores depth calibration per material.
 The model uses a logarithmic response to accumulated line energy, with a

@@ -4,7 +4,7 @@ export {
   CylinderGeometry, SphereGeometry, DirectionalLight, DoubleSide, Float32BufferAttribute,
   Group, InstancedMesh, Mesh, MeshBasicMaterial, MeshStandardMaterial, Object3D, OrthographicCamera,
   Matrix3, Matrix4, PMREMGenerator, PerspectiveCamera, PlaneGeometry, Ray, Raycaster, RepeatWrapping, Scene, SRGBColorSpace, Triangle,
-  PointLight, SpotLight, PCFSoftShadowMap, Sprite, SpriteMaterial, AdditiveBlending, Path, Shape, ExtrudeGeometry, Vector2, Vector3, WebGLRenderer, WebGLRenderTarget, ShaderMaterial,
+  PointLight, SpotLight, PCFSoftShadowMap, Sprite, SpriteMaterial, AdditiveBlending, Path, Shape, ShapeUtils, ExtrudeGeometry, Vector2, Vector3, WebGLRenderer, WebGLRenderTarget, ShaderMaterial,
 } from 'three';
 export { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 export { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';

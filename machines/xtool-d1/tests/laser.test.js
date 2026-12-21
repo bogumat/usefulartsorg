@@ -171,7 +171,9 @@ test('D1 · a blind groove leaves the board intact, a full-depth contour release
   m.settings.cut.passes=3;
   complete(m);
   assert.ok(!m.through);
-  assert.equal(m.take().stock.spec.length,320);
+  assert.equal(m.parts.items.length,0);
+  const board=m.take();
+  assert.equal(board.stock.spec.length,320);
   m.load('pine');
   m.settings.cut.passes=4;
   m.settings.mode='Both';
@@ -181,15 +183,21 @@ test('D1 · a blind groove leaves the board intact, a full-depth contour release
   m.advance(last.until-.0001);
   assert.ok(!m.through);
   assert.equal(m.take(),undefined);
+  m.advance(.0002);
+  assert.ok(m.through && m.running);
+  assert.deepEqual(m.parts.items,[board],'release waits for the job to end');
   m.advance(2);
   assert.ok(m.through);
-  const disc=m.take();
+  assert.equal(m.take(),undefined);
+  assert.equal(m.parts.items.length,2);
+  const disc=m.parts.items[1];
+  assert.deepEqual(disc.position,[40,spec.laser.bed+.04,spec.laser.centreZ]);
   assert.equal(disc.stock.spec.length,m.settings.size-.25);
   assert.deepEqual(disc.stock.laser.settings.offset,[40,0]);
   assert.equal(m.onBed.stock.spec.label,'Offcut');
   await m.parts.ready;
   for(let i=0;i<120;i++) m.advance(1/60);
-  assert.ok(disc.body && disc.position[1]>9 && disc.position[1]<11);
+  assert.ok(disc.body && Math.abs(disc.position[1]-spec.laser.bed)<.1);
 });
 
 test('D1 · session restore retains the exact job cursor, setup and loose parts with the laser off',()=>{
@@ -294,16 +302,23 @@ test('D1 · repeated passes deepen the same groove, loose pieces and holes survi
   assert.equal(m.through,false);
   complete(m);
   assert.equal(m.through,true);
-  m.take();
+  assert.equal(m.parts.items.length,1);
+  assert.equal(m.take(),undefined);
   assert.equal(m.onMaterial([-60,0]),false);
   m.aim([60,0]);complete(m);complete(m);
+  assert.deepEqual(m.disc.offset,[60,0]);
+  assert.equal(m.parts.items.length,2);
+  assert.equal(m.parts.items[0].stock.laser.history.length,2);
   const restored=make();
   restored.restore(JSON.parse(JSON.stringify(m.snapshot())));
   assert.equal(restored.contours.length,2);
   assert.equal(restored.onMaterial([-60,0]),false);
-  assert.equal(restored.onMaterial([60,0]),true);
-  assert.deepEqual(restored.take().stock.laser.settings.offset,[60,0]);
   assert.equal(restored.onMaterial([60,0]),false);
+  assert.deepEqual(restored.parts.items.map(p=>p.stock.laser.settings.offset),[[-60,0],[60,0]]);
+  assert.deepEqual(restored.parts.items.map(p=>p.id),m.parts.items.map(p=>p.id));
+  complete(restored);
+  assert.equal(restored.parts.items.length,2,'repeating the same path cannot release a second copy');
+  assert.deepEqual(restored.sheet.removed,[0,1]);
 });
 
 test('D1 · travel clips paths at the rails without scorching the bare honeycomb',()=>{

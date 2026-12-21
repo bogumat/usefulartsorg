@@ -1,6 +1,5 @@
-import { useMemo, useRef, useState } from 'react';
+import { Job } from './job.jsx';
 import { media, heatLoad, recipe, machineStatus } from '../simulation/mechanics.js';
-import { artwork, layout, svgPaths, anchorPoint } from '../../../engine/processes/laser/laser-paths.js';
 import { ControlSection } from '../../../engine/ui/control-section.jsx';
 import { RunProgress } from '../../../engine/ui/time-lapse.jsx';
 import { NumberField } from '../../../website/components/axis.jsx';
@@ -8,20 +7,6 @@ import { NumberField } from '../../../website/components/axis.jsx';
 export { machineStatus };
 
 const origins=['Top left','Top centre','Top right','Middle left','Centre','Middle right','Bottom left','Bottom centre','Bottom right'];
-
-function Preview({settings:s,anchor}) {
-  const [x,y]=useMemo(()=>anchorPoint(s,anchor),[s.mode,s.size,s.design,s.custom,anchor]);
-  const lines=useMemo(()=>{
-    const {marks,outline}=layout(s);
-    const trace=paths=>paths.map(path=>'M'+path.map(([x,y])=>x.toFixed(2)+' '+y.toFixed(2)).join('L')).join('');
-    return [trace(marks),outline?trace([outline]):''];
-  },[s.mode,s.size,s.design,s.custom]);
-  const r=s.size*.55;
-  return <svg className="laser-preview" viewBox={[-r,-r,2*r,2*r].join(' ')} fill="none" strokeWidth={s.size*.007} aria-label="Toolpath preview">
-    <path d={lines[0]} stroke="var(--eu-mint)"/><path d={lines[1]} stroke="var(--eu-accent)"/>
-    <circle cx={x} cy={y} r={s.size*.033} fill="#ff4231" stroke="white"/>
-  </svg>;
-}
 
 function Parameter({name, min, max, value, change, step = 1}) {
   return <NumberField label={name} apply={change} {...{min, max, value, step}}/>;
@@ -32,27 +17,13 @@ export function Controls({model,redraw,inspect,select,view,AxisColumn}) {
   const lockReason=locked?'Stop the job before adjusting this setting':undefined;
   const axisReason=lockReason || (!model.adjustable ? machineStatus(model).message : undefined);
   const space=model.newPosition;
-  const file=useRef();
-  const [error,setError]=useState('');
   const change=(obj,key)=>value=>{obj[key]=value;redraw();};
   const act=fn=>()=>{fn();redraw();};
   const arrange=fn=>act(()=>{fn();if(view==='Work view') select(view);});
   const ops=s.mode==='Both'?['mark','cut']:[s.mode==='Cut'?'cut':'mark'];
   const heat=Math.max(...ops.map(op=>heatLoad(sheet.material,model.settingsFor(sheet),op)));
-  async function open(input) {
-    const svg=input.files[0];
-    if(!svg) return;
-    input.value='';
-    try {
-      if(svg.size>256000) throw Error('Choose an SVG under 250 KB.');
-      const paths=svgPaths(await svg.text());
-      if(model.locked) return;
-      s.custom=paths;
-      s.file=svg.name;
-      setError('');
-      redraw();
-    } catch(e) {setError(e.message);}
-  }
+  const cut=model.estimate('cut');
+  const through=cut>=sheet.height-1e-5;
   return <>
     <ControlSection className="laser-axes" title="Axes" readout={<small>430 × 348 mm</small>}>
       <fieldset disabled={!!axisReason} title={axisReason}>
@@ -143,32 +114,7 @@ export function Controls({model,redraw,inspect,select,view,AxisColumn}) {
         </div>
       </fieldset>
     </ControlSection>
-    <ControlSection className="laser-path" title="Job" actions={
-        <div className="rocker" role="group" aria-label="Operation">
-          {['Engrave','Cut','Both'].map(mode=><button key={mode} disabled={locked} title={lockReason} aria-pressed={s.mode===mode}
-            onClick={act(()=>s.mode=mode)}>{mode}</button>)}
-        </div>}>
-      <fieldset disabled={locked} title={lockReason}>
-        <div className="row laser-art">
-          <Preview settings={s} anchor={model.anchor}/>
-          <div>
-            {s.mode!=='Cut'?<div className="row">
-              <select aria-label="Design" value={s.custom?'custom':s.design} onChange={e=>{
-                s.design=e.target.value;s.custom=null;setError('');redraw();
-              }}>
-                {Object.keys(artwork).map(a=><option key={a}>{a}</option>)}
-                {s.custom&&<option value="custom">{s.file}</option>}
-              </select>
-              <input hidden type="file" accept=".svg" ref={file} onChange={e=>open(e.target)}/>
-              <button onClick={()=>file.current.click()} title="Import SVG outlines">+ SVG</button>
-            </div>:<small>Circular cut-out</small>}
-            <div className="row setting laser-size"><span>Ø</span>
-              <input type="range" aria-label="Design diameter" min="5" max="430"
-                value={s.size} onChange={e=>change(s,'size')(+e.target.value)}/><output>{s.size} mm</output>
-            </div>
-          </div>
-        </div>
-        {error&&<p className="laser-error" role="alert">{error}</p>}
+    <Job {...{model,redraw}}>
         <div className="laser-params">
           <small>Layer</small><small>Power %</small><small>mm/s</small><small>Passes</small>
           {ops.map(op=><div key={op}>
@@ -189,17 +135,17 @@ export function Controls({model,redraw,inspect,select,view,AxisColumn}) {
           <span>{heat>1.65?'Burning':heat>1.25?'Charring':'Scorching'}</span>
           <span>{heat.toFixed(1)}× heat load</span>
         </div>}
-        <div className="row laser-depth" title="Simulated depth, capped at the stock thickness">
-          <small>{blank.round?'Cork estimate':'Est. depth'}</small>
-          <span>{ops.map(op=>model.estimate(op)<.005?'<0.01':model.estimate(op).toFixed(op==='cut'?1:2)).join(' / ')} mm</span>
+        <div className="row laser-depth" data-partial={s.mode!=='Engrave'&&!through}>
+          <span>{s.mode==='Engrave'? 'Mark '+(model.estimate('mark')<.005?'<0.01':model.estimate('mark').toFixed(2))+' mm'
+            :(through?'Through':'Partial')+' · '+(through?sheet.height:Math.floor(cut*100)/100)+' / '+sheet.height+' mm'}</span>
+          <button title="Restore the simulated settings for this stock and thickness" onClick={act(()=>model.applyPreset())}>Preset</button>
         </div>
-      </fieldset>
-    </ControlSection>
+    </Job>
     <ControlSection title="Output" className="laser-output">
       <div className="row laser-toggles">
         <button disabled={model.taken} title={model.taken?'Load a new blank to inspect it':'Inspect the selected workpiece'}
           onClick={()=>inspect(model.onBed)}>Inspect</button>
-        {model.canTake && <button onClick={act(()=>{model.take();select('Bench');})}>Take {model.through?'disc':'piece'}</button>}
+        {model.canTake && <button onClick={act(()=>{model.take();select('Bench');})}>Take piece</button>}
         {!!parts.items.length && <button onClick={()=>inspect(parts.items.at(-1))}>Parts · {parts.items.length}</button>}
       </div>
     </ControlSection>
@@ -220,7 +166,7 @@ export function Run({model,redraw}) {
           <button className="primary" disabled={!model.ready} title={blocked} onClick={act(()=>model.toggle())}>
             {running?'Pause':locked?'Resume':'▶ Start'}</button>
           {locked?<button onClick={act(()=>model.endJob())}>Stop</button>
-            :<button disabled={!model.ready} title={blocked || 'Trace the bounds at the current origin'} onClick={act(()=>model.toggle(true))}>Frame</button>}
+            :<button disabled={!model.ready||!!model.settings.gcode} title={model.settings.gcode?'Use Preview for offline card jobs':blocked || 'Trace the bounds at the current origin'} onClick={act(()=>model.toggle(true))}>Frame</button>}
         </>}
       <button className="power" role="switch" aria-label="Machine power" aria-checked={model.powered}
         title={locked?'Switch off and end the job':'Machine power'}
@@ -232,14 +178,15 @@ export function Run({model,redraw}) {
 export function Guide() {
   return <>
     <p>Drag stock across the honeycomb at any time in the simulator. A running job keeps its path as the stock moves. Clear the centre and choose Add blank to place another piece in the nearest free space. Drag a piece or choose its number to select it. Re-centre aims at the selected piece.</p>
-    <p>Choose a mat or board. Engrave follows the selected lines. Cut makes a circular disc. Both engraves the design first, then cuts around it. You can import simple SVG outlines. Convert text to paths and separate compound paths first.</p>
+    <p>Choose stock and thickness, then a sample or Upload. Engrave traces the artwork. Cut follows uploaded SVG or DXF outlines, or cuts a disc for samples. Both engraves inside a circular border. Only isolated closed outlines can release parts. Preview shows the design on the stock.</p>
+    <p>Upload laser G-code to the microSD card. Powered XY paths use the file’s feed and power, with S1000 at full power. The simulator centres those paths at the chosen origin. Use Preview before starting an offline job. Click the card or slot to eject or insert it.</p>
     <p>Drag the red head in X and Y, or slide the gold rail along Y. Coordinates measure the beam from the rear left. The red cross sits 21 mm in front of it. Choose which point on the design sits at the cross. Frame traces the bounds. Start compensates for the offset.</p>
     <p>Laser spot mode uses the beam position directly. Switch the spot on to aim. It switches off when processing starts. The simulated alignment lights leave no marks.</p>
     <p>Stock starts in focus. To adjust, loosen the side screw, lower the focus arm and drag the module vertically until the arm touches the stock. Tighten the screw and fold the arm away. Raising the head widens the mark and reduces penetration. Air assist clears the plume and improves the cut.</p>
     <p>For a deeper focal point, loosen the screw and move the rear plate before setting the gauge. Use zero for surface marks. xTool illustrates 3 mm for 15 mm stock. Other thick-board settings are estimates.</p>
-    <p>Ref restores the reference engraving preset. Power above the reference darkens the edges at the same speed. Slow passes and repeated marks build up heat. Heavy burns leave permanent blackening and a brief ember trail.</p>
+    <p>Preset restores the current material and thickness settings, including air assist and focus. Both uses the cutting focus for both passes. Power above the reference darkens the edges at the same speed. Slow passes and repeated marks build up heat. Heavy burns leave permanent blackening and a brief ember trail.</p>
     <p>Press the front button to start, pause or resume the job. Space pauses or resumes the entire simulation. Hold the button or choose Stop to end a job where it is. Move the head and change designs to add another engraving. Earlier marks stay on the same piece. Inspect pauses a running job. Drag to rotate, scroll to zoom and press Esc to return. Returning continues from the same point unless already paused.</p>
-    <p>In Output, Take piece moves a finished engraving to the bench. A full perimeter cut releases a disc. Reset stock replaces the selected workpiece and keeps the parts on the bench. Once the job ends, Undo can reverse a pass across all affected sheets, a stock replacement or a transfer to the bench.</p>
+    <p>After a through-cut the head parks at the rear. Use Re-centre to aim again. The loose part stays in its opening. Drag it out, or click to inspect or delete it. Take piece moves a whole engraved blank to the bench. Reset stock replaces the selected workpiece and keeps the parts on the bench. Once the job ends, Undo can reverse a pass across all affected sheets, a stock replacement or a transfer to the bench.</p>
     <p className="note">Simulation only. The depth display estimates each layer from xTool wood trials and a thin cork sample. The 10 mm HEAT mat is an extrapolation. Material density, glue and charring vary. These values are unsuitable as machine settings.</p>
   </>;
 }

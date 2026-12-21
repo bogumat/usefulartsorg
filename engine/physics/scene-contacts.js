@@ -98,7 +98,7 @@ export function sceneContacts(model, base, parts, prepare) {
     model.traverseVisible(mesh => {
       // Layer 1 contains enlarged picking handles. Instanced curls are
       // lightweight swarf, handled separately from the solid machine.
-      if (!mesh.isMesh || !mesh.layers.isEnabled(0) || mesh.isInstancedMesh || mesh.userData.loose) return;
+      if (!mesh.isMesh || !mesh.layers.isEnabled(0) || mesh.isInstancedMesh || mesh.userData.loose || mesh.userData.noContact) return;
       const g = mesh.geometry;
       if (!g.drawRange.count) return;
       let entry = bodies.get(mesh);

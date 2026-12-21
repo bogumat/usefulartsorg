@@ -2,6 +2,8 @@
 // Poses at the boundary of the workshop are in machine-local millimetres.
 import { advanceBasic, intersectsBasic } from './basic-parts.js';
 import { Bar } from '../materials/stock.js';
+import { insetPolygon, winding } from '../processes/laser/kerf.js';
+import { ShapeUtils, Vector2 } from '../rendering/three.js';
 
 const scale = 10, step = 1/240;
 const vector = ([x,y,z]) => ({ x: x/scale, y: y/scale, z: z/scale });
@@ -156,12 +158,44 @@ function workholding(machine) {
   return boxes;
 }
 
+// Match the inner kerf wall. A bounding box or a hull across a concavity
+// would overlap the surrounding sheet as soon as the cutout was released.
+function laserPrisms(R, points, height) {
+  const inset = insetPolygon(points);
+  const sign = winding(inset);
+  const path = inset.slice(0,-1).map(([x,z]) => new Vector2(x/scale,z/scale));
+  const prism = polygon => R.ColliderDesc.convexHull(new Float32Array(
+    polygon.flatMap(({x,y:z}) => [x,0,z,x,height/scale,z])));
+  const turn = (a,b,c) => (b.x-a.x)*(c.y-a.y) - (b.y-a.y)*(c.x-a.x);
+  const n = path.length;
+  if (path.every((a,i) => sign * turn(a,path[(i+1)%n],path[(i+2)%n]) >= -1e-10)) {
+    if (n <= 96) return [prism(path)];
+    // Rapier can merge the near-parallel sides of a finely sampled arc
+    // until almost no mass remains. Pick extremes in evenly spaced
+    // directions, retaining sharp corners and staying inside the profile.
+    const extremes = new Set();
+    for (let i=0; i<96; i++) {
+      const a = 2*Math.PI*i/96, axis = new Vector2(Math.cos(a),Math.sin(a));
+      extremes.add(path.reduce((p,q) => p.dot(axis) > q.dot(axis) ? p : q));
+    }
+    return [prism([...extremes])];
+  }
+
+  // Bound the solver cost for intricate imports. Keep the largest interior
+  // triangles so the approximation never fills a cut-away notch.
+  const faces = ShapeUtils.triangulateShape(path,[]).map(face => face.map(i => path[i]));
+  if (faces.length > 64) faces.sort((a,b) => Math.abs(turn(...b)) - Math.abs(turn(...a)));
+  return faces.slice(0,64).map(prism).filter(Boolean);
+}
+
 // Compound cylinders preserve changes of section and shift the mass centre
 // towards the larger end. The display and picking use the full cut mesh.
 function colliders(R, stock) {
   const { length, width, height } = stock.spec;
   if (stock.path) return stock.boxes.map(([x,y,z,w,h,d]) =>
     R.ColliderDesc.cuboid(w/20,h/20,d/20).setTranslation(x/scale,y/scale,z/scale));
+  const outline = stock.laser?.disc && stock.laser.settings?.points;
+  if (outline) return laserPrisms(R,outline,height);
   if (stock.bands) {
     // Approximate the fluted vase with stacked sections. Weight by wall
     // circumference rather than treating the hollow print as a solid.
@@ -308,9 +342,11 @@ export class LooseParts {
       this.scene = this.createScene();
       const floor = R.ColliderDesc.cuboid(200,.8,200).setTranslation(0,-.8,0);
       this.world.createCollider(floor.setFriction(.48));
-      return;
     }
-    for (const { at, boxes, table, enabled, axis } of this.supports) {
+    // A smooth contact surface can replace detailed decorative meshes in
+    // the scene. Ordinary fallback supports must not duplicate CAD contacts.
+    for (const { at, boxes, table, enabled, axis, replaceMesh } of this.supports) {
+      if (this.scene && !replaceMesh) continue;
       const desc = at ? R.RigidBodyDesc.kinematicPositionBased() : R.RigidBodyDesc.fixed();
       const pos = at ? at(machine) : [0,0,0];
       const body = this.world.createRigidBody(desc.setTranslation(...pos.map(v => v/scale)));

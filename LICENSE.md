@@ -8,6 +8,8 @@ models or audio. Third-party components retain their own licences.
   [component licence](website/evangelion/LICENSE).
 - [Three.js and Meshoptimizer](website/assets/vendor/LICENSE.txt). The build
   also copies React, Rapier and individual Fontsource notices from the installed packages.
+- The D1 vector reader uses [saxes](website/assets/vendor/saxes-LICENSE.txt),
+  svgpath and xmlchars. The build includes their notices in the vendor directory.
 - Machine references and sample-file credits are recorded in each
   [machine directory](machines/). In particular, the P1P uses geometry from
   a manufacturer STEP file. The mini rocket example credits Dimensions

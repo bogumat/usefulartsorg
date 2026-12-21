@@ -1,4 +1,5 @@
 import { Axis, Stepper, clamp } from '../../../engine/mechanics/mechanics.js';
+import { insideCut, overlaps, sameCut } from '../../../engine/processes/laser/contours.js';
 import { panel } from './routes.js';
 import { LooseParts } from '../../../engine/physics/parts.js';
 import { place, vacant, touches } from './placement.js';
@@ -58,13 +59,29 @@ export function scorching(heat) {
   return 1-Math.exp(-Math.max(0,heat-1)*.72);
 }
 
-export function recipe(id) {
-  const {mark,cut}=media[id];
-  return {mark:{power:mark[0],speed:mark[1],passes:1},cut:{power:cut[0],speed:cut[1],passes:cut[2]}};
+export function recipe(id,height=media[id].heights[0]) {
+  const {mark,cut,tests}=media[id];
+  const layer={power:cut[0],speed:cut[1],passes:1};
+  // Keep the reference feed for thin stock. For deeper cuts use the
+  // slowest calibrated feed and solve for whole passes in the simulator.
+  if(penetration(id,layer,cut[2])<height) layer.speed=Math.min(layer.speed,tests[0][0]);
+  while(layer.passes<20 && penetration(id,layer,layer.passes)<height) layer.passes++;
+  return {mark:{power:mark[0],speed:mark[1],passes:1},cut:layer};
+}
+
+function presetPlate(mode,plane) {
+  return mode==='Engrave'?0:plane;
+}
+
+function followsPreset(sheet,cut) {
+  const ref=recipe(sheet.material,sheet.height).cut;
+  return cut.speed===ref.speed && cut.power===ref.power && cut.passes===ref.passes;
 }
 
 export function machineStatus(model) {
   if (!model.powered) return { state:'off', message:'Switch on the laser' };
+  if (model.reading) return { state:'loading', message:'Reading laser file…' };
+  if (model.settings.gcode && !model.cardReady) return { state:'blocked', message:model.cardInserted?'Inserting card':'Insert microSD card' };
   if (model.running || model.jogging) return { state:'running', message:model.status };
   if (model.focusLoose) return { state:'blocked', message:'Tighten the head clamp' };
   if (model.focus) return { state:'blocked', message:'Fold the focus arm' };
@@ -72,9 +89,13 @@ export function machineStatus(model) {
   if (model.taken) return { state:'blocked', message:'Load a new blank' };
   if (model.locked) return { state:'paused', message:'Resume or stop the job' };
   if (model.done) {
-    if (model.through) return { state:'complete', message:'Disc ready to take' };
     const last = model.sheet.history.at(-1);
+    if(last.released?.length) {
+      const free=model.parts.items.some(p=>last.released.includes(p.id));
+      return {state:'complete',message:free?'Cut through · Drag part':'Cut through'};
+    }
     if (last.elapsed >= historyPlan(last).duration) {
+      if(last.cut) return {state:'complete',message:'No part released · Check cut'};
       return { state:'complete', message:model.canTake ? 'Piece ready to take' : 'Job complete' };
     }
     return { state:'ready', message:'Partial job saved' };
@@ -98,8 +119,7 @@ class Sheet {
   }
   covers([x,y]) {
     const [a,b]=this.position;
-    return this.fits([x-a,y-b]) && !this.contours.some(c=>c.removed &&
-      Math.hypot(x-a-c.offset[0],y-b-c.offset[1])<c.size/2);
+    return this.fits([x-a,y-b]) && !this.contours.some(c=>c.removed && insideCut(c,x-a,y-b));
   }
 }
 
@@ -111,7 +131,13 @@ export class Laser {
     this.jogSpeed=100;
     this.centre=spec.axes.map(axis=>axis.limits[1]/2);
     this.park=spec.axes.map((axis,i)=>axis.initial-this.centre[i]);
-    this.parts=new LooseParts([{boxes:[[0,-8,0,4000,16,4000],[0,panel.top/2,panel.z,panel.side,panel.top,panel.side]]}]);
+    this.parts=new LooseParts([
+      {boxes:[[0,-8,0,4000,16,4000]]},
+      {replaceMesh:true,boxes:[[0,panel.top/2,panel.z,panel.side,panel.top,panel.side]]},
+    ]);
+    this.files=[];
+    this.cardInserted=true;
+    this.cardPosition=1;
     this.jogSize=10;
     this.timeScale=1;
     this.clock=this.smoke=0;
@@ -127,11 +153,11 @@ export class Laser {
   }
   // A single exposure can cross several moving blanks. Keep completed
   // records by reference, never the live stroke, toolpath or GPU textures.
-  checkpoint({replacement=false, exposure=false, released}={}) {
-    const {mark,cut,lift,plate,cutPlane}=this.settings;
+  checkpoint({replacement=false, exposure=false, released=[]}={}) {
+    const {mode,mark,cut,lift,plate,cutPlane}=this.settings;
     this.undoStack.push({
       selected:this.sheets.indexOf(this.sheet), exposure, released,
-      recipe:replacement ? structuredClone({mark,cut,lift,plate,cutPlane}) : null,
+      recipe:replacement ? structuredClone({mode,mark,cut,lift,plate,cutPlane}) : null,
       sheets:(this.taken ? [this.sheet] : this.sheets).map(sheet=>({
         material:sheet.material,height:sheet.height,spot:sheet.spot,position:[...sheet.position],
         history:sheet.history.slice(),removed:sheet.removed.slice(),
@@ -152,9 +178,8 @@ export class Laser {
     this.spot=false;
     this.smoke=0;
     // New sheet identities force the renderer to rebuild the burn maps.
-    // Remove just the disc or blank transferred by this particular action.
-    const part=released!==undefined && this.parts.items.find(p=>p.id===released);
-    if(part) this.parts.remove(part);
+    // A single exposure can cut several parts out of several sheets.
+    for(const part of this.parts.items.slice()) if(released.includes(part.id)) this.parts.remove(part);
     if(recipe) Object.assign(this.settings,recipe);
     const restored=sheets.map((sheet,i)=>{
       // Undo a burn where the user has put the sheet since that exposure.
@@ -181,15 +206,63 @@ export class Laser {
     const index=this.sheets.indexOf(this.sheet);
     this.endJob();
     if(this.sheet) this.checkpoint({replacement:true});
-    if(this.sheet?.material!==material) Object.assign(this.settings,recipe(material));
+    const s=this.settings;
+    if(this.sheet?.material!==material) Object.assign(s,recipe(material,height));
+    else if(this.sheet.height!==height && followsPreset(this.sheet,s.cut)) {
+      s.cut=recipe(material,height).cut;
+    }
     this.sheet=new Sheet(material,height,this.spec.laser.spot,position);
     if(index<0) this.sheets.push(this.sheet);
     else this.sheets[index]=this.sheet;
-    this.settings.lift=0;
-    this.settings.cutPlane=cutPlane(height);
-    this.settings.plate=this.settings.mode==='Cut'?this.settings.cutPlane:0;
+    s.lift=0;
+    s.cutPlane=cutPlane(height);
+    s.plate=presetPlate(s.mode,s.cutPlane);
     this.smoke=0;
     this.reset();
+  }
+  setMode(mode) {
+    if(this.locked || !['Engrave','Cut','Both'].includes(mode)) return;
+    const s=this.settings;
+    // Only follow the mode while the operator has left focus at its preset.
+    if(s.lift===0 && s.plate===presetPlate(s.mode,s.cutPlane)) {
+      s.cutPlane=cutPlane(this.sheet.height);
+      s.plate=presetPlate(mode,s.cutPlane);
+    }
+    s.mode=mode;
+  }
+  applyPreset() {
+    if(this.locked) return;
+    const s=this.settings, {material,height}=this.sheet;
+    const {mark,cut}=recipe(material,height);
+    if(s.mode!=='Cut') s.mark=mark;
+    if(s.mode!=='Engrave') s.cut=cut;
+    s.air=true;
+    s.lift=0;
+    s.cutPlane=cutPlane(height);
+    s.plate=presetPlate(s.mode,s.cutPlane);
+  }
+  get cardReady() {return this.cardInserted && this.cardPosition===1;}
+  toggleCard() {
+    if(this.locked || this.reading) return;
+    this.cardInserted=!this.cardInserted;
+  }
+  selectDesign(name) {
+    if(this.locked) return;
+    const s=this.settings, file=this.files.find(f=>f.name===name);
+    if(!s.file) this.sampleSize=s.size;
+    s.custom=file?.paths;
+    s.gcode=file?.strokes?file:undefined;
+    s.file=file?.name;
+    s.size=file?.size??this.sampleSize??146;
+    if(!file) s.design=name;
+    if(s.gcode) this.setMode('Cut');
+  }
+  addDesign(file) {
+    if(this.locked) return;
+    // The card holds one machine job. Vector designs remain selectable.
+    this.files=this.files.filter(f=>f.name!==file.name && !(file.strokes && f.strokes));
+    this.files.push(file);
+    this.selectDesign(file.name);
   }
   get blank() {return this.sheet.blank;}
   get contours() {return this.sheet.contours;}
@@ -241,15 +314,15 @@ export class Laser {
   get locked() {return !!this.program;}
   get done() {return !this.locked && this.sheet.history.length>0;}
   get jogging() {return this.steppers.X.moving || this.steppers.Y.moving;}
-  get busy() {return this.running || this.jogging || this.parts.active || this.smoke>0 || this.arm!==+this.focus;}
+  get busy() {return this.cardPosition!==Number(this.cardInserted) || this.running || this.jogging || this.parts.active || this.smoke>0 || this.arm!==+this.focus;}
   get progress() {return this.program?this.elapsed/this.program.duration:0;}
   get current() {return this.program?.segments[this.index];}
   get firing() {return this.running && ['mark','cut'].includes(this.current?.op) && this.onMaterial(this.position);}
   get adjustable() {return !this.locked && !this.focus && !this.arm && !this.focusLoose;}
-  get ready() {return !this.jogging && this.powered && !this.taken && !this.focus && !this.arm && !this.focusLoose;}
+  get ready() {return !this.reading && (!this.settings.gcode || this.cardReady) && !this.jogging && this.powered && !this.taken && !this.focus && !this.arm && !this.focusLoose;}
   get status() {
     if(!this.powered) return 'Power off';
-    if(this.jogging) return 'Jogging';
+    if(this.jogging) return this.parking?'Clearing head':'Jogging';
     if(this.focusLoose) return 'Lock head';
     if(this.focus) return 'Fold focus arm';
     if(this.taken) return 'On bench';
@@ -262,15 +335,16 @@ export class Laser {
     if(this.program.frame) return 'Framing';
     if(op==='travel') return 'Travelling';
     if(op==='park') return 'Returning';
+    if(this.settings.gcode) return op==='mark'?'Scoring':'Cutting';
     return (op==='mark'?'Engraving ':'Cutting ')+pass+'/'+this.settings[op].passes;
   }
   estimate(op,n=this.settings[op].passes) {
     const s=this.settingsFor(this.sheet);
     return Math.min(this.sheet.height,penetration(this.sheet.material,s[op],n,s.air,focusError(s,op)));
   }
-  get disc() {return this.contours.find(c=>c.complete&&!c.removed);}
+  get disc() {return this.contours.find(c=>c.complete&&!c.removed)??this.contours[this.sheet.removed.at(-1)];}
   get through() {return !!this.disc;}
-  get canTake() {return !this.taken && this.done && (this.through || !this.sheet.removed.length);}
+  get canTake() {return !this.taken && this.done && !this.sheet.removed.length;}
   get position() {return [this.axes.X.position-this.centre[0],this.axes.Y.position-this.centre[1]];}
   get crossY() {return this.alignment?this.spec.laser.crossY:0;}
   get pointer() {
@@ -305,6 +379,7 @@ export class Laser {
     this.axes[id].moveTo(value);
   }
   haltFeed() {
+    this.parking=false;
     for(const stepper of Object.values(this.steppers)) stepper.stop();
   }
   command(id,value,dir=0) {
@@ -339,7 +414,7 @@ export class Laser {
   }
   toggle(frame=false) {
     if(this.running) return this.stop();
-    if(!this.ready) return;
+    if(!this.ready || (frame && this.settings.gcode)) return;
     if(!this.program) {
       this.settings.offset=this.origin;
       this.settings.crossY=this.crossY;
@@ -367,16 +442,28 @@ export class Laser {
     sheet.run={start,park,rapid,settings,elapsed:this.elapsed,motion:[[this.elapsed,...sheet.position]]};
     historyPlan(sheet.run,this.program);
   }
-  endJob() {
+  endJob(finished=false) {
     if(!this.program) return;
-    if(this.sheets.some(sheet=>sheet.run?.touched)) this.checkpoint({exposure:true});
+    const released=[];
+    if(this.sheets.some(sheet=>sheet.run?.touched)) this.checkpoint({exposure:true,released});
     for(const sheet of this.sheets) {
-      if(sheet.run?.touched) sheet.history.push(sheet.run);
+      const record=sheet.run;
       delete sheet.run;
+      if(!record?.touched) continue;
+      sheet.history.push(record);
+      record.released=this.releaseCuts(sheet);
+      released.push(...record.released);
     }
     this.program=null;
     this.running=false;
     this.index=this.elapsed=0;
+    // Clearing the shield is essential for lifting a cutout. Leave the
+    // origin alone for partial passes, framing and interrupted jobs.
+    if(finished && released.length) {
+      this.parking=true;
+      this.steppers.X.command(this.position[0]>0?0:this.centre[0]*2);
+      this.steppers.Y.command(0);
+    }
   }
   reset() {
     this.stop();
@@ -390,19 +477,23 @@ export class Laser {
     }
   }
 
-  // Combine exposure by angular interval. Re-running a partial circle only
-  // deepens the portions actually revisited. Only isolated, closed circles
-  // are detachable. Intersecting and edge cuts still leave burned traces.
+  // Keep depth per edge, including on repeated passes over an old groove.
+  // A contour is recorded in sheet coordinates, independent of head motion.
   cutSegment(sheet,settings,segment) {
-    const {size,cut,air}=settings;
-    const offset=[settings.offset[0]-segment.a,settings.offset[1]-segment.b];
-    const dist=c=>Math.hypot(c.offset[0]-offset[0],c.offset[1]-offset[1]);
-    let c=sheet.contours.find(c=>Math.abs(c.size-size)<.005 && dist(c)<.005);
+    const {size,air}=settings, {shape}=segment;
+    const offset=[settings.offset[0]-segment.a+(shape?.offset[0]??0),
+                  settings.offset[1]-segment.b+(shape?.offset[1]??0)];
+    const path=shape?{...shape,offset}:{size,offset};
+    let c=sheet.contours.find(c=>sameCut(c,path));
     if(!c) {
-      if(!sheet.fits(offset,size+.5) || sheet.contours.some(c=>dist(c)<(size+c.size)/2+.5)) return;
-      c={size,offset,depth:new Float32Array(sectors),version:0,remaining:sectors};
+      const fits=shape?shape.points.every(([x,y])=>sheet.fits([x+offset[0],y+offset[1]],.5))
+        :sheet.fits(offset,size+.5);
+      if(!fits || sheet.contours.some(c=>overlaps(c,path))) return;
+      const count=shape?shape.points.length-1:sectors;
+      c={...path,depth:new Float32Array(count),version:0,remaining:count};
       sheet.contours.push(c);
     }
+    const cut=segment.profile??settings.cut;
     const {material,height}=sheet, k=segment.sector;
     if(c.depth[k]>=height || c.removed) return;
     const d=penetration(material,cut,1,air,focusError(settings,'cut')),f=media[material].falloff;
@@ -417,6 +508,7 @@ export class Laser {
     traceRecord(record,from,seg=>{
       if(!touches(seg,sheet.blank)) return;
       record.touched=true;
+      if(seg.op==='cut') record.cut=true;
       if(seg.sector!==undefined) this.cutSegment(sheet,record.settings,seg);
     });
   }
@@ -432,16 +524,18 @@ export class Laser {
   }
   advance(dt) {
     this.clock+=dt;
+    this.cardPosition+=clamp(Number(this.cardInserted)-this.cardPosition,-dt*2,dt*2);
     for(const stepper of Object.values(this.steppers)) {
-      stepper.advance(dt,this.jogSpeed*60,p=>stepper.axis.moveTo(p));
+      stepper.advance(dt,(this.parking?this.spec.laser.rapid:this.jogSpeed)*60,p=>stepper.axis.moveTo(p));
     }
+    if(!this.jogging) this.parking=false;
     this.arm+=clamp(+this.focus-this.arm,-dt*4,dt*4);
     this.smoke=Math.max(0,this.smoke-dt);
     if(this.running) {
       this.seek(this.elapsed+dt*this.timeScale);
       if(!this.current) {
         this.positionAt(this.program.park);
-        this.endJob();
+        this.endJob(true);
       } else {
         const {x,y,u,v,time,until}=this.current, t=(this.elapsed-time)/(until-time);
         this.positionAt([x+(u-x)*t,y+(v-y)*t]);
@@ -450,21 +544,39 @@ export class Laser {
     }
     this.parts.advance(this,dt);
   }
+  releaseCuts(sheet) {
+    const released=[];
+    for(const [i,cut] of sheet.contours.entries()) {
+      if(!cut.complete || cut.removed) continue;
+      const {size,offset,points}=cut, {height}=sheet;
+      const spec={material:sheet.blank.name, length:(cut.length??size)-.25, width:(cut.width??size)-.25,
+        height, label:points?'Cutout':'Disc'};
+      // Share immutable completed strokes, never append future burns to a part.
+      const laser={material:sheet.material,height,spot:sheet.spot,history:sheet.history.slice(),
+        settings:{size,offset,points},disc:true};
+      const stock={spec,laser};
+      if(!points) stock.bands=[spec.length/2];
+      const {bed,centreZ}=this.spec.laser;
+      const position=[sheet.position[0]+offset[0],bed+.04,centreZ+sheet.position[1]+offset[1]];
+      released.push(this.parts.create(stock,position,{x:0,y:0,z:0,w:1}));
+      cut.removed=true;
+      sheet.removed.push(i);
+    }
+    return released;
+  }
   take() {
+    // An engraved whole sheet still has a bench transfer. Through-cuts
+    // already belong to the physics world and never need that command.
     if(!this.canTake) return;
-    const {name,length,width,round}=this.blank, disc=this.disc;
-    const l=disc?disc.size-.25:length,w=disc?l:width;
-    const spec={material:name,length:l,width:w,height:this.sheet.height,label:disc?'Disc':'Blank'};
-    const settings=disc?{size:disc.size,offset:disc.offset}:this.sheet.history.at(-1).settings;
-    const stock={spec,laser:structuredClone({...this.sheet.snapshot(),settings,disc:!!disc})};
-    if(round || disc) stock.bands=[l/2];
+    const {name,length,width,round}=this.blank;
+    const spec={material:name,length,width,height:this.sheet.height,label:'Blank'};
+    const settings=this.sheet.history.at(-1).settings;
+    const stock={spec,laser:structuredClone({...this.sheet.snapshot(),settings,disc:false})};
+    if(round) stock.bands=[length/2];
     const y=this.parts.items.reduce((max,p)=>Math.max(max,p.position[1]+p.stock.spec.height),0);
     const released=this.parts.create(stock,[0,y+4,440],{x:0,y:0,z:0,w:1});
-    this.checkpoint({released});
-    if(disc) {
-      disc.removed=true;
-      this.sheet.removed.push(this.contours.indexOf(disc));
-    } else this.detachSheet();
+    this.checkpoint({released:[released]});
+    this.detachSheet();
     return this.parts.items.at(-1);
   }
   removeSheet() {
@@ -478,7 +590,7 @@ export class Laser {
   }
   snapshot() {
     const {settings,powered,position,timeScale,elapsed,taken,jogSize,alignment,anchor}=this;
-    return {settings,powered,position,timeScale,taken,jogSize,alignment,anchor,
+    return {settings,powered,position,timeScale,taken,jogSize,alignment,anchor,cardInserted:this.cardInserted,
       sheets:this.sheets.map(s=>s.snapshot()),selected:this.sheets.indexOf(this.sheet),
       sheet:taken?this.sheet.snapshot():undefined,
       focus:this.focus,focusLoose:this.focusLoose,spotPower:this.spotPower,jogSpeed:this.jogSpeed,
@@ -500,6 +612,10 @@ export class Laser {
     this.undoStack=[];
     const {settings,powered,position,timeScale,jogSize,run,parts}=data;
     let {taken}=data;
+    this.cardInserted=data.cardInserted??true;
+    this.cardPosition=Number(this.cardInserted);
+    this.files=[];
+    if(settings.file) this.files.push(settings.gcode??{name:settings.file,paths:settings.custom,size:settings.size});
     this.jogSpeed=data.jogSpeed??100;
     this.settings={plate:0,cutPlane:0,frameSpeed:120,...settings};
     Object.assign(this,{powered,timeScale,jogSize,anchor:data.anchor??'Centre',
@@ -527,5 +643,11 @@ export class Laser {
     this.positionAt(position);
     this.parts.nextId=data.nextId;
     for(const part of parts) this.parts.add(part);
+    // Sessions saved before automatic release can contain finished discs
+    // still in the sheet. Convert each just once, leaving old holes alone.
+    if(!this.program) for(const sheet of this.sheets) {
+      const ids=this.releaseCuts(sheet);
+      if(ids.length) sheet.history.at(-1).released=ids;
+    }
   }
 }

@@ -130,7 +130,8 @@ export function createPartHandling(machine, rig, scene, camera, canvas) {
     const start = heightAt(machine,point.x,point.z,0);
     const pickup = clamp(point.y-start,0,Math.max(height ?? diameter,span));
     const carry = Math.max(pickup,span*.56,(height ?? diameter)*.58) + (machine.spec.ams ? 32 : 16);
-    const lift = inset ? machine.blank.height+8 : machine.spec.ams && machine.onPlate(part) ? 36 : 0;
+    const inSheet = part.stock.laser?.disc && Math.abs(part.position[1]-machine.spec.laser.bed)<1;
+    const lift = inSheet ? height+5 : inset ? machine.blank.height+8 : machine.spec.ams && machine.onPlate(part) ? 36 : 0;
     const hold = { part, local, point, margin, start, lift:0 };
     hold.floor = (x,z) => clamp(heightAt(machine,x,z,margin)+carry+hold.lift,1,920);
     if (!parts.grab(part,local.toArray(),point.toArray(),lift,hold.floor)) return;

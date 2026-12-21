@@ -8,6 +8,7 @@ import { bend } from '../../../engine/rendering/wiring.js';
 import { bindParts } from '../../../engine/rendering/part-mesh.js';
 import { services, serviceRadii, riserHeight } from './routes.js';
 import { bindSheet, looseLaserPart, receiveProjection } from './stock.js';
+import { bindCard } from './card.js';
 
 function plumeMap(smoke) {
   const canvas=document.createElement('canvas');
@@ -104,7 +105,8 @@ function effects(parent,machine) {
     spill.position.set(x,surface+9,z);
     spill.intensity=firing?.0028:0;
     if(firing) {
-      const {op,pass}=machine.current, s=sheet.run.settings;
+      const {op,pass,profile}=machine.current, settings=sheet.run.settings;
+      const s=profile?{...settings,[op]:profile}:settings;
       const intensity=s[op].power/100;
       const heat=heatLoad(sheet.material,s,op,pass);
       const char=scorching(heat);
@@ -162,9 +164,16 @@ function effects(parent,machine) {
   };
 }
 
+// Keep the foil and cell walls for lighting, shadows and the laser spot.
+// Loose pieces ride one flat support at the tops of the cells.
+export function configureBed(honeycomb) {
+  honeycomb.traverse(o=>{ if(o.isMesh) o.userData.noContact=true; });
+}
+
 export function bindLaser(model,machine) {
   const node=name=>model.getObjectByName(name);
   const base=node(machine.spec.base), targets=new Map();
+  configureBed(node('Honeycomb'));
   base.traverse(o=>{
     if(!o.isMesh) return;
     if(o.parent.name==='Honeycomb') receiveProjection(o.material);
@@ -223,6 +232,7 @@ export function bindLaser(model,machine) {
   function control(object,title,hint,activate,hold) {
     targets.set(object,{object,kind:'laserControl',component:{title,hint,activate,hold}});
   }
+  const updateCard=bindCard(root,machine,control);
   control(node('PowerSwitch'),'Power switch',()=>machine.powered?'Switch off':'Switch on',()=>machine.switchPower());
   control(node('StartButton'),'Start / pause',()=>machine.locked?
     (machine.running?'Pause':'Resume')+' · Hold to stop':machine.status,()=>machine.toggle(),()=>machine.endJob());
@@ -236,6 +246,7 @@ export function bindLaser(model,machine) {
     const rise=machine.sheets.some(s=>s.height+machine.spec.laser.bed>50)?riserHeight:0;
     risers.visible=rise>0;
     chassis.position.y=gantry.position.y=rise*mm;
+    updateCard(rise);
     power.position.y=powerY+rise*mm;
     gantry.position.z=z*mm;
     // Both sides share one shaft. Periodic runs only need the residual

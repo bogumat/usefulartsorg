@@ -73,7 +73,7 @@ test('D1 · undo removes one exposure across every touched blank, including one 
   assert.deepEqual(m.sheets.map(s=>s.history),[[earlier]]);
 });
 
-test('D1 · undoing a transfer removes only its loose part and recovers the exact kerf', () => {
+test('D1 · undoing a through-cut removes its loose part and recovers the exact kerf in one step', () => {
   const m=new Laser(spec);
   run(m);
   const keep=m.take();
@@ -85,13 +85,15 @@ test('D1 · undoing a transfer removes only its loose part and recovers the exac
   assert.equal(m.through,false);
   run(m);
   assert.equal(m.through,true);
-  const disc=m.take();
+  assert.equal(m.take(),undefined);
+  const disc=m.parts.items[1];
+  assert.equal(disc.stock.spec.label,'Disc');
   assert.equal(m.onMaterial([0,0]),false);
   assert.deepEqual(m.parts.items,[keep,disc]);
   assert.equal(m.undo(),true);
   assert.deepEqual(m.parts.items,[keep]);
-  assert.ok(m.onMaterial([0,0]) && m.through);
-  m.undo();
+  assert.ok(m.onMaterial([0,0]));
+  assert.deepEqual(m.sheet.removed,[]);
   assert.equal(m.through,false);
   assert.deepEqual(m.contours[0].depth,partial);
   m.undo();

@@ -43,7 +43,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [gallery, unimat-3, sherline-5400, xtool-d1, bambu-p1p]
+        suite: [gallery, unimat-3, sherline-5400, xtool-d1, laser-files, bambu-p1p]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -67,6 +67,8 @@ jobs:
           curl --retry 5 --retry-connrefused -fsS http://127.0.0.1:8000/ -o /dev/null
           if [ "$SUITE" = gallery ]; then
             npm run test:browser -- http://127.0.0.1:8000/ screenshots
+          elif [ "$SUITE" = laser-files ]; then
+            node tools/validation/laser.mjs http://127.0.0.1:8000/
           else
             node tools/validation/operations.mjs http://127.0.0.1:8000/ "$SUITE"
           fi

@@ -1,3 +1,4 @@
+import { closed, contour, footprint } from './contours.js';
 import { tau } from '../../mechanics/mechanics.js';
 
 // Artwork uses normalised coordinates in a unit disc. A pen-up between
@@ -36,69 +37,54 @@ export const artwork = {
   ],
 };
 
-// Import only path data, never attach an uploaded document or its resources.
-// Sample in browser SVG coordinates then apply the accumulated transforms.
-export function svgPaths(text) {
-  if (text.length>256000 || /<!DOCTYPE/i.test(text)) throw Error('Use a plain SVG under 250 KB.');
-  const doc=new DOMParser().parseFromString(text,'image/svg+xml');
-  if (doc.documentElement.localName!=='svg') throw Error('Could not read this SVG.');
-  const paths=[], ns='http://www.w3.org/2000/svg';
-  let count=0, x1=Infinity,y1=Infinity,x2=-Infinity,y2=-Infinity;
-  function read(el,matrix,level) {
-    if(level>24 || ++count>600) throw Error('Simplify the SVG first.');
-    const tag=el.localName;
-    if(!['svg','g','path','circle','ellipse','rect','polygon','polyline','line'].includes(tag)) return;
-    const shape=document.createElementNS(ns,tag);
-    for(const k of ['transform','d','points','x','y','width','height','cx','cy','r','rx','ry','x1','x2','y1','y2']) {
-      if(el.hasAttribute(k)) shape.setAttribute(k,el.getAttribute(k));
+// Retain powered moves in source order for G-code. Consecutive laps can
+// be one continuous stroke in a file, so split when a loop closes.
+function fromGcode(strokes) {
+  const result=[];
+  for(const {points,power,speed} of strokes) {
+    const profile={power,speed};
+    let path=[points[0]];
+    for(const point of points.slice(1)) {
+      path.push(point);
+      if(closed(path)) {
+        result.push({points:path,op:'cut',profile});
+        path=[point];
+      }
     }
-    const transform=shape.transform?.baseVal.consolidate();
-    if(transform) matrix=matrix.multiply(transform.matrix);
-    if(tag==='svg' || tag==='g') {
-      for(const child of el.children) read(child,matrix,level+1);
-      return;
-    }
-    if(tag==='path' && (shape.getAttribute('d')?.match(/[mM]/g)?.length??0)>1)
-      throw Error('Split compound paths into single paths first.');
-    const length=shape.getTotalLength();
-    if(!length)return;
-    const steps=Math.min(900,Math.max(24,Math.ceil(length*2)));
-    count+=steps/30;
-    paths.push(Array.from({length:steps+1},(_,i)=>{
-      const {x,y}=shape.getPointAtLength(length*i/steps).matrixTransform(matrix);
-      x1=Math.min(x1,x); y1=Math.min(y1,y); x2=Math.max(x2,x); y2=Math.max(y2,y);
-      return [x,y];
-    }));
+    if(path.length>1) result.push({points:path,op:'mark',profile});
   }
-  read(doc.documentElement,new DOMMatrix(),0);
-  const cx=(x1+x2)/2,cy=(y1+y2)/2;
-  const radius=Math.max(0,...paths.flat().map(([x,y])=>Math.hypot(x-cx,y-cy)));
-  if(!Number.isFinite(radius)||!radius) throw Error('Use vector outlines or simple shapes.');
-  return paths.map(path=>path.map(([x,y])=>[+((x-cx)/radius).toFixed(5),+((y-cy)/radius).toFixed(5)]));
+  return result;
 }
 
+const layouts=new WeakMap();
 export function layout(settings) {
-  const {size,design,mode,custom}=settings;
-  const marks=mode==='Cut'?[]:custom??artwork[design]();
-  const radius=size/2;
-  const scale=mode==='Both'?radius*.89:radius;
-  return {
-    marks: marks.map(path=>path.map(([x,y])=>[x*scale,y*scale])),
-    outline: mode==='Engrave'?null:ring(radius,sectors),
-  };
+  const {size,design,mode,custom,gcode}=settings;
+  const prior=layouts.get(settings);
+  if(prior && prior.size===size && prior.design===design && prior.mode===mode &&
+      prior.custom===custom && prior.gcode===gcode) return prior;
+  const scale=size/2*(mode==='Both'?.89:1);
+  let strokes, outline=null;
+  if(gcode) strokes=fromGcode(gcode.strokes);
+  else {
+    // Sample jobs and Both retain their circular border. Cut follows
+    // the actual size and shape of an imported vector drawing.
+    const op=mode==='Cut'?'cut':'mark';
+    const paths=custom??(mode==='Cut'?[]:artwork[design]());
+    strokes=paths.map(path=>({op,points:path.map(([x,y])=>[x*scale,y*scale])}));
+    if(mode==='Both' || (mode==='Cut' && !custom)) {
+      outline=ring(size/2,sectors);
+      strokes.push({points:outline,op:'cut'});
+    }
+  }
+  const marks=[], cuts=[];
+  for(const stroke of strokes) (stroke.op==='mark'?marks:cuts).push(stroke.points);
+  const box=footprint(strokes.flatMap(stroke=>stroke.points));
+  const result={size,design,mode,custom,gcode,marks,cuts,outline,strokes,box};
+  layouts.set(settings,result);
+  return result;
 }
 
-// A rectangular SVG may have very different X and Y extents. The selected
-// corner belongs to its actual bounding box, not its circumscribed circle.
-export function bounds(settings) {
-  const {marks,outline}=layout(settings);
-  let left=Infinity,right=-Infinity,top=Infinity,bottom=-Infinity;
-  for(const path of outline?[outline]:marks) for(const [x,y] of path) {
-    left=Math.min(left,x); right=Math.max(right,x);
-    top=Math.min(top,y); bottom=Math.max(bottom,y);
-  }
-  return {left,right,top,bottom};
-}
+export function bounds(settings) { return layout(settings).box; }
 
 export function anchorPoint(settings,anchor) {
   const {left,right,top,bottom}=bounds(settings);
@@ -124,24 +110,25 @@ function clip(x,y,u,v,[w,h]) {
 // head motion alone. Each operation captures its origin once, at Start.
 export function plan(settings,start,park,rapid,frame=false) {
   const {offset:[cx,cy],mark,cut,limits=[Infinity,Infinity]}=settings;
-  const {marks,outline}=layout(settings);
+  const {strokes,outline}=layout(settings);
   const segments=[];
   let [x,y]=start, time=0;
-  function line([u,v],speed,op,pass=0,sector) {
+  function line([u,v],speed,op,pass=0,sector,shape,profile) {
     const length=Math.hypot(u-x,v-y);
     if(length<1e-7) return;
     const until=time+length/speed;
-    segments.push({x,y,u,v,op,pass,time,until,sector});
+    segments.push({x,y,u,v,op,pass,time,until,sector,shape,profile});
     x=u; y=v; time=until;
   }
-  function trace(points,op,speed,pass) {
+  function trace(points,op,speed,pass,shape,profile) {
     const z=cy-(frame?settings.crossY??0:0);
     for(let i=1;i<points.length;i++) {
       const [a,b]=points[i-1], [c,d]=points[i];
       const clipped=clip(cx+a,z+b,cx+c,z+d,limits);
       if(!clipped) continue;
       line(clipped[0],rapid,'travel');
-      line(clipped[1],speed,op,pass,op==='cut'?i-1:undefined);
+      const sector=op==='cut' && (points===outline || shape) ? i-1 : undefined;
+      line(clipped[1],speed,op,pass,sector,shape,profile);
     }
   }
   if(frame) {
@@ -149,8 +136,19 @@ export function plan(settings,start,park,rapid,frame=false) {
     trace([[l,t],[r,t],[r,b],[l,b],[l,t]],'frame',settings.frameSpeed??120,0);
     line(start,rapid,'travel');
   } else {
-    for(let n=1;n<=mark.passes;n++) for(const path of marks) trace(path,'mark',mark.speed/60,n);
-    if(outline) for(let n=1;n<=cut.passes;n++) trace(outline,'cut',cut.speed/60,n);
+    const shapes=new Map();
+    for(const {points,op} of strokes) {
+      if(op==='cut' && points!==outline) shapes.set(points,contour(points));
+    }
+    if(settings.gcode) {
+      for(const {points,op,profile} of strokes) trace(points,op,profile.speed/60,1,shapes.get(points),profile);
+    } else {
+      for(const [op,layer] of [['mark',mark],['cut',cut]]) {
+        for(let n=1;n<=layer.passes;n++) for(const stroke of strokes) {
+          if(stroke.op===op) trace(stroke.points,op,layer.speed/60,n,shapes.get(stroke.points));
+        }
+      }
+    }
     line(park,rapid,'park');
   }
   return {start,park,rapid,segments,duration:time,frame};
@@ -213,7 +211,7 @@ export function traceRecord(record, from, visit) {
       const f=(start-time)/(until-time), g=(end-time)/(until-time);
       // Only an intact stationary sector can contribute to a removable disc.
       const sector=end===until && t<=time && !vx && !vy ? seg.sector : undefined;
-      visit({op, pass:seg.pass, sector, a, b,
+      visit({op, pass:seg.pass, sector, shape:seg.shape, profile:seg.profile, a, b,
         x:x+f*(u-x)-a-vx*(start-t), y:y+f*(v-y)-b-vy*(start-t),
         u:x+g*(u-x)-a-vx*(end-t), v:y+g*(v-y)-b-vy*(end-t)});
       start=end;

@@ -15,6 +15,9 @@ const dist = 'dist/';
 await rm(dist, { recursive: true, force: true });
 for (const dir of ['assets/fonts', 'vendor', 'machines']) await mkdir(dist + dir, { recursive: true });
 for (const [source, file] of [
+  ['website/assets/vendor/saxes-LICENSE.txt', 'vendor/saxes-LICENSE.txt'],
+  ['node_modules/svgpath/LICENSE', 'vendor/svgpath-LICENSE.txt'],
+  ['node_modules/xmlchars/LICENSE', 'vendor/xmlchars-LICENSE.txt'],
   ['CNAME', 'CNAME'], ['website/assets/vendor/LICENSE.txt', 'vendor/LICENSE.txt'],
   ['website/evangelion/LICENSE', 'assets/evangelion-LICENSE.txt'],
   ['website/assets/cruel-angels-thesis.mp3', 'assets/cruel-angels-thesis.mp3'],

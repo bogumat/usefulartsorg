@@ -3,6 +3,7 @@ import { BufferGeometry, CanvasTexture, DoubleSide, ExtrudeGeometry, Float32Buff
 import { focusError, heatLoad, media, penetration, scorching } from './mechanics.js';
 import { touches } from './placement.js';
 import { plan, sectors, traceRecord } from '../../../engine/processes/laser/laser-paths.js';
+import { halfKerf, insetPolygon, winding } from '../../../engine/processes/laser/kerf.js';
 import { tau } from '../../../engine/mechanics/mechanics.js';
 import { canvasUpdates } from '../../../engine/rendering/canvas-updates.js';
 
@@ -167,7 +168,7 @@ function surface(sheet,grains) {
     let active,amount=0,tail,minX,minY,maxX,maxY;
     function stroke() {
       if(!active) return;
-      const {op,pass}=active, profile=s[op];
+      const {op,pass}=active, profile=active.profile??s[op];
       const depth=penetration(sheet.material,profile,pass,s.air,focusError(s,op));
       const dose=profile.power/100*60/profile.speed;
       // Project the rectangular spot perpendicular to this stroke.
@@ -192,13 +193,15 @@ function surface(sheet,grains) {
       if(!touches(seg,media[sheet.material])) return;
       const {op,x,y,u,v}=seg;
       if(!active || active.op!==op || active.pass!==seg.pass ||
+          active.profile?.power!==seg.profile?.power || active.profile?.speed!==seg.profile?.speed ||
           Math.abs(tail.u-x)>.00001 || Math.abs(tail.v-y)>.00001) {
         stroke();
         ctx.beginPath();
         ctx.moveTo(x,y);
         minX=maxX=x; minY=maxY=y;
         active=seg;
-        amount=scorching(heatLoad(sheet.material,s,op,seg.pass));
+        const settings=seg.profile?{...s,[op]:seg.profile}:s;
+        amount=scorching(heatLoad(sheet.material,settings,op,seg.pass));
       }
       scorch(seg,amount);
       minX=Math.min(minX,u,x); minY=Math.min(minY,v,y);
@@ -212,12 +215,22 @@ function surface(sheet,grains) {
   return {materials:[face,edge,back,char],burn};
 }
 
-const halfKerf=.125;
+function polygonPath(path,contour,hole) {
+  const points=insetPolygon(contour.points,hole?-halfKerf:halfKerf);
+  const [cx,cy]=hole?contour.offset:[0,0];
+  // Shape lives in XY until extrusion rotates it onto the bed. Invert Y
+  // and orient holes oppositely to the outer ring for inward-facing walls.
+  if(winding(points)!==(hole?-1:1)) points.reverse();
+  path.moveTo(cx+points[0][0],-cy-points[0][1]);
+  for(let i=1;i<points.length;i++) path.lineTo(cx+points[i][0],-cy-points[i][1]);
+}
+
 export function solid(sheet,s,materials,role,holes=[]) {
   const {round,length,width}=media[sheet.material], [cx,cy]=s.offset;
   const disc=role==='disc', r=s.size/2;
   const shape=new Shape();
-  if(round || disc) shape.absarc(0,0,disc?r-halfKerf:length/2,0,tau,false);
+  if(disc && s.points) polygonPath(shape,s,false);
+  else if(round || disc) shape.absarc(0,0,disc?r-halfKerf:length/2,0,tau,false);
   else {
     shape.moveTo(-length/2,-width/2);
     shape.lineTo(-length/2,width/2);
@@ -225,9 +238,11 @@ export function solid(sheet,s,materials,role,holes=[]) {
     shape.lineTo(length/2,-width/2);
     shape.closePath();
   }
-  for(const circle of holes) {
+  const circles=holes.filter(c=>!c.points);
+  for(const contour of holes) {
     const hole=new Path();
-    hole.absarc(circle.offset[0],-circle.offset[1],circle.size/2+halfKerf,0,tau,true);
+    if(contour.points) polygonPath(hole,contour,true);
+    else hole.absarc(contour.offset[0],-contour.offset[1],contour.size/2+halfKerf,0,tau,true);
     shape.holes.push(hole);
   }
   const geo=new ExtrudeGeometry(shape,{depth:sheet.height,bevelEnabled:false,curveSegments:128});
@@ -237,17 +252,21 @@ export function solid(sheet,s,materials,role,holes=[]) {
   let last,start=0;
   for(let i=0;i<p.count;i+=3) {
     const x=p.getX(i),z=p.getZ(i);
-    const hole=holes.find(h=>Math.hypot(x-h.offset[0],z-h.offset[1])<h.size/2+.31);
-    const cut=disc || !!hole;
+    // Only the original perimeter retains its unburned edge. A radius
+    // check alone cannot distinguish the walls of a concave polygon.
+    const cut=disc || (round ? Math.hypot(x,z)<length/2-.0001
+      : Math.abs(x)<length/2-.0001 && Math.abs(z)<width/2-.0001);
     const index=n.getY(i)>.9?0:n.getY(i)<-.9?2:cut?3:1;
+    const hole=index===3 ? circles.find(h=>Math.hypot(x-h.offset[0],z-h.offset[1])<h.size/2+.31) : undefined;
+    const curved=disc?!s.points:cut?!!hole:round;
     if(i && index!==last) {geo.addGroup(start,i-start,last);start=i;}
     last=index;
     for(let j=i;j<i+3;j++) {
       const a=p.getX(j),b=p.getZ(j);
       if(index===1 || index===3) {
         // A triangle wave keeps the join continuous on round edges.
-        const along=round || cut ? Math.acos(Math.cos(3*Math.atan2(b-(hole?.offset[1]??0),a-(hole?.offset[0]??0))))/Math.PI
-          : Math.abs(n.getX(i))>.5 ? .5+b/width : .5+a/length;
+        const along=curved ? Math.acos(Math.cos(3*Math.atan2(b-(hole?.offset[1]??0),a-(hole?.offset[0]??0))))/Math.PI
+          : Math.abs(n.getX(i))>.5 ? .5+(b+(disc?cy:0))/width : .5+(a+(disc?cx:0))/length;
         uv.setXY(j,along,p.getY(j)/sheet.height);
       } else {
         uv.setXY(j,.5+(a+(disc?cx:0))/length,.5-(b+(disc?cy:0))/width);
@@ -262,17 +281,32 @@ export function solid(sheet,s,materials,role,holes=[]) {
 }
 
 // A moving kerf floor closes the gap between two solids until the beam
-// reaches the underside. Each angular interval has its own pass count.
+// reaches the underside. Each angular interval or polygon edge has its
+// own pass count.
 function channel(sheet,s,materials) {
-  const count=sectors;
+  const count=s.points?s.points.length-1:sectors;
   const {length,width}=media[sheet.material];
   const geo=new BufferGeometry(), pos=[], uv=[], idx=[];
-  for(let i=0;i<=count;i++) {
+  function vertex(a,b) {
+    const x=s.offset[0]+a, z=s.offset[1]+b;
+    pos.push(x,sheet.height,z);
+    uv.push(.5+x/length,.5-z/width);
+  }
+  if(s.points) {
+    // Long straight cuts must not slope into the next edge. Give each
+    // segment four independent vertices, sharing the exact wall outlines.
+    const walls=[insetPolygon(s.points),insetPolygon(s.points,-halfKerf)];
+    if(winding(s.points)<0) walls.reverse();
+    for(let i=0;i<count;i++) {
+      for(const j of [i,i+1]) for(const wall of walls) vertex(...wall[j]);
+      const k=i*4;
+      idx.push(k,k+2,k+1,k+1,k+2,k+3);
+    }
+  } else for(let i=0;i<=count;i++) {
     const a=tau*i/count;
     for(const sign of [-1,1]) {
-      const r=s.size/2+sign*halfKerf, x=s.offset[0]+r*Math.sin(a), z=s.offset[1]-r*Math.cos(a);
-      pos.push(x,sheet.height,z);
-      uv.push(.5+x/length,.5-z/width);
+      const r=s.size/2+sign*halfKerf;
+      vertex(r*Math.sin(a),-r*Math.cos(a));
     }
     const k=i*2;
     if(i<count) idx.push(k,k+2,k+1,k+1,k+2,k+3);
@@ -293,10 +327,34 @@ function channel(sheet,s,materials) {
   underside.computeVertexNormals();
   const floor=new Mesh(underside,materials[2]);
   mesh.add(floor);
+  // The floor can descend farther than the width of a small opening.
+  // Keep its full travel inside the camera and picking bounds.
+  geo.computeBoundingSphere();
+  geo.boundingSphere.center.y=sheet.height/2;
+  geo.boundingSphere.radius=Math.hypot(geo.boundingSphere.radius,sheet.height/2);
   let version=-1;
   function advance() {
     if(version===s.version) return;
     version=s.version;
+    if(s.points) {
+      // Through-cuts may be disjoint. Pack the remaining quads into one
+      // draw range, reversing the triangle winding for the underside.
+      let end=0;
+      for(let i=0;i<count;i++) {
+        const y=sheet.height-s.depth[i];
+        if(y<=1e-6) continue;
+        for(let j=0;j<4;j++) vertices.setY(i*4+j,y);
+        for(let j=0;j<6;j++) {
+          geo.index.setX(end,idx[i*6+j]);
+          underside.index.setX(end++,idx[i*6+5-j]);
+        }
+      }
+      vertices.needsUpdate=geo.index.needsUpdate=underside.index.needsUpdate=true;
+      geo.setDrawRange(0,end);
+      underside.setDrawRange(0,end);
+      mesh.visible=end>0;
+      return;
+    }
     let first=count,last=-1;
     for(let i=0;i<count;i++) {
       const d=s.depth[i];
@@ -341,18 +399,18 @@ function sheetMesh(sheet,machine,grains) {
       const outer=solid(sheet,machine.settings,skin.materials,contours.length?'surround':'blank',contours);
       work.add(outer);
       work.boundingSphere=outer.geometry.boundingSphere;
-      grooves=contours.map(circle=>{
-        const piece=solid(sheet,circle,skin.materials,'disc');
-        piece.position.set(circle.offset[0],0,circle.offset[1]);
-        const groove=channel(sheet,circle,skin.materials);
+      grooves=contours.map(contour=>{
+        const piece=solid(sheet,contour,skin.materials,'disc');
+        piece.position.set(contour.offset[0],0,contour.offset[1]);
+        const groove=channel(sheet,contour,skin.materials);
         work.add(piece,groove.mesh);
-        return {...groove,piece,circle};
+        return {...groove,piece,contour};
       });
     }
     while(painted<sheet.history.length) skin.burn(sheet.history[painted++]);
     skin.burn(sheet.run);
     for(const g of grooves) {
-      g.piece.visible=!g.circle.removed;
+      g.piece.visible=!g.contour.removed;
       g.advance();
     }
   }

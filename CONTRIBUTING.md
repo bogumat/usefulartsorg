@@ -22,6 +22,8 @@ For shared controls, run `node tools/validation/operations.mjs` against the
 local server. It checks pause, Help, reset and [Undo](docs/simulation-api.md#workshop-controls)
 on all four machines. To test just one, pass the server URL and ID, e.g.
 `node tools/validation/operations.mjs http://127.0.0.1:8000/ unimat-3`.
+For the D1 file picker, microSD card and direct pickup, run
+`node tools/validation/laser.mjs`.
 Also pause mid-operation, move the camera and open Help. Check that the
 job stays frozen until you resume it.
 
