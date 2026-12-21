@@ -1736,7 +1736,7 @@ test('a cut through a bore opens both faces, and the fallen mesh stays selectabl
   assert.equal(reloadStock(model).parts.items.length, 0);
 });
 
-test('inspection lifts from the projected offcut and returns to its current pose after orbit and zoom', async () => {
+test('inspection returns to the current offcut pose after orbit, pan and zoom', async () => {
   const model = new Machine(lathe), part = partBar(model, -12);
   const rig = await bind(model), source = rig.partMesh(part), pivot = new Group();
   const centre = source.geometry.boundingSphere.center;
@@ -1747,11 +1747,11 @@ test('inspection lifts from the projected offcut and returns to its current pose
   workshop.updateProjectionMatrix();
   workshop.updateMatrixWorld();
   const eye = new OrthographicCamera(-60, 60, 40, -40, .01, 4000);
-  function checkLanding() {
-    eye.lookAt(0, 0, 0);
+  function checkLanding(target = new Vector3()) {
+    eye.lookAt(target);
     eye.updateProjectionMatrix();
     eye.updateMatrixWorld();
-    liftPart(pivot, source, workshop, eye, 0);
+    liftPart(pivot, source, workshop, eye, 0, target);
     for (const offset of [new Vector3(), new Vector3(10, 4, 2), new Vector3(-3, 7, -4)]) {
       const original = source.localToWorld(centre.clone().add(offset)).project(workshop);
       const lifted = pivot.localToWorld(offset).project(eye);
@@ -1772,7 +1772,7 @@ test('inspection lifts from the projected offcut and returns to its current pose
   assert.ok(!source.matrixWorld.equals(initial));
   eye.position.set(-150, 480, 60);
   eye.zoom = 3;
-  checkLanding();
+  checkLanding(new Vector3(20, -6, 3));
 });
 
 test('successive offcuts settle, can be deleted separately, and undo only removes the matching part', async () => {

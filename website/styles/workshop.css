@@ -706,7 +706,6 @@ dialog::backdrop { background: #040203db; }
 .printer-hardware [data-live=true] { color: var(--eu-mint); }
 .printer-hardware [data-live=false] { color: var(--eu-accent); }
 .world[data-monitor] { background: #0b0e0e; }
-.world[data-monitor] canvas { cursor: default; }
 @media (max-width: 740px) {
   .scene:has(.printer-hardware) .world { margin-bottom: 0; }
   .printer-hardware { font-size: 12px; padding: 3px 10px 6px; gap: 5px; }

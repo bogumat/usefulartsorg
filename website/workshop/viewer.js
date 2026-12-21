@@ -1,5 +1,6 @@
 import { modelUrl } from '../../engine/rendering/model-assets.js';
 import { cacheShadows } from '../../engine/rendering/depth-cache.js';
+import { workshopCamera } from '../../engine/rendering/workshop-camera.js';
 import { acceleratePicking } from '../../engine/interactions/picking.js';
 import {
   ACESFilmicToneMapping, Box3, CanvasTexture, DirectionalLight, GLTFLoader, Mesh,
@@ -90,14 +91,23 @@ export async function createViewer(container, machine, actions, bind) {
   scene.add(model, shadow);
   const camera = new OrthographicCamera(-1, 1, 1, -1, .001, 12);
   const controls = new OrbitControls(camera, canvas);
-  controls.minZoom = .28; controls.maxZoom = 18;
-  controls.zoomToCursor = true;
   const highlight = rig.targets.size ? createHighlights(renderer, model, rig.targets) : null;
   const tooltip = container.querySelector('.part-tip');
   const repaint = actions.repaint ?? actions.redraw;
   let hover, held, pointer, pendingPointer, focused, inspection, tap, handling;
-  controls.addEventListener('change', () => { clearHover(false); repaint(); });
   let width, height, framing, current = 'Machine', overview = 'Machine', highlights = !spec.ams;
+  let monitoring = false;
+  const navigation = workshopCamera(camera, controls, cameraMoved);
+  function cameraMoved() {
+    // The chamber feed is a physical fixed lens. A camera gesture resumes
+    // the 3D view underneath it, including the gesture that left the feed.
+    if (monitoring) {
+      monitoring = false;
+      actions.view(current);
+    }
+    clearHover(false);
+    repaint();
+  }
   const tablePosition = vector(), delta = vector();
   let trackedTable;
   if (machine.parts) machine.parts.createScene = () =>
@@ -140,13 +150,7 @@ export async function createViewer(container, machine, actions, bind) {
     }
     lidHeight = lidLift();
     gap = printGap();
-    // Track the midpoint between nozzle and plate in the close-up.
-    const offset = (lidHeight - gap) / 2;
-    const aspect = width / height;
-    const h = Math.max(framing.y + lidHeight, framing.x / aspect, gap ? gap + .145 : 0);
-    camera.left = -h * aspect / 2; camera.right = -camera.left;
-    camera.top = offset + h / 2; camera.bottom = offset - h / 2;
-    camera.updateProjectionMatrix();
+    navigation.project(width / height, framing, lidHeight, gap);
   }
   let resizePending = false;
   function resize() {
@@ -157,15 +161,26 @@ export async function createViewer(container, machine, actions, bind) {
     repaint();
   }
   function view(name, focusObject) {
+    // Tool and stock changes request a fresh close-up. Keep a manual
+    // composition when already looking at that work area.
+    if (!monitoring && !navigation.following && current === name &&
+        (name === 'Cut view' || name === 'Work view')) return;
     handling?.drop();
     clearHover();
+    if (inspection?.active && !controls.enabled) actions.inspect(null);
+    monitoring = name === 'Camera';
+    if (monitoring) {
+      resizePending = true;
+      actions.view(name);
+      actions.redraw();
+      return;
+    }
     // Close-ups isolate the work or wheel. Fit returns to the selected assembly.
     if (name === 'Park') { machine.gauge.reset(); name = 'Fit'; }
     if (name === 'Gauge') machine.gauge.deploy(machine.stock);
     if (name === 'Fit') name = overview;
     if (name === 'Cabinet' || name === 'Machine') overview = name;
     current = name;
-    controls.enabled = name !== 'Camera';
     trackedTable = null;
     const cabinet = name === 'Cabinet' || (name === 'Tools' && !!spec.enclosure);
     rig.showCabinet?.(cabinet, name === 'Tools');
@@ -216,9 +231,6 @@ export async function createViewer(container, machine, actions, bind) {
       const centre = spec.ams ? vector(0,.118,.195) : spec.cnc ? vector(.055,.03,.12) : vector(0,.03,.055);
       controls.target.copy(rig.base.localToWorld(centre));
       framing = spec.ams ? vector(1.22,.71) : spec.cnc ? vector(.935,.73) : vector(.746,.515);
-    } else if (name === 'Camera') {
-      // Orbit controls are parked while the fixed lens is in use.
-      framing = vector(.4,.45);
     } else if (name === 'Display') {
       controls.target.copy(rig.node('Display').getWorldPosition(vector()));
       framing = vector(.155,.075);
@@ -274,9 +286,9 @@ export async function createViewer(container, machine, actions, bind) {
       framing = size.multiplyScalar(cabinet || spec.ams || spec.laser ? 1.12 : 1.27);
     }
     camera.position.copy(controls.target).addScaledVector(direction, 2);
-    camera.zoom = 1;
+    navigation.preset(framing, name === overview);
     resize();
-    controls.update();
+    navigation.sync();
     actions.view(name);
     // A preset may deploy the probe, open doors or change machine variant.
     actions.redraw();
@@ -303,7 +315,7 @@ export async function createViewer(container, machine, actions, bind) {
       + Math.round(clamp(top, 6, height - h - 6)) + 'px)';
   }
   function queueHover(event) {
-    if (inspection?.active || current === 'Camera') return;
+    if (inspection?.active || monitoring) return;
     pendingPointer = { clientX: event.clientX, clientY: event.clientY };
     (actions.requestHover ?? repaint)();
   }
@@ -347,7 +359,7 @@ export async function createViewer(container, machine, actions, bind) {
   const ray = new Raycaster(), cursor = new Vector2(), candidates = [], hits = [];
   ray.layers.enable(1);
   function pick(event) {
-    if (inspection?.active || current === 'Camera') return;
+    if (inspection?.active || monitoring) return;
     const rect = canvas.getBoundingClientRect();
     ray.setFromCamera(cursor.set((event.clientX - rect.left) / width * 2 - 1, 1 - (event.clientY - rect.top) / height * 2), camera);
     const root = current === 'Cabinet' || current === 'Tools' ? model : rig.base;
@@ -542,12 +554,15 @@ export async function createViewer(container, machine, actions, bind) {
     const loose = kind === 'part' || kind === 'purge';
     if (kind === 'block' && !machine.canPosition) return;
     // The case can be clicked to inspect, or dragged to orbit as usual.
+    // Let OrbitControls register the first touch even on a control. Its
+    // single-finger moves are intercepted below until a pinch starts.
+    const touch = event.pointerType === 'touch';
     if (kind !== 'controller') {
-      event.stopImmediatePropagation();
+      if (!touch) event.stopImmediatePropagation();
       event.preventDefault();
       held = action;
     }
-    if (current!=='Display' && kind !== 'cncScreen' && event.pointerType === 'touch') showHint(action, event);
+    if (current!=='Display' && kind !== 'cncScreen' && touch) showHint(action, event);
     actions.redraw();
     const startX = event.clientX, startY = event.clientY;
     const initial = component.position ?? component.value ?? component.target;
@@ -583,7 +598,7 @@ export async function createViewer(container, machine, actions, bind) {
 
     const move = e => {
       if (e.pointerId !== event.pointerId) return;
-      if (kind !== 'controller') e.stopImmediatePropagation();
+      if (kind !== 'controller' && e.type === 'pointermove') e.stopImmediatePropagation();
       const dx = e.clientX - startX, dy = startY - e.clientY;
       if (!moved && Math.hypot(dx, dy) < 3) return;
       if (!moved) {
@@ -627,13 +642,16 @@ export async function createViewer(container, machine, actions, bind) {
       actions.redraw();
     };
     const end = e => {
-      if (e.pointerId !== event.pointerId) return;
+      if (e.type === 'pointerdown') {
+        if (e.pointerType !== 'touch' || e.pointerId === event.pointerId) return;
+      } else if (e.pointerId !== event.pointerId) return;
       if ((dragPlane || loose) && e.type === 'pointerup' && (moved || Math.hypot(e.clientX-startX,e.clientY-startY)>=3)) move(e);
       if (loose) handling?.drop(e.type === 'pointerup');
       if (kind === 'plate') machine.releasePlate();
       held = null;
       clearHover();
       actions.redraw();
+      el.removeEventListener('pointerdown', end, true);
       el.removeEventListener('pointermove', move, true);
       el.removeEventListener('pointerup', end, true);
       el.removeEventListener('pointercancel', end, true);
@@ -642,6 +660,7 @@ export async function createViewer(container, machine, actions, bind) {
       if (!heldToStop && shouldActivate(event, e, moved)) activate(action);
       if (e.type === 'pointerup' && e.pointerType !== 'touch' && (moved || (!rotary && kind !== 'controller'))) queueHover(e);
     };
+    if (touch) el.addEventListener('pointerdown', end, true);
     el.addEventListener('pointermove', move, true);
     el.addEventListener('pointerup', end, true);
     el.addEventListener('pointercancel', end, true);
@@ -666,6 +685,10 @@ export async function createViewer(container, machine, actions, bind) {
   });
   canvas.addEventListener('pointerleave', () => clearHover());
   container.addEventListener('wheel', e => {
+    // At a zoom limit OrbitControls won't emit a change event.
+    if (monitoring) { cameraMoved(); return; }
+    // A trackpad pinch must zoom even over a handwheel or LCD.
+    if (e.ctrlKey || e.altKey) return;
     if (handling?.dragging) {
       e.stopPropagation(); e.preventDefault();
       handling.lift(-clamp(e.deltaY * (e.deltaMode ? 4 : .16), -16, 16));
@@ -720,8 +743,8 @@ export async function createViewer(container, machine, actions, bind) {
       clearHover();
       tap = null;
       if (part) {
-        if (current === 'Camera') view('Machine');
-        inspection ??= createPartInspection(renderer, scene, camera, repaint);
+        if (monitoring) view('Machine');
+        inspection ??= createPartInspection(renderer, scene, camera, repaint, () => actions.inspect(null));
         if (part.live) rig.update();
         inspection.show(rig.partMesh(part), part);
       } else inspection.close();
@@ -731,8 +754,7 @@ export async function createViewer(container, machine, actions, bind) {
     section(i) { inspection?.section(i); },
     setHighlights(value) { highlights = value; repaint(); },
     zoom(factor) {
-      camera.zoom = clamp(camera.zoom * factor, controls.minZoom, controls.maxZoom);
-      camera.updateProjectionMatrix(); repaint();
+      if (controls.enabled) navigation.zoom(factor);
     },
     render(hoverOnly = false) {
       if (hoverOnly) {
@@ -743,7 +765,7 @@ export async function createViewer(container, machine, actions, bind) {
         hoverAt(pendingPointer);
         if (previous === hover?.object) return;
       }
-      if (current === 'Camera') {
+      if (monitoring) {
         rig.monitor(renderer,scene,width,height,resizePending);
         resizePending = false;
         return;
@@ -754,11 +776,12 @@ export async function createViewer(container, machine, actions, bind) {
         renderer.setSize(width, height, false);
         resizePending = false;
       }
-      if (lidHeight !== lidLift() || gap !== printGap() || (current === 'Work view' && workWidth !== (machine.sheets.length>1 ? 500 : machine.blank.length))) project();
+      if (navigation.following && (lidHeight !== lidLift() || gap !== printGap() ||
+        (current === 'Work view' && workWidth !== (machine.sheets.length>1 ? 500 : machine.blank.length)))) project();
       // Inspect the rack with an open sight line, preserving the door settings.
       rig.update(current === 'Tools' ? 1 : undefined);
-      // Keep the work in frame even for long traverses. Preserve manual pan and orbit.
-      if (trackedTable) {
+      // Follow the moving part until the user takes over the camera.
+      if (trackedTable && navigation.following) {
         trackedTable.getWorldPosition(delta).sub(tablePosition);
         tablePosition.add(delta);
         // Keep the nozzle under the pointer when dragging in close-up.

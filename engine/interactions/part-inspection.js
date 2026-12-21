@@ -7,13 +7,14 @@ import { clamp } from '../mechanics/mechanics.js';
 // Match the projection of the physical piece at t=0, including any machine
 // pan, rotation and zoom. Orthographic projection needs an explicit scale
 // change to make a piece grow as it comes towards the eye.
-export function liftPart(pivot, source, workshop, eye, t) {
+export function liftPart(pivot, source, workshop, eye, t, target) {
   const centre = source.localToWorld((source.boundingSphere ?? source.geometry.boundingSphere).center.clone()).project(workshop);
   const span = (eye.top - eye.bottom) / eye.zoom;
   const scale = source.getWorldScale(new Vector3()).x * span * workshop.zoom / (workshop.top - workshop.bottom);
   pivot.scale.setScalar(scale + (1 - scale) * t);
   pivot.position.set(centre.x * eye.right / eye.zoom, centre.y * span / 2, 0)
     .multiplyScalar(1 - t).applyQuaternion(eye.quaternion);
+  if (target) pivot.position.addScaledVector(target, 1 - t);
   const relative = eye.quaternion.clone().multiply(workshop.quaternion.clone().invert());
   source.getWorldQuaternion(pivot.quaternion).premultiply(relative);
   pivot.quaternion.slerp(relative.identity(), t);
@@ -21,7 +22,7 @@ export function liftPart(pivot, source, workshop, eye, t) {
 
 // A foreground pass in the workshop canvas shares the cut surfaces and lighting.
 // Keep the body in the physics world so even a piece caught mid-fall can settle.
-export function createPartInspection(renderer, scene, workshop, redraw) {
+export function createPartInspection(renderer, scene, workshop, redraw, returnToMachine) {
   const foreground = new Scene(), pivot = new Group();
   foreground.environment = scene.environment;
   for (const light of scene.children) if (light.isLight) foreground.add(light.clone());
@@ -35,11 +36,13 @@ export function createPartInspection(renderer, scene, workshop, redraw) {
   const eye = new OrthographicCamera(-1,1,1,-1,.01,4000);
   eye.position.set(.65, .46, 1).setLength(1500);
   const orbit = new OrbitControls(eye, renderer.domElement);
-  orbit.enablePan = false;
   orbit.enabled = false;
   orbit.minZoom = .5;
   orbit.maxZoom = 10;
-  orbit.addEventListener('change', redraw);
+  orbit.addEventListener('change', () => {
+    if (orbit.enabled && eye.zoom === orbit.minZoom) returnToMachine();
+    else redraw();
+  });
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   let source, stock, amount = 0, last;
   function release() {
@@ -110,7 +113,7 @@ export function createPartInspection(renderer, scene, workshop, redraw) {
       eye.left = -eye.right;
       eye.bottom = -eye.top;
       eye.updateProjectionMatrix();
-      liftPart(pivot, source, workshop, eye, t);
+      liftPart(pivot, source, workshop, eye, t, orbit.target);
       shade.material.opacity = .71 * t;
       ring.visible = t > .96;
       if (amount < 1) redraw();

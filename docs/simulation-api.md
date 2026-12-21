@@ -89,6 +89,12 @@ at a controlled speed, independent of the print time slider. The bed carries
 its load, and the head can push a print over. Z stops if the load meets the
 head or gantry, or if a piece underneath obstructs the descending bed.
 
+All 3D presets share the full machine's zoom range. Drag the background to
+orbit, right-drag to pan and scroll or pinch to zoom. Over a handwheel or
+display, hold **Alt** (**Option** on Mac) while scrolling to zoom. Manual
+navigation stops tracking moving parts until you choose a preset again.
+Navigating from the P1P chamber feed returns to the previous 3D view.
+
 Use **Bench** for a wider view. Drag any loose piece to pick it up, scroll
 while holding to raise or lower it, then release to set it down. Pick near
 the centre for a steady lift, or near an edge to let the weight turn it.
@@ -96,8 +102,9 @@ The grip stays at the precise point selected on the mesh. A short vertical
 lift helps clear nearby supports and pockets before the part moves sideways.
 
 Click a loose piece or use **Parts** to bring it forward in the
-workshop. Drag to rotate and scroll or pinch to zoom. Click again or press
-**Esc** to return the piece to its resting position without moving the
+workshop. Drag to rotate, right-drag to pan and scroll or pinch to zoom.
+Zoom all the way out, click again or press **Esc** to return the piece to
+its resting position without moving the
 machine camera. On a turned part, the green ring reads the outside and
 inside diameter at a sample along its length. **Delete part** removes the
 selected piece. Undoing a cut removes the pieces it released and restores

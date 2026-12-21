@@ -83,11 +83,11 @@ function Camera({ spec, view, select, highlights, toggleHighlights, zoom, cnc, t
     {spec && view !== 'Camera' && <button onClick={toggleHighlights}
       aria-pressed={highlights}>Highlights</button>}
     <div className="zoom">
-      <button disabled={view === 'Camera'} aria-label="Zoom out" onClick={() => zoom(.8)}>−</button>
+      <button aria-label="Zoom out" onClick={() => zoom(.8)}>−</button>
       <button aria-label="Fit machine" title="Fit machine (F)" onClick={() => select('Fit')}>
         <svg width="17" height="17" viewBox="0 0 20 20" stroke="currentColor" strokeWidth="2" fill="none"><path d="M7 2H2v5M13 2h5v5M18 13v5h-5M7 18H2v-5"/></svg>
       </button>
-      <button disabled={view === 'Camera'} aria-label="Zoom in" onClick={() => zoom(1.25)}>+</button>
+      <button aria-label="Zoom in" onClick={() => zoom(1.25)}>+</button>
     </div>
   </div>;
 }
