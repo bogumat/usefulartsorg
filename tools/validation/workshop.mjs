@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 
 export function workshop(page, id) {
   const button = name => page.getByRole('button', { name, exact: true });
-  const state = name => page.locator('.machine-state[data-state="' + name + '"]').waitFor();
+  // A full toolpath can take over 30 s with software WebGL on CI.
+  // Keep the normal interaction timeout for all other transitions.
+  const state = name => page.locator('.machine-state[data-state="' + name + '"]').waitFor({
+    timeout: name === 'complete' ? 90_000 : undefined,
+  });
   const dialog = page.getByRole('dialog');
   const canvas = page.locator('.world canvas');
   const run = page.locator('.run-panel');
