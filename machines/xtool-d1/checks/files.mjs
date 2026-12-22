@@ -59,7 +59,10 @@ async function exercise({ page, button, state, canvas, resetEverything, id }, te
     // Both the stock and the loose part advertise "Drag to move".
     const tip = page.locator('.part-tip strong').filter({ hasText: /Disc 1$/i });
     const grip = page.locator('.part-grip');
-    const target = cx + height * .36;
+    // The Work view spans 240 mm vertically. Drop and re-grab beyond
+    // the 95 mm outer edge of the cork, clear of the remaining ring.
+    const target = cx + height * .46;
+    const pickup = cx + height * .44;
     await page.mouse.move(cx, cy);
     await tip.waitFor();
     await page.mouse.down();
@@ -80,21 +83,20 @@ async function exercise({ page, button, state, canvas, resetEverything, id }, te
     }
     await page.locator('.run-panel .undo:enabled').waitFor();
     assert.equal(await page.locator('.part-actions').count(), 0, 'dragging must not open inspection');
-    // Undo unlocks on release while the disc is still falling. Wait for
-    // the settled save beyond the original 73 mm radius before re-picking.
+    // Undo unlocks on release while the disc is still falling.
     await page.waitForFunction(id => {
       const saved = JSON.parse(sessionStorage.getItem('usefularts:shop:v1:' + id));
       const disc = saved?.snapshot?.parts[0];
-      return disc?.position[0] > 73 && disc.velocity.every(v => v === 0)
+      return disc?.position[0] > 95 && disc.velocity.every(v => v === 0)
         && Object.values(disc.spin).every(v => v === 0);
     }, id);
     await page.mouse.move(cx, cy);
-    await tip.waitFor({ state: 'hidden' });
-    await page.mouse.move(target, cy);
+    await page.locator('.part-tip').waitFor({ state: 'hidden' });
+    await page.mouse.move(pickup, cy);
     await tip.waitFor();
     await page.mouse.down();
     try {
-      await page.mouse.move(target - 45, cy, { steps: 5 });
+      await page.mouse.move(pickup - 45, cy, { steps: 5 });
       await grip.waitFor();
     } finally {
       await page.mouse.up();
