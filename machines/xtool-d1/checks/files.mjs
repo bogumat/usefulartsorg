@@ -9,7 +9,7 @@ const gcode = 'G21 G90\nM4 S1000\nG1 F300\n' + 'X25\nY15\nX0\nY0\n'.repeat(5) + 
 export const firefox = ctx => exercise(ctx, false);
 export const files = ctx => exercise(ctx, true);
 
-async function exercise({ page, button, state, canvas, resetEverything }, testUploads) {
+async function exercise({ page, button, state, canvas, resetEverything, id }, testUploads) {
   const job = page.locator('.laser-path');
   const primary = page.locator('.laser-run .primary');
   const parts = button('Parts · 1');
@@ -56,7 +56,8 @@ async function exercise({ page, button, state, canvas, resetEverything }, testUp
     if (await work.getAttribute('aria-pressed') !== 'true') await work.click();
     const { x, y, width, height } = await canvas.boundingBox();
     const cx = x + width / 2, cy = y + height / 2;
-    const tip = page.locator('.part-tip').filter({ hasText: 'Drag to move' });
+    // Both the stock and the loose part advertise "Drag to move".
+    const tip = page.locator('.part-tip strong').filter({ hasText: /Disc 1$/i });
     const grip = page.locator('.part-grip');
     const target = cx + height * .36;
     await page.mouse.move(cx, cy);
@@ -70,14 +71,23 @@ async function exercise({ page, button, state, canvas, resetEverything }, testUp
       await grip.waitFor();
       await page.waitForFunction(x => {
         const marker = document.querySelector('.part-grip');
-        return marker && !marker.hidden && marker.getBoundingClientRect().left > x;
-      }, cx + height * .31);
+        if (!marker || marker.hidden) return false;
+        const box = marker.getBoundingClientRect();
+        return Math.abs(box.left + box.width / 2 - x) < 3;
+      }, target);
     } finally {
       await page.mouse.up();
     }
     await page.locator('.run-panel .undo:enabled').waitFor();
     assert.equal(await page.locator('.part-actions').count(), 0, 'dragging must not open inspection');
-    // Pick again beyond the former 73 mm radius, after the disc drops.
+    // Undo unlocks on release while the disc is still falling. Wait for
+    // the settled save beyond the original 73 mm radius before re-picking.
+    await page.waitForFunction(id => {
+      const saved = JSON.parse(sessionStorage.getItem('usefularts:shop:v1:' + id));
+      const disc = saved?.snapshot?.parts[0];
+      return disc?.position[0] > 73 && disc.velocity.every(v => v === 0)
+        && Object.values(disc.spin).every(v => v === 0);
+    }, id);
     await page.mouse.move(cx, cy);
     await tip.waitFor({ state: 'hidden' });
     await page.mouse.move(target, cy);
