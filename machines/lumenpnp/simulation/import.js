@@ -1,7 +1,7 @@
-import { lanes, pulseBoard, pulseFiducials } from './pulse.js';
+import { lanes, nozzleAngle, packageType, pulseBoard, pulseFiducials, pulsePlacements } from './pulse.js';
 
 export const maxFileSize = 64 * 1024;
-const maxParts = 40;
+const maxParts = pulsePlacements.length;
 const columns = ['Ref', 'Val', 'Package', 'PosX', 'PosY', 'Rot', 'Side'];
 const groupKey = ({ footprint, value }) => JSON.stringify([footprint, value]);
 
@@ -35,12 +35,19 @@ function csv(text) {
   return rows;
 }
 
-function suggest({ footprint, ref }) {
+function suggest({ footprint, ref, value }) {
   const name = footprint.split(':').pop().toUpperCase();
   if (/^SOIC[-_]?8(?!\d)/.test(name)) return 'ic';
   if (/^SOT[-_]?23(?:$|_|-3(?:$|_))/.test(name)) return 'transistor';
   if (/^(?:D_)?SOD[-_]?123(?!\d)/.test(name)) return 'diode';
-  if (/^(?:R_)?0603(?:$|_)/.test(name)) return 'resistor';
+  if (/^(?:R_)?0603(?:$|_)/.test(name)) {
+    // Use the two timing reels for matching values, including 680K0 and 1M0.
+    const ohms = Number(value.replace(/\s/g, '').replace(/(?:Ω|ohms?|R)$/i, '')
+      .replace(/[kK]0*$/, 'e3').replace(/(?:M|[Mm]eg)0*$/, 'e6'));
+    if (ohms === 680e3) return 'r680k';
+    if (ohms === 1e6) return 'r1m';
+    return 'resistor';
+  }
   if (/^LED_0805(?:$|_)/.test(name)) return 'led';
   if (/^C_0805(?:$|_)/.test(name)) return 'capacitor';
   if (/^0805(?:$|_)/.test(name)) {
@@ -67,7 +74,7 @@ function checkPart(p, refs) {
 
 function checkCount(parts) {
   if (!Array.isArray(parts) || !parts.length || parts.length > maxParts) {
-    throw Error('Choose a CSV with 1–40 top-side parts.');
+    throw Error('Choose a CSV with 1–' + maxParts + ' top-side parts.');
   }
 }
 
@@ -101,9 +108,10 @@ export function importJob(rows, mapping = {}, name = 'Placements.csv') {
     return pulseBoard[key] - (Math.min(...values) + Math.max(...values)) / 2;
   }
   const dx = offset('x'), dy = offset('y');
-  return validateImport({ name, placements: rows.map(p => ({
-    ...p, x: p.x + dx, y: p.y + dy, type: mapping[p.group] ?? p.suggested,
-  })) });
+  return validateImport({ name, placements: rows.map(p => {
+    const type = mapping[p.group] ?? p.suggested;
+    return { ...p, x: p.x + dx, y: p.y + dy, type, angle: nozzleAngle(type, p.angle) };
+  }) });
 }
 
 // Project both package rectangles onto the axes of each one. Testing all
@@ -142,8 +150,9 @@ export function validateImport(job) {
     const lane = lanes.find(l => l.type === type);
     if (!lane) throw Error('Choose a feeder for ' + ref + '.');
     const expected = suggest(p);
-    if (expected && expected !== type) {
-      throw Error(ref + ' needs slot ' + lanes.find(l => l.type === expected).slot + ' for ' + footprint + '.');
+    if (expected && packageType(expected) !== packageType(type)) {
+      const compatible = lanes.filter(l => packageType(l.type) === packageType(expected));
+      throw Error(ref + ' needs slot ' + compatible.map(l => l.slot).join(' or ') + ' for ' + footprint + '.');
     }
     const group = groupKey(p);
     const prev = slots.get(type);

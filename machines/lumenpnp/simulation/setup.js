@@ -24,9 +24,12 @@ export function importedBoard(job) {
   return { ...boards.pulse, id: 'custom', label: job.name, placements: job.placements, pockets, lanes: assigned };
 }
 
+function newReels() {
+  return Object.fromEntries(lanes.map(({ type }) => [type, { loaded: type, fault: '', skipped: 0 }]));
+}
+
 export function emptySetup() {
-  return { registration: defaultRegistration(), reels: Object.fromEntries(lanes.map(({ type }) =>
-    [type, { loaded: type, fault: '', skipped: 0 }])) };
+  return { registration: defaultRegistration(), reels: newReels() };
 }
 
 // Use a rigid transform for placement coordinates. A registration never
@@ -37,11 +40,13 @@ export function correctedBoard(board, { correction }) {
   return { ...board, fiducials: board.fiducials.map(correct), placements: board.placements.map(correct) };
 }
 
-function readReels(saved) {
-  const reels = {};
-  for (const { type } of lanes) {
+// Rev B adds two timing resistor reels after the original six. Start those
+// at the pick window for older setups, including Undo and recovery snapshots.
+function readReels(saved, available) {
+  const reels = newReels();
+  for (const { type } of available) {
     const reel = saved?.[type];
-    if (!reel || !lanes.some(l => l.type === reel.loaded) ||
+    if (!reel || !available.some(l => l.type === reel.loaded) ||
         !['', 'empty', 'miss'].includes(reel.fault) || reel.loaded !== type && reel.fault ||
         !Number.isSafeInteger(reel.skipped) || reel.skipped < 0) {
       throw Error('Invalid LumenPnP feeder');
@@ -51,12 +56,31 @@ function readReels(saved) {
   return reels;
 }
 
-function readSetup(saved) {
+function readSetup(saved, available) {
   if (!validRegistration(saved?.registration)) throw Error('Invalid LumenPnP registration');
-  return { registration: structuredClone(saved.registration), reels: readReels(saved.reels) };
+  return { registration: structuredClone(saved.registration), reels: readReels(saved.reels, available) };
+}
+
+// Both earlier boards parked after R12. The illustrative one also had
+// different target positions, so its moves need the original durations.
+const revA = { ...boards.pulse, placements: boards.pulse.placements.slice(0, 40), lanes: lanes.slice(0, 6) };
+export function originalPulse(revision) {
+  if (revision === 'A') return revA;
+  const { board, placements } = revA;
+  const old = {
+    C1: [-12, 0], C2: [12, 0], C3: [-7, 9], C4: [-7, -9], C5: [7, 9], C6: [7, -9],
+    Q1: [-33, 17], Q2: [-33, -17], Q3: [33, 17], Q4: [33, -17],
+    D1: [-33, 6], D2: [-33, -6], D3: [33, 6], D4: [33, -6],
+  };
+  return { ...revA, placements: placements.map(p => {
+    const pos = old[p.ref];
+    return pos ? { ...p, x: board.x + pos[0], y: board.y + pos[1] } : p;
+  }) };
 }
 
 export function restoreBoards(saved) {
+  if (![undefined, 'A', 'B'].includes(saved.pulseRevision)) throw Error('Invalid LumenPnP revision');
+  const pulse = saved.pulseRevision === 'B' ? boards.pulse : revA;
   const imported = saved.version === 4 && saved.imported ? validateImport(saved.imported) : null;
   const fixtures = { ...boards, custom: imported && importedBoard(imported) };
   /** @type {Record<string, ReturnType<typeof emptySetup>>} */
@@ -68,7 +92,8 @@ export function restoreBoards(saved) {
       ? id === 'practice' ? saved : { placed: 0, history: [] }
       : saved.materials?.[id];
     const material = id === 'custom' && saved.version < 4 ? { placed: 0, history: [] } : savedMaterial;
-    const valid = n => Number.isInteger(n) && n >= 0 && n <= (fixtures[id]?.placements.length ?? 0);
+    const limit = id === 'pulse' ? pulse.placements.length : fixtures[id]?.placements.length ?? 0;
+    const valid = n => Number.isInteger(n) && n >= 0 && n <= limit;
     if (!material || !valid(material.placed) || !Array.isArray(material.history) ||
         !fixtures[id] && material.history.length)
       throw Error('Invalid LumenPnP inventory');
@@ -76,16 +101,16 @@ export function restoreBoards(saved) {
       if (valid(entry)) return entry;
       if (saved.version !== 4 || id === 'practice' || !valid(entry?.placed))
         throw Error('Invalid LumenPnP inventory');
-      return { placed: entry.placed, reels: readReels(entry.reels) };
+      return { placed: entry.placed, reels: readReels(entry.reels, pulse.lanes) };
     });
     materials[id] = { placed: material.placed, history };
-    setups[id] = saved.version === 4 ? readSetup(saved.setups?.[id]) : emptySetup();
+    setups[id] = saved.version === 4 ? readSetup(saved.setups?.[id], pulse.lanes) : emptySetup();
   }
   const mounted = saved.version === 4 ? saved.mounted : 'pulse';
   if (mounted !== 'pulse' && !(mounted === 'custom' && imported) ||
       saved.boardId && saved.boardId !== 'practice' && mounted !== saved.boardId)
     throw Error('Invalid LumenPnP fixture');
-  const beforeRecovery = saved.version === 4 && saved.beforeRecovery ? readReels(saved.beforeRecovery) : null;
+  const beforeRecovery = saved.version === 4 && saved.beforeRecovery ? readReels(saved.beforeRecovery, pulse.lanes) : null;
   if (beforeRecovery && (!saved.locked || saved.boardId === 'practice')) throw Error('Invalid LumenPnP recovery');
   return { imported, fixtures, setups, materials, mounted, beforeRecovery };
 }

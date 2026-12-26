@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { SimulationClock } from '../../../engine/simulation/clock.js';
 import spec from '../simulation/definition.js';
 import { boards } from '../simulation/boards.js';
 import {
@@ -20,6 +21,41 @@ function step(model) {
   assert.ok(!model.busy);
   assert.equal(model.z, travelZ);
 }
+
+test('The completed Pulse board previews two independent timers at 1× and respects workshop pause', () => {
+  const model = machine(), clock = new SimulationClock(model);
+  const leds = () => Array.from({ length: 12 }, (_, i) => i + 1).filter(n => model.lit('LED' + n));
+  model.selectBoard('pulse');
+  model.toggleTest();
+  assert.ok(!model.testing && !model.busy);
+  clock.speed = 20;
+  model.toggle();
+  model.advance(100);
+  const complete = model.snapshot();
+  model.toggleTest();
+  assert.ok(model.busy && model.testing && !model.running);
+  assert.equal(leds().length, 12);
+  for (const t of [0, 250, 500]) clock.tick(t);
+  assert.deepEqual(leds(), [2, 3, 4, 8, 9, 10]);
+  clock.pause();
+  clock.tick(2000);
+  clock.resume();
+  clock.tick(2500);
+  assert.deepEqual(leds(), [2, 3, 4, 8, 9, 10]);
+  clock.tick(2750);
+  assert.deepEqual(leds(), []);
+  clock.tick(3000);
+  assert.deepEqual(leds(), [1, 5, 6, 7, 11, 12]);
+  assert.deepEqual(model.snapshot(), complete);
+  model.selectBoard('practice');
+  assert.ok(!model.testing && !model.busy);
+  model.selectBoard('pulse');
+  model.toggleTest();
+  model.reset();
+  assert.ok(model.complete && !model.testing);
+  model.toggleTest();
+  assert.ok(model.undo() && !model.testing && !model.placed);
+});
 
 test('Desktop feeds start visible and remain independent of playback', () => {
   const model = machine();
@@ -453,11 +489,14 @@ test('invalid saved travel, inventory and job times cannot start a run', () => {
   const model = machine();
   const snapshot = model.snapshot();
   const { practice, pulse } = snapshot.materials;
+  const invalidReel = structuredClone(snapshot.setups);
+  delete invalidReel.pulse.reels.r1m;
   for (const invalid of [
+    { setups: invalidReel }, { pulseRevision: 'unknown' },
     { x: -1 }, { y: '50' }, { timeScale: 0 }, { boardId: '__proto__' }, { boardId: ['pulse'] },
-    { materials: { practice } }, { materials: { pulse, practice: { ...practice, placed: 15 } } },
-    { materials: { practice, pulse: { ...pulse, history: [-1] } } },
-    { materials: { practice, pulse: { ...pulse, placed: 41 } } },
+    { materials: { practice } }, { materials: { ...snapshot.materials, practice: { ...practice, placed: 15 } } },
+    { materials: { ...snapshot.materials, pulse: { ...pulse, history: [-1] } } },
+    { materials: { ...snapshot.materials, pulse: { ...pulse, placed: 43 } } },
     { locked: true, elapsed: model.remaining + 1 }, { locked: false, elapsed: .01 },
   ]) {
     assert.throws(() => model.restore({ ...snapshot, ...invalid }), /Invalid LumenPnP/);
@@ -498,6 +537,40 @@ test('A v2 Pulse save migrates the second driver pickup from the old strip to th
   assert.equal(model.feedDistance('capacitor'), 8);
 });
 
+test('A six-reel save keeps its custom job and finishes Pulse with only R13 and R14', () => {
+  const model = machine();
+  model.loadImport({ name: 'timer.csv', placements: [
+    { ref: 'R1', value: '680k', footprint: 'R_0603', type: 'resistor', x: 97, y: 257, angle: 0 },
+  ] });
+  model.nextPick();
+  model.advance(100);
+  const saved = model.snapshot();
+  saved.pulseRevision = 'A';
+  for (const { reels } of Object.values(saved.setups)) {
+    delete reels.r680k;
+    delete reels.r1m;
+  }
+  saved.materials.pulse = { placed: 40, history: [{ placed: 0, reels: saved.setups.pulse.reels }] };
+  const copy = machine();
+  copy.restore(saved);
+  assert.deepEqual(copy.held, [0, null]);
+  assert.equal(copy.feedDistance('resistor'), 4);
+  copy.toggle();
+  copy.advance(100);
+  assert.ok(copy.complete && copy.selectBoard('pulse'));
+  assert.equal(copy.placed, 40);
+  assert.ok(!copy.complete);
+  assert.deepEqual(copy.board.placements.slice(copy.placed).map(p => p.ref), ['R13', 'R14']);
+  assert.equal(copy.feedDistance('resistor'), 48);
+  copy.toggle();
+  copy.advance(100);
+  assert.equal(copy.placed, 42);
+  for (const type of ['r680k', 'r1m']) assert.equal(copy.feedDistance(type), 4);
+  assert.ok(copy.undo() && copy.placed === 40);
+  assert.ok(copy.undo() && copy.placed === 0);
+  for (const type of ['r680k', 'r1m']) assert.equal(copy.feedDistance(type), 0);
+});
+
 test('board selection, material resets and Undo preserve the other mounted board', () => {
   const model = machine();
   model.toggle();
@@ -506,7 +579,7 @@ test('board selection, material resets and Undo preserve the other mounted board
   assert.equal(model.selectBoard('constructor'), false);
   assert.ok(model.selectBoard('pulse'));
   assert.equal(model.board, boards.pulse);
-  assert.equal(model.board.placements.length, 40);
+  assert.equal(model.board.placements.length, 42);
   assert.equal(model.progress, 0);
   assert.ok(!model.complete && !model.canUndo);
   at(model, park);
@@ -530,7 +603,7 @@ test('board selection, material resets and Undo preserve the other mounted board
   reopened.resetMaterial();
   assert.equal(reopened.placed, 0);
   reopened.selectBoard('pulse');
-  assert.equal(reopened.progress, 1 / 40);
+  assert.equal(reopened.progress, 1 / 42);
   reopened.nextAlignment();
   reopened.advance(100);
   assert.deepEqual(reopened.held, [null, 1]);

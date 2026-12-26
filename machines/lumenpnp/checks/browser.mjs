@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { unzipSync } from 'three/addons/libs/fflate.module.js';
 
 export const sections = ['Job', 'Setup', 'Material', 'Tool', 'Axes'];
 
@@ -127,7 +128,7 @@ async function inspectPulse({ page, button, state, speed, progress, advancePast 
   assert.equal(await button('2×').getAttribute('aria-pressed'), 'true', 'lenses zoom independently');
   await button('Back').click();
   await button('Feeders').click();
-  for (const [view, mm, count] of [['Pick window', 8, 39], ['Reels', 4, 38]]) {
+  for (const [view, mm, count] of [['Pick window', 8, 41], ['Reels', 4, 40]]) {
     await button(view).click();
     const before = await progress();
     await button('Next pick').click();
@@ -139,7 +140,7 @@ async function inspectPulse({ page, button, state, speed, progress, advancePast 
   }
   await button('Up camera').click();
   const target = page.getByLabel('Camera target');
-  for (const [part, zoom] of [['N1 · U1 · 90°', '2×'], ['N2 · C1 · 90°', '4×']]) {
+  for (const [part, zoom] of [['N1 · U1 · 90°', '2×'], ['N2 · C1 · -90°', '4×']]) {
     const before = await progress();
     await button('Next alignment').click();
     await advancePast(before);
@@ -194,14 +195,19 @@ export async function operation(ctx) {
   await inspectPulse(ctx);
   await primary.click();
   await state('complete');
-  assert.equal(await count(), 40);
+  assert.equal(await count(), 42);
   assert.equal(await page.getByLabel('Parts in feeders').textContent(), '0 left');
+  await button('Run LED test').click();
+  await page.locator('[data-lit]').first().waitFor();
+  await button('Stop test').click();
+  await button('Run LED test').waitFor();
+  assert.equal(await page.locator('[data-lit]').count(), 0);
   await button('Practice').click();
   await state('ready');
   assert.equal(await count(), 0);
   await button('Pulse 12').click();
   await state('complete');
-  assert.equal(await count(), 40);
+  assert.equal(await count(), 42);
 }
 
 export async function files({ page, button, state, speed }) {
@@ -247,6 +253,17 @@ export async function files({ page, button, state, speed }) {
   await state('complete');
   assert.equal(await page.locator('[data-part="placed"]').count(), 8);
   assert.equal(await stock.textContent(), '0 left');
+
+  await button('Pulse 12').click();
+  const [project] = await Promise.all([
+    page.waitForEvent('download'), page.getByRole('link', { name: /Download KiCad ZIP/ }).click(),
+  ]);
+  assert.equal(project.suggestedFilename(), 'pulse-12.zip');
+  const files = unzipSync(await readFile(await project.path()));
+  for (const name of ['pulse-12.kicad_pro', 'pulse-12.kicad_sch', 'pulse-12.kicad_pcb', 'pulse-12-top.csv', 'BOM.csv']) {
+    const source = await readFile(new URL('../hardware/pulse-12/' + name, import.meta.url));
+    assert.deepEqual(Buffer.from(files['pulse-12/' + name]), source);
+  }
 }
 
 export async function firefox(ctx) {

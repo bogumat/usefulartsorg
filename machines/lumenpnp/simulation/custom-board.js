@@ -3,7 +3,7 @@ import {
   BoxGeometry, CanvasTexture, CylinderGeometry, Group, Mesh, MeshStandardMaterial,
   PlaneGeometry, SRGBColorSpace, mergeGeometries,
 } from '../../../engine/rendering/three.js';
-import { lanes, pulseBoard, pulseFiducials, pulsePlacements } from './pulse.js';
+import { lanes, packageType, pulseBoard, pulseFiducials, pulsePlacements } from './pulse.js';
 
 const { width, depth } = pulseBoard;
 const mask = '#512b83';
@@ -44,7 +44,7 @@ function combine(pieces) {
 function plating(sites) {
   const pieces = discs(.58);
   for (const { x, z, angle, type } of sites) {
-    for (const [u, v, w, d] of pads[type]) {
+    for (const [u, v, w, d] of pads[packageType(type)]) {
       const pad = new BoxGeometry(w, .07, d).translate(u, -.035, v).rotateY(angle).translate(x, 0, z);
       // A package may be flush with the edge even when its pads extend past it.
       const pos = pad.attributes.position;
@@ -127,6 +127,7 @@ export function customBoard(node, job) {
   // share a mesh with Pulse's vias, so rebuild the targets below.
   const hardware = ['Graphite nylon', 'Machined steel', 'Bright alloy', 'Red PETG'];
   for (const child of template.children) {
+    if (child.name === 'PulseHandParts') continue;
     const copy = child.clone();
     let keep = false;
     copy.traverse(obj => {

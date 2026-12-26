@@ -32,7 +32,7 @@ const spec = {
       Nozzles: { angles: [7, 26], node: 'Head', target: [0, 91, 65], frame: [94, 61], follow: true },
       PCB: m => fixtures[m.boardId !== 'practice' ? 'Pulse PCB' : 'Practice PCB'],
       Strip: fixtures['Practice strip'],
-      Feeders: { angles: [6, 46], node: 'PulseFeeder', target: [bankX, 4, 27], frame: [110, 99] },
+      Feeders: { angles: [6, 46], node: 'PulseFeeder', target: [bankX, 4, 27], frame: [143, 99] },
       'Pick window': { angles: [-14, 41], node: 'PickWindow', target: [0, 4, 2], frame: [32, 23], follow: true },
       Reels: { angles: [59, 29], target: [bankX, reelCentre.y, reelCentre.z - 77], frame: [464, 255] },
       Vision: { angles: [-16, 28], node: 'BottomCamera', offset: [0, 13, 0], frame: [85, 59] },

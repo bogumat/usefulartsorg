@@ -1,6 +1,7 @@
 import { ControlSection } from '../../../engine/ui/control-section.jsx';
 import { boards } from '../simulation/boards.js';
 import { isFeederView, ReelSetup } from './feeders.jsx';
+import pulseProject from '../hardware/pulse-12/archive.json?zip';
 
 function PracticeSite({ x, y, angle, name }) {
   const centre = x < 0 ? -13 : 13;
@@ -26,7 +27,7 @@ function MapView({ model, select }) {
       {placements.map(({ ref, x, y, angle, type }, i) => {
         const state = i < model.placed ? 'placed' : model.held.includes(i) ? 'held' : 'open';
         const point = { x: x - board.x, y: board.y - y, angle };
-        return <g key={ref} data-part={state}>
+        return <g key={ref} data-part={state} data-lit={model.testing && model.lit(ref) || undefined}>
           <title>{ref}</title>
           {mixed ? <PulseSite {...point} lane={lanes.find(l => l.type === type)}/>
             : <PracticeSite {...point} name={ref}/>}
@@ -70,6 +71,10 @@ export function Job({ model, select, redraw, view }) {
     </div>
     <MapView {...{ model, select }}/>
     <div className="row pnp-key"><span>Open</span><span>Held</span><span>Placed</span></div>
+    {model.boardId === 'pulse' && <div className="pnp-project">
+      <a href={new URL(pulseProject, import.meta.url).href} download="pulse-12.zip">Download KiCad ZIP ↓</a>
+      <small>5 V prototype</small>
+    </div>}
   </ControlSection>;
 }
 

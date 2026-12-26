@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { importJob, maxFileSize, parsePlacements } from '../simulation/import.js';
-import { lanes, pulseBoard, pulseFiducials } from '../simulation/pulse.js';
+import { lanes, packageType, pulseBoard, pulseFiducials } from '../simulation/pulse.js';
 
 const packages = {
   resistor: 'R 0603', led: 'LED 0805', capacitor: 'C 0805', transistor: 'SOT-23', diode: 'SOD-123', ic: 'SOIC-8',
@@ -99,10 +99,10 @@ export function ImportJob({ model, redraw, select }) {
               setDraft({ ...draft, mapping: { ...draft.mapping, [group]: e.target.value } });
             }}>
             <option value="">Choose slot</option>
-            {lanes.map(lane => <option key={lane.type} value={lane.type}>{lane.slot} · {packages[lane.type]}</option>)}
+            {lanes.map(lane => <option key={lane.type} value={lane.type}>{lane.slot} · {packages[packageType(lane.type)]}</option>)}
           </select>
         </label>)}
-      {draft.groups.some(g => !g.suggested) && <small>For unknown packages, choose a substitute from the six simulated feeders.</small>}
+      {draft.groups.some(g => !g.suggested) && <small>Choose a substitute feeder for each unknown package.</small>}
       {job && <small>Centred on 90 × 74 mm. {model.imported && 'Loading replaces your previous CSV job.'}</small>}
     </>}
     {(error || problem) && <span role="alert">{error || problem}</span>}

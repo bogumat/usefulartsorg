@@ -29,7 +29,7 @@ export function FeederControls({ model, view, select, redraw }) {
           onClick={() => select(name)}>{label}</button>)}
       </div>
       <button className="primary" disabled={disabled} onClick={inspect}
-        title={!pulse ? model.locked ? 'Stop Practice first' : 'Use the six powered feeders'
+        title={!pulse ? model.locked ? 'Stop Practice first' : 'Use the eight powered feeders'
           : model.running ? 'Pause the job first' : 'Watch one pick and tape advance at 1×, then pause'}>
         {pulse ? 'Next pick' : model.mounted === 'custom' ? 'Select CSV' : 'Select Pulse 12'}
       </button>

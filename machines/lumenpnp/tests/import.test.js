@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFile } from 'node:fs/promises';
 import { importJob, parsePlacements, validateImport } from '../simulation/import.js';
-import { pulseBoard } from '../simulation/pulse.js';
+import { pulseBoard, pulsePlacements } from '../simulation/pulse.js';
 
 const header = 'Ref,Val,Package,PosX,PosY,Rot,Side';
 const parse = (...lines) => parsePlacements([header, ...lines].join('\n'));
@@ -12,8 +13,9 @@ test('KiCad placements preserve spacing, rotation and quoted values when centred
     'C1,100n,Capacitor_SMD:C_0805_2012Metric,135.5,-75,45,Front\r\n');
   const job = importJob(rows);
   const [u, c] = job.placements;
+  assert.equal(rows[0].angle, -90, 'the source angle is retained before conversion to the nozzle frame');
   assert.equal(u.value, 'Driver, "A"');
-  assert.deepEqual([u.type, c.type, u.angle, c.angle], ['ic', 'capacitor', -90, 45]);
+  assert.deepEqual([u.type, c.type, u.angle, c.angle], ['ic', 'capacitor', -180, 45]);
   assert.deepEqual([c.x - u.x, c.y - u.y], [12, -5]);
   assert.deepEqual([(u.x + c.x) / 2, (u.y + c.y) / 2], [pulseBoard.x, pulseBoard.y]);
   assert.deepEqual(validateImport(JSON.parse(JSON.stringify(job))), job);
@@ -43,4 +45,25 @@ test('CSV and restored jobs reject ambiguous rows, unsupported sides and unreach
   const saved = pair(12, 12);
   saved.placements[0].angle = NaN;
   assert.throws(() => validateImport(saved), /Invalid position/);
+});
+
+test('0603 values select separate reels and old jobs can keep their original slot', () => {
+  const rows = parse('R1,330R,R_0603,0,0,0,top', 'R2,680 kΩ,R_0603,3,0,0,top', 'R3,1M0,R_0603,6,0,0,top');
+  const job = importJob(rows);
+  assert.deepEqual(job.placements.map(p => p.type), ['resistor', 'r680k', 'r1m']);
+  const legacy = { name: job.name, placements: [{ ...job.placements[1], type: 'resistor' }] };
+  assert.deepEqual(validateImport(legacy), legacy);
+});
+
+test('The downloadable KiCad job lands all 42 parts in the built-in board’s nozzle frame', async () => {
+  const file = new URL('../hardware/pulse-12/pulse-12-top.csv', import.meta.url);
+  const rows = parsePlacements(await readFile(file, 'utf8'));
+  const job = importJob(rows);
+  assert.equal(job.placements.length, pulsePlacements.length);
+  for (const target of pulsePlacements) {
+    const p = job.placements.find(item => item.ref === target.ref);
+    assert.equal(p?.type, target.type, target.ref);
+    assert.ok(Math.hypot(p.x - target.x, p.y - target.y) < .000002, target.ref);
+    assert.equal(p.angle, target.angle, target.ref);
+  }
 });

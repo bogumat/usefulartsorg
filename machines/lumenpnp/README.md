@@ -2,20 +2,20 @@
 
 Two taped boards start clamped under a homed and calibrated head. Select
 **Practice** for a two-digit pattern of 14 identical resistors or **Pulse 12**
-for a 40-part LED ring. You can also [load your own placements](#import-kicad-placements)
+for a 42-part LED ring. You can also [load your own placements](#import-kicad-placements)
 on the Pulse fixture. All jobs run in the browser. No OpenPnP installation
 or connection to a machine is needed.
 
 ## Watch a powered feeder
 
 Choose **Pulse 12 → Feeders → Pick window → Next pick**. After the
-fiducial check, N1 lifts driver U1 from slot 21. Watch U2 move 8 mm into
+fiducial check, N1 lifts timer U1 from slot 21. Watch U2 move 8 mm into
 the same window between the red pointers. The job pauses there. Choose
 **Next pick** again to follow N2 to capacitor C1 in slot 18. Its tape
 advances 4 mm. Travel uses the selected speed. **Next pick** shows the
 descent, lift and feed at 1× even when time-lapse is selected.
 
-**Bank** shows all six windows and the outgoing empty pockets. **Reels**
+**Bank** shows all eight windows and the outgoing empty pockets. **Reels**
 shows the supply path. The red mark on each flange turns with the reel.
 The readout measures travel for one pick. **Resume** continues the job
 at the selected speed. On Practice, **Strip** shows the stationary tape.
@@ -52,7 +52,7 @@ In [the local workshop](http://127.0.0.1:8000/machine.html?id=lumenpnp)
 choose **Pulse 12**, **Up camera**, then **Next alignment**. The job
 checks three fiducials, picks U1 and C1, moves U1 over the lens and
 pauses after turning it 90°. Look for four leads on each side of the
-driver. Choose **Next alignment** again to see C1 on the other nozzle.
+timer. Choose **Next alignment** again to see C1 on the other nozzle.
 Try 4× to inspect its metal ends. **Resume** runs continuously.
 
 **Up camera** renders the underside of the moving head and held parts from
@@ -64,23 +64,40 @@ at 20 mm distance and 1×. Magnification and lighting are illustrative.
 
 ## Pulse 12
 
-The blue 90 × 74 mm board uses six powered feeders on the front rail.
+The blue 90 × 74 mm board uses eight powered feeders on the front rail.
+**Download KiCad ZIP** below the Pulse 12 map includes the [Rev B circuit](hardware/pulse-12/README.md),
+editable schematic and routed PCB, [BOM](hardware/pulse-12/BOM.csv),
+OpenPnP position file and matching CSV. All 42 automatic placements use
+the top side. R13 and R14 finish the job on separate 0603 reels. Solder
+the power header or leads at J1 after reflow.
+
 Each row in **Material** counts down the parts allocated to this board
 at pickup. Package height determines contact at both ends of the transfer.
 
 | Slot | Part | Count | Tape width / pitch | Package height |
 | --- | --- | ---: | --- | ---: |
 | 16 | 330 Ω resistor, 0603 | 12 | 8 / 4 mm | 0.5 mm |
-| 17 | Amber LED, 0805 | 12 | 8 / 4 mm | 0.8 mm |
-| 18 | 100 nF capacitor, 0805 | 6 | 8 / 4 mm | 1.1 mm |
-| 19 | FET, SOT-23 | 4 | 8 / 4 mm | 1.1 mm |
-| 20 | Diode, SOD-123 | 4 | 8 / 4 mm | 1.25 mm |
-| 21 | Driver, SOIC-8 | 2 | 12 / 8 mm | 1.75 mm |
+| 17 | Amber LED, 0805 | 12 | 8 / 4 mm | 0.7 mm |
+| 18 | 1 µF capacitor, 0805 | 6 | 8 / 4 mm | 1.25 mm |
+| 19 | AO3400A, SOT-23 | 4 | 8 / 4 mm | 1.1 mm |
+| 20 | B5819W, SOD-123 | 4 | 8 / 4 mm | 1.25 mm |
+| 21 | TLC555CDR, SOIC-8 | 2 | 12 / 8 mm | 1.75 mm |
+| 22 | 680 kΩ resistor, 0603 | 1 | 8 / 4 mm | 0.5 mm |
+| 23 | 1 MΩ resistor, 0603 | 1 | 8 / 4 mm | 0.5 mm |
 
-From the initial pose the full job takes about 186 seconds at 1×. The
-head parks after 40 placements and all six counters reach zero. **PCB**
-shows the assembled board. The circuit, traces, dimensions and tip
-assignments are illustrative and have no electrical validation.
+From the initial pose the full job takes about 196 seconds at 1×. The
+head parks after 42 placements and all eight counters reach zero. **PCB**
+shows the placements. **Run LED test** connects J1 and previews
+the two independent blink rates in real time. Each TLC555 drives two
+opposite arcs. No firmware is required. **Stop test** returns to the SMT job.
+
+The prototype passed KiCad 10.0.8 ERC, DRC and schematic parity checks.
+[ngspice simulations](hardware/pulse-12/SOURCING.md) used TI's timer model
+and approximate loads. There has been no physical build or machine trial.
+Calibrate your feeders and verify nozzle selection, height and orientation
+on the actual parts. The SOIC and SOT-23 meshes sit a quarter turn from
+the KiCad footprint frame in their tape pockets. The displayed nozzle
+angles account for this.
 
 The real machine has [50 powered feeder positions](https://docs.opulo.io/feeders/1-overview/feeder-overview/).
 Each 8 or 12 mm powered feeder occupies one position. Wider 16 or 24 mm
@@ -118,7 +135,7 @@ kicad-cli pcb export pos --side front --format csv --units mm --smd-only --exclu
 ```
 
 - Include `Ref,Val,Package,PosX,PosY,Rot,Side` with unique references,
-  angles in degrees and 1–40 top-side parts. The file limit is 64 KiB.
+  angles in degrees and 1–42 top-side parts. The file limit is 64 KiB.
 - Each [powered slot](#pulse-12) takes one package and value combination.
   Slot 21 holds up to six SOIC-8 parts. Each other slot holds up to 12.
   Choose a simulated substitute for any unrecognised package.
@@ -227,7 +244,7 @@ guide the silhouette, finishes, belts, cable routing and controller.
 
 Pulse follows Opulo's [tape path](https://docs.opulo.io/feeders/6-loading-tape/loading-tape/)
 and uses a [fixed pick position](https://docs.opulo.io/feeders/7-setting-pick-position/setting-pick-position/)
-in each slot. The six 7-inch reels sit on an illustrative tabletop stand
+in each slot. The eight 7-inch reels sit on an illustrative tabletop stand
 to keep them in view. Opulo's [holder](https://www.opulo.io/products/reel-holder)
 mounts beneath the machine. The drive wheel advances one pitch over
 0.55 seconds after the tip lifts. The animated supply, peel gears and reel
@@ -244,7 +261,7 @@ uses known site coordinates and assumes adhesive holds each placement.
 Feeder faults occur only when selected. The registration tolerances,
 fault detection and recovery timing are illustrative.
 There is no image processing, vacuum sensing, collision solver, soldering
-or electrical simulation. Motion timing and instantaneous
+or live circuit solver. The light preview uses nominal RC periods. Motion timing and instantaneous
 manual positioning are illustrative. Do not use the simulation for calibration.
 
 ## Editing and checks
@@ -263,23 +280,31 @@ Edit [frame.mjs](geometry/frame.mjs) for stationary hardware,
 [work.mjs](geometry/work.mjs) for the practice fixture and optics.
 [pulse.mjs](geometry/pulse.mjs) builds the second board and its components.
 [feeders.mjs](geometry/feeders.mjs) and [reels.mjs](geometry/reels.mjs) build
-the powered bank and supply rack. [layout.js](simulation/layout.js) and [pulse.js](simulation/pulse.js)
+the powered bank and supply rack. [kicad.mjs](geometry/kicad.mjs) reads
+the checked-in KiCad 10 board during model generation. It uses the routed
+segments, vias, pad dimensions, drills and front legend. The mask, text
+orientation, pad corner rounding and package shapes are simplified.
+The underside ground fill is covered by the simulated mask.
+[layout.js](simulation/layout.js) and [pulse.js](simulation/pulse.js)
 drive the geometry and [job.js](simulation/job.js). The optical projection
 is in [vision.js](simulation/vision.js). [import.js](simulation/import.js)
 validates placements and [custom-board.js](simulation/custom-board.js)
 renders the imported layout. [registration.js](simulation/registration.js)
 fits measured marks and [recovery.js](simulation/recovery.js) handles
 interrupted picks.
-Rebuild the assets after changing dimensions. [Browser checks](checks/browser.mjs)
+Re-export the placement files, update the built-in pick sequence and
+rebuild the assets after layout changes. Keep the PCB linked to its
+schematic and rerun the [board checks](hardware/pulse-12/README.md#regenerate-the-outputs). [Browser checks](checks/browser.mjs)
 are discovered by `npm run validate`.
 
 ## Credits and permissions
 
 Workshop reconstruction by arnavgupta with Codex assistance. Opulo designed
 the LumenPnP. See [sources.json](sources.json) for the dimensional references.
-The meshes, poster, built-in boards and example CSV are original to this
-workshop. No external CAD meshes, photographs, OpenPnP configuration or
-factory job are distributed.
+The meshes, poster, circuit and examples are original to this workshop.
+The [Pulse 12 hardware terms](hardware/pulse-12/LICENSE.md) cover the build
+files and credit the standard KiCad libraries. External 3D models, photographs,
+vendor SPICE models and machine configuration files are excluded.
 Original software follows the repository [MIT licence](../../LICENSE.md).
 The generated assets and sample layouts are provided for the Useful Arts
 workshop under the separate [asset notice](../../NOTICE.md).
