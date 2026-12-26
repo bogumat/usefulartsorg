@@ -2,8 +2,9 @@
 
 Two taped boards start clamped under a homed and calibrated head. Select
 **Practice** for a two-digit pattern of 14 identical resistors or **Pulse 12**
-for a 40-part LED ring. Both jobs run entirely in the browser. No OpenPnP
-installation or connection to a machine is needed.
+for a 40-part LED ring. You can also [load your own placements](#import-kicad-placements)
+on the Pulse fixture. All jobs run in the browser. No OpenPnP installation
+or connection to a machine is needed.
 
 ## Watch a powered feeder
 
@@ -101,7 +102,68 @@ to advance one action at a time. At 1× the default run takes about 56 seconds.
 | 10–45 | Six further pairs complete the two seven-segment patterns. | Work or PCB |
 | 46 | The head parks at the back left. The strip is empty and 14 resistors remain on the PCB. | PCB |
 
-## Operating either board
+## Import KiCad placements
+
+With the job stopped, download **Setup → Example CSV**, then choose
+**Upload CSV** and select the file. Check the preview and feeder assignments,
+choose **Load board**, then **Start**. The example places eight components
+from six feeders on a violet board. Select **Pulse 12** to bring back
+the blue board with its previous progress.
+
+For your own board, export front-side SMD positions in millimetres with
+the [KiCad CLI](https://docs.kicad.org/master/en/cli/cli.html).
+
+```sh
+kicad-cli pcb export pos --side front --format csv --units mm --smd-only --exclude-dnp -o board.csv board.kicad_pcb
+```
+
+- Include `Ref,Val,Package,PosX,PosY,Rot,Side` with unique references,
+  angles in degrees and 1–40 top-side parts. The file limit is 64 KiB.
+- Each [powered slot](#pulse-12) takes one package and value combination.
+  Slot 21 holds up to six SOIC-8 parts. Each other slot holds up to 12.
+  Choose a simulated substitute for any unrecognised package.
+- The importer centres the placement origins on the 90 × 74 mm fixture
+  without scaling or mirroring. Rotated packages must fit, clear the three
+  fiducials and avoid each other. The workshop generates pads and labels.
+  The CSV supplies no board outline, traces or custom package geometry.
+
+The tab saves the loaded filename, placements and assignments locally.
+Loading another CSV replaces the previous imported job and its history.
+
+## Register an empty board
+
+1. With the job stopped and no components placed, choose **Setup → Register
+   board**. Try the initial offset of X +1.2 mm, Y −0.8 mm and +1°.
+   **Mount board** opens the down camera at the first nominal position.
+2. Tap the centre of the gold dot or nudge the camera in 0.05 mm steps.
+   Within 0.15 mm, choose **Record F1**. Repeat for **Record F2**. These
+   two readings determine the translation and rotation.
+3. Centre the last dot and choose **Check F3**. The independent check must
+   be within 0.20 mm. Compare the first part's error before and after
+   correction. Choose **Retry** if needed, then **Apply registration**.
+   Run the job to see the nozzles follow the corrected positions.
+
+The fixture accepts shifts of up to ±2 mm per axis and rotations of ±2°.
+The simulator also checks the measured correction against the mounted pose.
+**Cancel** restores the previous setup. **Register board → Automatic**
+returns to nominal alignment. Applying a registration clears that board's
+undo history.
+
+## Rehearse a feeder fault
+
+On a fresh **Pulse 12**, open **Material → Feeder setup**, choose slot 18
+and set **Next pick** to **Empty pocket**. Press **Start**. N1 holds U1
+while the job pauses above the empty C1 pocket. Choose **Inspect**, then
+**Advance tape**. The feeder skips 4 mm, N2 picks C1 and the job pauses
+with both parts held. **Resume** continues the job.
+
+Try **Missed pickup** to stop at contact. **Retry pick** lifts the nozzle and
+retries the same pocket. To simulate a wrong reel, choose a different
+**Loaded reel** before starting. **Load correct reel** resolves the mismatch
+before pickup. **Restore slot** clears a flagged slot while stopped. These
+exercises also work with the powered feeders used by an imported board.
+
+## Running and resetting a job
 
 Enable **Machine sound** in the top bar to hear the gantry motors, nozzle
 strokes, vacuum and powered feeders. The sound is synthesised from the
@@ -120,11 +182,12 @@ on the nozzles. Older single-board saves reopen on Practice with an
 empty Pulse 12. Older Pulse jobs resume at the equivalent stage on the
 new feeders. **Stop** rewinds the feed for any held parts and returns
 them to their pockets. Starting again checks the fiducials and skips
-populated sites. **Reset machine**
-also restores the starting pose and speed. **New board** or **Reset
-material** exchanges the selected board and refills its feeders. Finish or
-stop a job to switch boards. Each keeps its own progress and **Undo**
-history for placement runs and material resets.
+populated sites. **Reset machine** also restores the starting pose and speed.
+**New board** or **Reset material** exchanges the selected board and refills
+its feeders. Finish or stop a job to switch boards. Each keeps its own
+progress and **Undo** history for placement runs and material resets.
+Undoing a run also restores the previous reel assignments, skipped
+pockets and any faults you had selected.
 
 ## Geometry and coordinates
 
@@ -176,8 +239,10 @@ Practice follows Opulo's [board](https://docs.opulo.io/openpnp/v4-2/validation/b
 [strip feeder](https://docs.opulo.io/openpnp/v4-2/validation/feeder-validation/)
 and [job validation](https://docs.opulo.io/openpnp/v4-2/validation/job-validation/)
 workflow. N1 carries an N08 tip and N2 an N045. The fixed practice strip
-presents successive pockets 4 mm apart towards the operator. Both jobs
-assume all sites are known, all picks succeed and adhesive holds each placement.
+presents successive pockets 4 mm apart towards the operator. The simulator
+uses known site coordinates and assumes adhesive holds each placement.
+Feeder faults occur only when selected. The registration tolerances,
+fault detection and recovery timing are illustrative.
 There is no image processing, vacuum sensing, collision solver, soldering
 or electrical simulation. Motion timing and instantaneous
 manual positioning are illustrative. Do not use the simulation for calibration.
@@ -200,7 +265,11 @@ Edit [frame.mjs](geometry/frame.mjs) for stationary hardware,
 [feeders.mjs](geometry/feeders.mjs) and [reels.mjs](geometry/reels.mjs) build
 the powered bank and supply rack. [layout.js](simulation/layout.js) and [pulse.js](simulation/pulse.js)
 drive the geometry and [job.js](simulation/job.js). The optical projection
-is in [vision.js](simulation/vision.js).
+is in [vision.js](simulation/vision.js). [import.js](simulation/import.js)
+validates placements and [custom-board.js](simulation/custom-board.js)
+renders the imported layout. [registration.js](simulation/registration.js)
+fits measured marks and [recovery.js](simulation/recovery.js) handles
+interrupted picks.
 Rebuild the assets after changing dimensions. [Browser checks](checks/browser.mjs)
 are discovered by `npm run validate`.
 
@@ -208,8 +277,9 @@ are discovered by `npm run validate`.
 
 Workshop reconstruction by arnavgupta with Codex assistance. Opulo designed
 the LumenPnP. See [sources.json](sources.json) for the dimensional references.
-All meshes, the poster and both layouts are generated here. No external
-CAD meshes, photographs, OpenPnP configuration or factory job are distributed.
+The meshes, poster, built-in boards and example CSV are original to this
+workshop. No external CAD meshes, photographs, OpenPnP configuration or
+factory job are distributed.
 Original software follows the repository [MIT licence](../../LICENSE.md).
 The generated assets and sample layouts are provided for the Useful Arts
 workshop under the separate [asset notice](../../NOTICE.md).

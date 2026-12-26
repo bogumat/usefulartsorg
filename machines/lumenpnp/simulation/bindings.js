@@ -4,7 +4,9 @@ import { Object3D } from '../../../engine/rendering/three.js';
 import { carriers, poseChain } from './chains.js';
 import { boardZ, height, nozzles, stripZ, travelZ, worldX, worldZ } from './layout.js';
 import { boards } from './boards.js';
-import { driveRadius, peelRadius, reelRadius, lanes, pulsePockets } from './pulse.js';
+import { driveRadius, peelRadius, reelRadius, lanes, pulsePlacements } from './pulse.js';
+import { customBoard } from './custom-board.js';
+import { transform } from './registration.js';
 import { cameras } from './vision.js';
 
 const radians = degrees => degrees * Math.PI / 180;
@@ -32,13 +34,60 @@ export function bind(scene, model) {
     upper: node('UpperPeel' + i), lower: node('LowerPeel' + i), supply: node('Supply' + i),
   }));
   const tips = nozzles.map((_, i) => ({ slide: node('Slide' + (i + 1)), shaft: node('N' + (i + 1)) }));
-  const parts = Object.values(boards).flatMap(({ id, placements, pockets, lanes }) =>
-    placements.map((site, index) => ({
-      id, index, site, pocket: pockets[index],
-      tape: id === 'pulse' ? feeds.find(f => f.type === site.type).tape : null,
-      part: node((id === 'pulse' ? 'Pulse' : '') + site.ref),
-      thickness: lanes.find(lane => lane.type === site.type).height,
-    })));
+  const practice = node('Board'), pulse = node('PulseBoard');
+  const practiceParts = boards.practice.placements.map(p => node(p.ref));
+  const pulseParts = pulsePlacements.map(p => node('Pulse' + p.ref));
+  let imported = null, custom;
+  function swapFixture() {
+    if (imported === model.imported) return;
+    if (custom) {
+      targets.delete(custom.board);
+      custom.board.removeFromParent();
+      for (const part of custom.parts) part.removeFromParent();
+      custom.dispose();
+    }
+    imported = model.imported;
+    custom = imported && customBoard(node, imported);
+    if (custom) {
+      base.add(custom.board);
+      station(custom.board, imported.name, 'Pulse PCB');
+    }
+  }
+
+  function mountBoard(group, id, parts) {
+    const { board, placements, pockets, lanes } = model.fixtures[id];
+    const { mount, correction } = model.setups[id].registration;
+    group.position.x = worldX(board.x + mount.x) * mm;
+    group.position.z = worldZ(board.y + mount.y) * mm;
+    group.rotation.y = radians(mount.angle);
+    const count = model.countFor(id);
+    parts.forEach((part, index) => {
+      part.visible = group.visible;
+      if (!part.visible) return;
+      const site = placements[index], pocket = pockets[index];
+      const held = model.boardId === id ? model.held.indexOf(index) : -1;
+      const placed = index < count;
+      const lane = lanes.find(l => l.type === site.type);
+      if (held !== -1) {
+        const { shaft } = tips[held];
+        if (part.parent !== shaft) shaft.add(part);
+        part.position.set(0, -lane.height * mm, 0);
+        part.rotation.y = 0;
+      } else if (id !== 'practice' && !placed) {
+        const { tape } = feeds.find(f => f.type === site.type);
+        const reel = model.reels[site.type];
+        const gap = reel.fault === 'empty' ? lane.pitch : 0;
+        if (part.parent !== tape) tape.add(part);
+        part.position.set(.5 * mm, 0, (pocket.offset + gap) * mm);
+        part.rotation.y = 0;
+      } else {
+        if (part.parent !== base) base.add(part);
+        const p = placed ? transform(site, board, correction) : pocket;
+        part.position.set(worldX(p.x) * mm, height(placed ? boardZ : stripZ) * mm, worldZ(p.y) * mm);
+        part.rotation.y = placed ? radians(p.angle) : 0;
+      }
+    });
+  }
   const chains = carriers.map(({ axis, count, radius }) => ({
     axis, radius, links: Array.from({ length: count }, (_, i) => node(axis + 'Link' + i)),
   }));
@@ -56,41 +105,29 @@ export function bind(scene, model) {
       slide.position.y = height(i === 0 ? model.z : 2 * travelZ - model.z) * mm;
       shaft.rotation.y = radians(model.angles[i]);
     });
-    // All of a feeder's moving elements share one linear distance. Only
-    // the repeating pattern on the straight supply span wraps by pitch.
-    pickWindow.position.x = worldX(pulsePockets[model.pickIndex].x) * mm;
+    // After each gap clears, rebase the repeating carrier and its parts
+    // together by one pitch. Keep full travel on the reel and gears.
+    swapFixture();
+    pulse.visible = model.mounted === 'pulse';
+    mountBoard(practice, 'practice', practiceParts);
+    mountBoard(pulse, 'pulse', pulseParts);
+    if (custom) {
+      custom.board.visible = !pulse.visible;
+      mountBoard(custom.board, 'custom', custom.parts);
+    }
+    pickWindow.position.x = worldX(model.bank.pockets[model.pickIndex].x) * mm;
     feeds.forEach(({ type, pitch, tape, drive, reel, supply, upper, lower }, i) => {
       const distance = model.feedDistance(type);
-      tape.position.z = -distance * mm;
+      tape.position.z = -(distance - model.reels[type].skipped * pitch) * mm;
       supply.position.z = -(distance % pitch) * mm;
       drive.rotation.x = -distance / driveRadius;
       reel.rotation.x = -distance / reelRadius;
       upper.rotation.x = -distance / peelRadius;
       lower.rotation.x = distance / peelRadius;
-      leds['Feed ' + i + ' LEDs'].emissive.setHex(model.feeding === type ? 0x32ffb1 : 0);
+      const bad = model.fault?.type === type;
+      leds['Feed ' + i + ' LEDs'].emissive.setHex(bad ? 0xff3820 : model.feeding === type ? 0x32ffb1 : 0);
     });
-    parts.forEach(({ part, id, index, site, pocket, thickness, tape }) => {
-      const held = model.boardId === id ? model.held.indexOf(index) : -1;
-      const placed = index < model.countFor(id);
-      if (held !== -1) {
-        // Reparent only on transfer. Translation and rotation now follow
-        // the actual tip and the underside of the part sits on the pads.
-        const { shaft } = tips[held];
-        if (part.parent !== shaft) shaft.add(part);
-        part.position.set(0, -thickness * mm, 0);
-        part.rotation.y = 0;
-      } else if (tape && !placed) {
-        if (part.parent !== tape) tape.add(part);
-        part.position.set(.5 * mm, 0, pocket.offset * mm);
-        part.rotation.y = 0;
-      } else {
-        if (part.parent !== base) base.add(part);
-        const p = placed ? site : pocket;
-        part.position.set(worldX(p.x) * mm, height(placed ? boardZ : stripZ) * mm, worldZ(p.y) * mm);
-        part.rotation.y = placed ? radians(site.angle) : 0;
-      }
-    });
-    leds['Top LEDs'].emissive.setHex(model.action === 'locate' ? 0xfff4cf : 0);
+    leds['Top LEDs'].emissive.setHex(model.registering || model.action === 'locate' ? 0xfff4cf : 0);
     leds['Bottom LEDs'].emissive.setHex(model.action === 'align' ? 0xfff4cf : 0);
     scene.updateMatrixWorld(true);
   }

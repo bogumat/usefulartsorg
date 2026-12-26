@@ -351,3 +351,61 @@ test('Camera insets draw in separate lower corners and return the renderer to th
   assert.equal(root.children.length, children);
   assert.deepEqual(model.snapshot(), before);
 });
+
+test('An imported PCB swaps into the Pulse fixture without moving the populated original', () => {
+  const model = new spec.Model(spec);
+  const rig = bind(scene.clone(), model);
+  model.selectBoard('pulse');
+  model.toggle();
+  model.advance(model.remaining);
+  rig.update();
+  const original = rig.node('PulseU1'), site = model.board.placements[0];
+  model.loadImport({ name: 'Driver.csv', placements: [
+    { ref: 'U1', type: 'ic', footprint: 'SOIC-8', value: 'Driver', x: 97, y: 257, angle: 30 },
+  ] });
+  rig.update();
+  const board = rig.node('CustomBoard'), driver = rig.node('CustomPart:U1');
+  assert.ok(board.visible && driver.visible && !rig.node('PulseBoard').visible && !original.visible);
+  pose(driver, model.board.pockets[0], stripZ);
+
+  model.selectBoard('pulse');
+  rig.update();
+  assert.ok(!board.visible && !driver.visible && rig.node('PulseBoard').visible && original.visible);
+  pose(original, site, boardZ);
+});
+
+test('Both tips land on the gold pads of a translated, rotated import', () => {
+  const model = new spec.Model(spec);
+  const rig = bind(scene.clone(), model);
+  model.loadImport({ name: 'Controller.csv', placements: [
+    { ref: 'C3', type: 'capacitor', footprint: 'C_0805', value: '100n', x: 76, y: 242, angle: -45 },
+    { ref: 'U7', type: 'ic', footprint: 'SOIC-8', value: 'Driver', x: 118, y: 272, angle: 90 },
+  ] });
+  const mount = { x: 1.2, y: -.8, angle: 1.5 };
+  model.beginRegistration(mount);
+  rig.update();
+  const board = rig.node('CustomBoard');
+  pose(board, { x: 98.2, y: 256.2, angle: 1.5 }, boardZ);
+  model.setRegistration({ mount, correction: mount });
+  model.toggle();
+
+  // Inspect both packages at the bottom of the stroke, just before release.
+  const drops = model.job.moves.filter(move => move.to.placed > move.from.placed);
+  for (const [i, site] of model.board.placements.entries()) {
+    model.advance((drops[i].time + drops[i].end) / 2 - model.elapsed);
+    rig.update();
+    const part = rig.node('CustomPart:' + site.ref), tip = rig.node(i ? 'N1' : 'N2');
+    const lane = model.board.lanes.find(l => l.type === site.type);
+    assert.ok(part.parent === tip);
+    pose(tip, site, boardZ + lane.height);
+    for (const [x, z] of contacts(lane)) {
+      const at = y => part.localToWorld(new Vector3(x, y, z).multiplyScalar(.001));
+      const [pin] = new Raycaster(at(-1), new Vector3(0, 1, 0)).intersectObject(part);
+      const [pad] = new Raycaster(at(1), new Vector3(0, -1, 0)).intersectObject(board);
+      assert.ok(pin && pad?.object.material.name === 'ENIG pads' && pin.point.distanceTo(pad.point) < .00003, site.ref);
+    }
+  }
+  model.advance(model.remaining);
+  rig.update();
+  for (const site of model.board.placements) pose(rig.node('CustomPart:' + site.ref), site, boardZ);
+});

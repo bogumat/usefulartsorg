@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 
-export const sections = ['Job', 'Material', 'Tool', 'Axes'];
+export const sections = ['Job', 'Setup', 'Material', 'Tool', 'Axes'];
 
 async function steps({ button, state, progress, advancePast }, count) {
   for (let i = 0; i < count; i++) {
@@ -201,6 +202,51 @@ export async function operation(ctx) {
   await button('Pulse 12').click();
   await state('complete');
   assert.equal(await count(), 40);
+}
+
+export async function files({ page, button, state, speed }) {
+  await state('ready');
+  await button('PiP').click();
+  const [example] = await Promise.all([
+    page.waitForEvent('download'), page.getByRole('link', { name: /Example CSV/ }).click(),
+  ]);
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'), button('Upload CSV').click()]);
+  await picker.setFiles({
+    name: example.suggestedFilename(), mimeType: 'text/csv', buffer: await readFile(await example.path()),
+  });
+  await button('Load board').click();
+  await button('Register board').click();
+  await button('Mount board').click();
+
+  // Independent marker offsets in mm for the default mount (+1.2, −0.8, 1°).
+  // The shorter dimension of the down camera spans 16.2 mm at 2×.
+  const target = page.locator('.pnp-aim');
+  await target.waitFor();
+  for (const [action, dx, dy] of [['Record F1', 1.75, -1.48], ['Record F2', 1.74, -.11], ['Check F3', .66, -1.49]]) {
+    const { width, height } = await target.boundingBox();
+    const scale = Math.min(width, height) / 16.2;
+    await target.click({ position: { x: width / 2 + dx * scale, y: height / 2 - dy * scale } });
+    await button(action).click();
+  }
+  await button('Apply registration').click();
+  await speed.press('End');
+  await page.locator('.pnp-reels summary').click();
+  await page.getByLabel('Feeder slot', { exact: true }).selectOption('ic');
+  await page.getByLabel('Next pick', { exact: true }).selectOption('empty');
+  await button('Feeders').click();
+  await button('Pick window').click();
+  await button('Next pick').click();
+  await page.getByRole('alert').filter({ hasText: 'Empty pocket · Slot 21 · U1' }).waitFor();
+  const stock = page.getByLabel('Parts in feeders');
+  assert.equal(await stock.textContent(), '8 left', 'empty pocket does not consume U1');
+  await button('Advance tape').click();
+  await button('Resume').waitFor();
+  assert.equal(await page.getByLabel('N1 part').innerText(), 'U1');
+  assert.equal(await stock.textContent(), '7 left');
+  await button('Resume').click();
+  await state('complete');
+  assert.equal(await page.locator('[data-part="placed"]').count(), 8);
+  assert.equal(await stock.textContent(), '0 left');
 }
 
 export async function firefox(ctx) {

@@ -26,11 +26,11 @@ const spec = {
     margin: 1.12,
     views: {
       ...fixtures,
-      'Work view': m => m.boardId === 'pulse'
+      'Work view': m => m.boardId !== 'practice'
         ? { angles: [5, 51], target: [-6, 85, 128], frame: [465, 368] }
         : { angles: [2, 48], target: [-6, 86, 19], frame: [456, 240] },
       Nozzles: { angles: [7, 26], node: 'Head', target: [0, 91, 65], frame: [94, 61], follow: true },
-      PCB: m => fixtures[m.boardId === 'pulse' ? 'Pulse PCB' : 'Practice PCB'],
+      PCB: m => fixtures[m.boardId !== 'practice' ? 'Pulse PCB' : 'Practice PCB'],
       Strip: fixtures['Practice strip'],
       Feeders: { angles: [6, 46], node: 'PulseFeeder', target: [bankX, 4, 27], frame: [110, 99] },
       'Pick window': { angles: [-14, 41], node: 'PickWindow', target: [0, 4, 2], frame: [32, 23], follow: true },
@@ -41,7 +41,7 @@ const spec = {
     },
   },
   capabilities: {
-    sound: 'pnp',
+    sound: 'pnp', fileFormats: ['CSV'],
     workView: 'Work view', views: ['Nozzles', 'PCB', { name: 'Strip', when: m => m.boardId === 'practice' },
       'Feeders', 'Vision', 'Down camera', 'Up camera', 'Top'],
     configuration: {

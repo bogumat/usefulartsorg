@@ -1,5 +1,6 @@
 import { Color, PerspectiveCamera, PointLight, Vector3, Vector4 } from '../../../engine/rendering/three.js';
 import { mm } from '../../../engine/mechanics/mechanics.js';
+import { transform } from './registration.js';
 import { camera, nozzles } from './layout.js';
 
 // 18 mm across the short side at 20 mm from the lens before magnification.
@@ -22,7 +23,10 @@ export function centredPart(model) {
 
 export const downHeight = 108;
 export function centredFiducial(model) {
-  return model.board.fiducials.findIndex(({ x, y }) => Math.hypot(model.x - x, model.y - y) < .001) + 1;
+  return model.nominal.fiducials.findIndex(point => {
+    const { x, y } = transform(point, model.nominal.board, model.registration.mount);
+    return Math.hypot(model.x - x, model.y - y) <= .15;
+  }) + 1;
 }
 
 export function cameras(head, housing, model, update) {

@@ -176,3 +176,86 @@
   .pnp-feeders .pnp-below { gap: 7px; }
   .pnp-feeders button { font-size: 13px; padding-inline: 6px; }
 }
+
+.pnp-aim, .pnp-aim:not(:disabled):is(:hover,:active) {
+  grid-area: 2 / 1;
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: crosshair;
+  touch-action: manipulation;
+}
+.pnp-registration {
+  margin-top: 9px;
+  gap: 7px;
+  font-size: 14px;
+  line-height: 1.35;
+}
+.pnp-registration:not(.row) { display: grid; }
+.pnp-registration.row { justify-content: space-between; }
+.pnp-registration .row { gap: 5px; }
+.pnp-registration .row button { flex: 1 0 auto; padding-inline: 6px; }
+.pnp-registration p { margin: 0; overflow-wrap: anywhere; }
+.pnp-registration small { font-size: 13px; color: var(--eu-muted); }
+.pnp-registration output { color: #ffbf59; }
+.pnp-registration output[data-pass=true] { color: var(--eu-mint); }
+.pnp-offsets { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 7px; }
+.pnp-offsets label { display: grid; gap: 2px; color: var(--eu-muted); }
+.pnp-offsets .numeric { width: 100%; }
+.pnp-nudge button { touch-action: manipulation; }
+@container (max-width: 290px) {
+  .pnp-registration .row button { font-size: 13px; padding-inline: 3px; }
+}
+.pnp-import { display: grid; gap: 8px; min-width: 0; margin-top: 9px; font-size: 14px; }
+.pnp-import .row { gap: 8px; flex-wrap: wrap; }
+.pnp-import .row small { margin-left: auto; }
+.pnp-import a { color: var(--eu-accent); }
+.pnp-import [role=alert] { color: #ff8478; overflow-wrap: anywhere; }
+.pnp-import-title, .pnp-import label { display: grid; align-items: center; gap: 8px; grid-template-columns: minmax(0,1fr) auto; }
+.pnp-import label { grid-template-columns: minmax(0,1fr) 56%; }
+.pnp-import label span, .pnp-import-title span, .pnp-import label small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pnp-import select { font-size: 14px; padding: 5px; }
+.pnp-import .pnp-preview {
+  height: 118px;
+  justify-self: center;
+  background: #122746;
+  border: 1px solid #597369;
+  fill: var(--eu-mint);
+  stroke: var(--eu-mint);
+  stroke-width: .35;
+}
+.pnp-preview circle { fill: none; stroke: #ffbf59; }
+
+.pnp-boards button span, .pnp-inventory .row span {
+  min-width: 0;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.pnp-boards button:nth-child(3) { grid-column: 1 / -1; flex-direction: row; justify-content: space-between; padding: 6px 10px; }
+.pnp-reels { margin-top: 9px; font-size: 14px; }
+.pnp-reels summary {
+  width: fit-content;
+  padding-block: 5px;
+  font: 700 15px/1 var(--eva-telop);
+  letter-spacing: .055em;
+  text-transform: uppercase;
+  color: var(--eu-accent);
+  cursor: pointer;
+}
+.pnp-reels small, .pnp-reels summary span { color: #ffbf59; }
+.pnp-reels small { display: block; line-height: 1.5; }
+.pnp-reels fieldset { display: grid; gap: 6px; padding: 5px 0; }
+.pnp-reels label { display: grid; grid-template-columns: 35% minmax(0, 1fr); align-items: center; }
+.pnp-reels select { font-size: 14px; padding: 5px; }
+.pnp-reels .row, .pnp-recovery .row { gap: 5px; }
+.pnp-reels button, .pnp-recovery button { flex: 1 0 auto; padding-inline: 5px; }
+.pnp-recovery p { font-size: 14px; margin-bottom: 8px; overflow-wrap: anywhere; }
+.pnp-recovery b { color: #ffbf59; display: block; margin-bottom: 4px; }

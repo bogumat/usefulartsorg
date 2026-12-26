@@ -1,6 +1,9 @@
 import { ControlSection } from '../../../engine/ui/control-section.jsx';
 import { RunProgress } from '../../../engine/ui/time-lapse.jsx';
 import { NumberField } from '../../../website/components/axis.jsx';
+import { ImportJob } from './import.jsx';
+import { Registration } from './registration.jsx';
+import { Recovery } from './feeders.jsx';
 import { Job, Material } from './board.jsx';
 import { nozzles, park, travelZ } from '../simulation/layout.js';
 
@@ -55,13 +58,22 @@ function Tool({ model }) {
 export function Controls(props) {
   return <>
     <Job {...props}/>
+    <ControlSection title="Setup">
+      <Registration key={props.model.boardId + props.model.nominal.label} {...props}/>
+      {!props.model.registering && <ImportJob {...props}/>}
+    </ControlSection>
     <Material {...props}/>
     <Tool {...props}/>
     <Axes {...props}/>
   </>;
 }
 
-export function Run({ model, redraw }) {
+export function Run({ model, redraw, select }) {
+  if (model.fault?.progress === null) return <Recovery {...{ model, select, redraw }}/>;
+  if (model.registering) return <div className="row">
+    <button className="primary" onClick={() => select('Down camera')}>View marker</button>
+    <button onClick={() => { model.cancelRegistration(); select('Work view'); redraw(); }}>Cancel setup</button>
+  </div>;
   const act = command => () => { command(); redraw(); };
   return <>
     <RunProgress label="Job progress" fraction={model.progress} remaining={model.remaining} speed={model.timeScale}/>
@@ -72,7 +84,7 @@ export function Run({ model, redraw }) {
           <button className="primary" onClick={act(() => model.toggle())}>
             {model.running ? 'Pause' : model.locked ? 'Resume' : '▶ Start'}
           </button>
-          <button disabled={model.running} title={model.running ? 'Pause the job first' : 'Execute one action and pause'}
+          <button disabled={model.running || !!model.fault} title={model.running ? 'Pause the job first' : 'Execute one action and pause'}
             onClick={act(() => model.step())}>Step</button>
           <button disabled={!model.locked} onClick={act(() => model.endJob())}>Stop</button>
         </>}
@@ -84,6 +96,9 @@ export function Guide() {
   return <>
     <p>Choose Practice to place 14 identical resistors from a strip, or Pulse 12 to populate a blue LED ring board from six powered feeders. The head starts homed. Both boards stay mounted and keep their own progress. Choose Work to see the route, then Start.</p>
     <p>Enable Machine sound in the top bar to hear travel, vacuum and feed strokes. Try Next pick at 1× to hear the sprocket clicks.</p>
+    <p>Use Setup to load a KiCad placement CSV from this device. Export top-side parts in millimetres. Assign one package and value per slot. Load board fits your layout onto the left fixture. Select Pulse 12 to switch back.</p>
+    <p>Register board lets you shift or rotate an empty board. Mount it, centre the gold marker under the down camera by clicking it or nudging the axes, then record each point. F1 and F2 determine the correction. Check it at F3 before applying.</p>
+    <p>In Material → Feeder setup choose a slot, load a different reel or simulate a gap or missed pickup. The job pauses before a failed transfer. Inspect the pocket, then load the correct reel, advance the tape or retry the pick.</p>
     <p>Step runs one action and waits. The first three steps locate the board fiducials with the downward camera. The next two pick parts. Follow red N1 and blue N2 in Nozzles. Lowering one tip raises the other.</p>
     <p>PiP toggles both cameras. They start open on desktop and closed on phones. Drag a feed to move it or drag any corner to resize it. Double-click a corner to reset that feed.</p>
     <p>Select a feed to enlarge it, adjust its zoom, then choose Back to return to the machine. Each lens remembers its own zoom.</p>
@@ -94,6 +109,6 @@ export function Guide() {
     <p>Pause holds the job. Use Step to finish an action or Resume for continuous operation. Stop returns held parts to their pockets and keeps placements. Stop or finish the job before changing boards.</p>
     <p>When idle, drag the head, adjust the camera coordinates or jog in 10 mm steps. X increases to the right and Y towards the rear. Park moves the head clear of the boards.</p>
     <p>New board or Reset material replaces only the selected PCB and refills its feeders. Undo reverses the last run or material reset on that board. Returning to a saved job leaves it paused.</p>
-    <p className="note">Illustrative simulation. The camera renders the scene using a model lens. Alignment uses known coordinates and assumes perfect registration, vacuum and adhesion. This model cannot calibrate or control physical hardware.</p>
+    <p className="note">Illustrative simulation. The camera renders the scene using a model lens. Automatic alignment uses known coordinates. Manual registration uses your readings. Adhesion and successful transfers are idealised. This model cannot calibrate or control physical hardware.</p>
   </>;
 }

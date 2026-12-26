@@ -1,45 +1,46 @@
 // @ts-check
 import { clamp } from '../../../engine/mechanics/mechanics.js';
 import { boards } from './boards.js';
+import { emptySetup, correctedBoard, importedBoard, restoreBoards } from './setup.js';
+import { validateImport } from './import.js';
+import { defaultRegistration, validMount, validRegistration } from './registration.js';
+import { feedTime, interruptedPick, liftAfterMiss, restoreFault, strokeTime } from './recovery.js';
 import { InsetLayout } from './insets.js';
 import {
   boardZ, camera, maxX, maxY, nozzles, park, start, stripZ, travelZ,
 } from './layout.js';
 
-/** @typedef {keyof typeof boards} BoardId */
-/** @typedef {{ placed: number, history: number[] }} Material */
+/** @typedef {keyof typeof boards | 'custom'} BoardId */
+/** @typedef {import('./setup.js').Reels} Reels */
+/** @typedef {import('./setup.js').Material} Material */
 /** @typedef {{ x: number, y: number }} Point */
 /** @typedef {Point & { elapsed: number, locked: boolean, timeScale: number }} Session */
-/** @typedef {Session & { version: 2 | 3, boardId: BoardId, materials: Record<BoardId, Material> }} Save */
+/** @typedef {Session & { version: 2 | 3 | 4, boardId: BoardId, materials: Record<BoardId, Material>, mounted?: string,
+ * setups?: object, imported?: object | null, fault?: object | null, beforeRecovery?: Reels | null }} Save */
 /** @typedef {Point & { z: number, angles: number[], held: (number | null)[],
  *                     placed: number, indexed: number, pickIndex: number }} Pose */
 /** @typedef {{ from: Pose, to: Pose, time: number, end: number, action: string, stage: string,
  *              active: number | null, last: boolean, descent?: number }} Move */
 
 /** @param {unknown} id @returns {id is BoardId} */
-const isBoard = id => typeof id === 'string' && Object.hasOwn(boards, id);
+const isBoard = id => typeof id === 'string' && (Object.hasOwn(boards, id) || id === 'custom');
 
 /** @param {Point} point */
 const inTravel = ({ x, y }) => Number.isFinite(x) && x >= 0 && x <= maxX &&
   Number.isFinite(y) && y >= 0 && y <= maxY;
 
-// Each lane advances only on its own picks in the ordered Pulse job.
-const feeds = boards.pulse.lanes.map(({ type, pitch }) => ({
-  type, pitch, picks: boards.pulse.placements.flatMap((p, i) => p.type === type ? [i] : []),
-}));
-
 // V2 jobs picked from six stationary strips on the deck.
 /** @param {number} index */
 function oldPocket(index) {
-  const i = feeds.findIndex(lane => lane.type === boards.pulse.placements[index].type);
+  const i = boards.pulse.lanes.findIndex(lane => lane.type === boards.pulse.placements[index].type);
   return { x: [340, 352, 364, 376, 388, 403][i], y: 252 - boards.pulse.pockets[index].offset };
 }
 
 // OpenPnP coordinates track the down-looking camera. Both nozzles use the
 // same Z belt, so for every mm N1 travels down, N2 travels up one mm.
-/** @param {Point} origin @param {number} placed @param {BoardId} boardId */
-function plan({ x, y }, placed, boardId, oldStrips = false) {
-  const { fiducials, placements, pockets, lanes } = boards[boardId];
+/** @param {Point} origin @param {number} placed @param {typeof boards.practice | typeof boards.pulse} board */
+function plan({ x, y }, placed, board, oldStrips = false) {
+  const { id: boardId, fiducials, placements, pockets, lanes } = board;
   /** @type {Pose} */
   const initial = { x, y, z: travelZ, angles: [0, 0], held: [null, null], placed, indexed: placed, pickIndex: placed };
   /** @type {Move[]} */
@@ -82,12 +83,12 @@ function plan({ x, y }, placed, boardId, oldStrips = false) {
       const contact = (picking ? stripZ : boardZ) + lane.height;
       const held = pose.held.slice();
       held[active] = picking ? index : null;
-      move(.22, { z: active === 0 ? contact : 2 * travelZ - contact });
+      move(strokeTime, { z: active === 0 ? contact : 2 * travelZ - contact });
       // Change ownership only at the bottom of the stroke.
       move(.1, { held, placed: pose.placed + (picking ? 0 : 1) });
-      move(.22, { z: travelZ });
+      move(strokeTime, { z: travelZ });
       // Keep indexing inside the pick step, after the tip clears the tape.
-      if (picking && boardId === 'pulse') move(oldStrips ? 0 : .55, { indexed: index + 1 });
+      if (picking && boardId !== 'practice') move(oldStrips ? 0 : feedTime, { indexed: index + 1 });
     }
     const last = moves[moves.length - 1];
     last.last = true;
@@ -102,6 +103,11 @@ function plan({ x, y }, placed, boardId, oldStrips = false) {
       const offset = boardId === 'pulse' ? first % nozzles.length : 0;
       const batch = placements.slice(first, first + nozzles.length - offset)
         .map((part, i) => ({ part, index: first + i, n: offset + i }));
+      // Uploaded rows can arrive in any order. Only N1 takes a driver.
+      if (boardId === 'custom' && batch[1]?.part.type === 'ic') {
+        if (batch[0].part.type === 'ic') batch.pop();
+        else { batch[0].n = 1; batch[1].n = 0; }
+      }
       batch.forEach(({ part, index, n }) => visit('pick', `N${n + 1} · Pick ${part.ref}`,
         oldStrips ? oldPocket(index) : pockets[index], n, index));
       batch.forEach(({ part, index, n }) => visit('align', `N${n + 1} · Align ${part.ref}`, camera, n, index));
@@ -146,11 +152,29 @@ export class LumenPnP {
     /** @type {BoardId} */
     this.boardId = 'practice';
     /** @type {Record<BoardId, Material>} */
-    this.materials = { practice: { placed: 0, history: [] }, pulse: { placed: 0, history: [] } };
-    this.job = plan(start, 0, this.boardId);
+    this.materials = { practice: { placed: 0, history: [] }, pulse: { placed: 0, history: [] }, custom: { placed: 0, history: [] } };
+    this.setups = { practice: emptySetup(), pulse: emptySetup(), custom: emptySetup() };
+    /** @type {'pulse' | 'custom'} */
+    this.mounted = 'pulse';
+    /** @type {ReturnType<typeof validateImport> | null} */
+    this.imported = null;
+    this.fixtures = { ...boards, custom: boards.pulse };
+    /** @type {Point & {registration: ReturnType<typeof defaultRegistration>, zoom: number} | null} */
+    this.draft = null;
+    /** @type {{index: number, reason: string, type: string, arrival: number, stop: number, progress: number | null} | null} */
+    this.fault = null;
+    /** @type {Reels | null} */
+    this.beforeRecovery = null;
+    this.board = correctedBoard(this.nominal, this.registration);
+    this.job = plan(start, 0, this.board);
     this.pose = this.job.initial;
   }
-  get board() { return boards[this.boardId]; }
+
+  get nominal() { return this.fixtures[this.boardId]; }
+  get bank() { return this.fixtures[this.mounted]; }
+  get reels() { return this.setups[this.mounted].reels; }
+  get registration() { return this.setups[this.boardId].registration; }
+  get registering() { return !!this.draft; }
   get showFeeds() { return this.feedPreference ?? this.feedsByDefault; }
   set showFeeds(value) { this.feedPreference = value; }
   get history() { return this.materials[this.boardId].history; }
@@ -162,8 +186,49 @@ export class LumenPnP {
   }
   /** @param {string} id */
   selectBoard(id) {
-    if (this.locked || !isBoard(id)) return false;
+    if (this.locked || this.registering || !isBoard(id) || id === 'custom' && !this.imported) return false;
     if (id !== this.boardId) this.prepare(this.pose, this.materials[id].placed, id);
+    return true;
+  }
+  /** @param {ReturnType<typeof validateImport>} job */
+  loadImport(job) {
+    if (this.locked || this.registering) throw Error('Finish setup or stop the job first.');
+    const imported = validateImport(job);
+    const board = importedBoard(imported);
+    plan(this.pose, 0, board);
+    this.imported = imported;
+    this.fixtures.custom = board;
+    this.materials.custom = { placed: 0, history: [] };
+    this.setups.custom = emptySetup();
+    this.prepare(this.pose, 0, 'custom');
+  }
+
+  /** @param {ReturnType<typeof defaultRegistration>['mount']} mount */
+  beginRegistration(mount) {
+    if (this.locked || this.placed || this.registering || !validMount(mount)) return false;
+    this.draft = { x: this.x, y: this.y, registration: this.registration, zoom: this.downZoom };
+    this.downZoom = 2;
+    this.setups[this.boardId].registration = { ...defaultRegistration(), mount: { ...mount } };
+    this.prepare(this.pose, 0);
+    return true;
+  }
+  cancelRegistration() {
+    if (!this.draft) return;
+    const { x, y, registration, zoom } = this.draft;
+    this.downZoom = zoom;
+    this.draft = null;
+    this.setups[this.boardId].registration = registration;
+    this.prepare({ x, y }, 0);
+  }
+  /** @param {ReturnType<typeof defaultRegistration>} registration */
+  setRegistration(registration) {
+    if (this.locked || this.placed || !validRegistration(registration)) return false;
+    if (this.draft) this.downZoom = this.draft.zoom;
+    this.draft = null;
+    this.setups[this.boardId].registration = structuredClone(registration);
+    // Undoing a board exchange cannot move parts onto a new fixture.
+    this.history.length = 0;
+    this.prepare(this.pose, 0);
     return true;
   }
   get busy() { return this.running; }
@@ -175,18 +240,30 @@ export class LumenPnP {
   get placed() { return this.pose.placed; }
   // Follow the approaching pick, then keep that lane in view until the next.
   get pickIndex() {
-    const index = this.boardId === 'pulse' ? this.pose.pickIndex : this.materials.pulse.placed;
-    return Math.min(index, boards.pulse.placements.length - 1);
+    const index = this.boardId === 'practice' ? this.materials[this.mounted].placed : this.pose.pickIndex;
+    return Math.min(index, this.bank.placements.length - 1);
   }
   get feeding() {
+    if (this.fault?.reason === 'empty' && this.fault.progress !== null) return this.fault.type;
     const { indexed } = this.pose;
-    return Number.isInteger(indexed) ? null : boards.pulse.placements[Math.floor(indexed)].type;
+    return Number.isInteger(indexed) ? null : this.bank.placements[Math.floor(indexed)].type;
   }
   /** @param {string} type */
   feedDistance(type) {
-    const indexed = this.boardId === 'pulse' ? this.pose.indexed : this.materials.pulse.placed;
-    const lane = feeds.find(f => f.type === type);
-    return lane ? lane.pitch * lane.picks.reduce((n, i) => n + clamp(indexed - i, 0, 1), 0) : 0;
+    const indexed = this.boardId === 'practice' ? this.materials[this.mounted].placed : this.pose.indexed;
+    const lane = this.bank.lanes.find(l => l.type === type);
+    if (!lane) return 0;
+    const cleared = this.fault?.type === type && this.fault.reason === 'empty' ? this.fault.progress ?? 0 : 0;
+    return lane.pitch * (this.reels[type].skipped + cleared + this.bank.placements.reduce(
+      (n, p, i) => n + (p.type === type ? clamp(indexed - i, 0, 1) : 0), 0));
+  }
+  /** @param {string} type @param {string} loaded @param {string} fault */
+  setupReel(type, loaded, fault) {
+    const valid = (/** @type {string} */ key) => this.bank.lanes.some(l => l.type === key);
+    if (this.locked || this.registering || !valid(type) || !valid(loaded) ||
+        !['', 'miss', 'empty'].includes(fault)) return false;
+    this.reels[type] = { ...this.reels[type], loaded, fault: loaded === type ? fault : '' };
+    return true;
   }
   get complete() { return !this.locked && this.placed === this.board.placements.length; }
   get remaining() { return this.job.duration - this.elapsed; }
@@ -198,15 +275,21 @@ export class LumenPnP {
   get current() {
     if (this.locked) return this.job.moves.find(move => this.elapsed <= move.end);
   }
+  samplePose() {
+    const move = this.current;
+    return move ? sample(move, this.elapsed) : this.job.initial;
+  }
   get action() { return this.current?.action ?? null; }
   get active() { return this.current?.active ?? null; }
   get stage() {
+    if (this.registering) return 'Registering board';
+    if (this.fault) return this.fault.progress === null ? 'Check feeder' : 'Recovering pick';
     const next = this.board.placements[this.placed];
     return this.current?.stage ?? (next ? `Ready to place ${next.ref}` : 'Board complete');
   }
 
   toggle() {
-    if (this.complete) return;
+    if (this.complete || this.registering || this.fault?.progress === null) return;
     this.locked = true;
     this.running = !this.running;
     this.until = this.job.duration;
@@ -214,7 +297,7 @@ export class LumenPnP {
   }
   /** @param {string} [action] */
   nextMove(action) {
-    if (this.running) return;
+    if (this.running || this.fault || this.registering) return;
     return this.job.moves.find(move => move.last && move.end > this.elapsed &&
       (!action || move.action === action));
   }
@@ -234,9 +317,36 @@ export class LumenPnP {
   nextPick() { return this.runTo('pick'); }
   get canAlign() { return !!this.nextMove('align'); }
   nextAlignment() { return this.runTo('align'); }
+  recover() {
+    const hit = this.fault;
+    if (!hit || this.running || hit.progress !== null) return;
+    hit.progress = 0;
+    this.running = true;
+  }
   /** @param {number} dt */
   advance(dt) {
     if (!this.running || !(dt > 0)) return;
+    // Keep both tips and any first pickup intact while correcting the second.
+    const hit = this.fault;
+    if (hit) {
+      if (hit.progress === null) return;
+      hit.progress = Math.min(1, hit.progress + dt / (hit.reason === 'empty' ? feedTime : strokeTime));
+      if (hit.progress < 1) {
+        this.pose = liftAfterMiss(this.samplePose(), hit);
+        return;
+      }
+      this.beforeRecovery ??= structuredClone(this.reels);
+      const reel = this.reels[hit.type];
+      if (hit.reason === 'empty') reel.skipped++;
+      reel.loaded = hit.type;
+      reel.fault = '';
+      this.elapsed = hit.arrival;
+      this.pose = this.samplePose();
+      this.running = false;
+      this.fault = null;
+      this.nextPick();
+      return;
+    }
     // Next pick uses time-lapse up to descent, then shows the contact and
     // feed at 1×. Split a frame crossing that boundary in real seconds.
     let delta = dt * this.timeScale;
@@ -244,7 +354,10 @@ export class LumenPnP {
       const fast = Math.min(dt, Math.max(0, this.inspectFrom - this.elapsed) / this.timeScale);
       delta = fast * this.timeScale + (dt - fast);
     }
-    this.elapsed = Math.min(this.until, this.elapsed + delta);
+    const next = Math.min(this.until, this.elapsed + delta);
+    this.fault = interruptedPick(this.board, this.reels, this.job.moves, this.elapsed, next);
+    this.elapsed = this.fault?.stop ?? next;
+    if (this.fault) this.running = false;
     const move = this.current;
     if (move) this.pose = sample(move, this.elapsed);
     if (this.elapsed === this.job.duration) this.endJob();
@@ -253,17 +366,20 @@ export class LumenPnP {
 
   /** @param {Point} origin @param {number} placed @param {BoardId} boardId */
   prepare(origin, placed, boardId = this.boardId, elapsed = 0, locked = false) {
-    const job = plan(origin, placed, boardId);
+    const board = correctedBoard(this.fixtures[boardId], this.setups[boardId].registration);
+    const job = plan(origin, placed, board);
     if (locked && !(elapsed >= 0 && elapsed < job.duration)) throw Error('Invalid LumenPnP run time');
+    this.fault = null;
     this.boardId = boardId;
+    this.board = board;
+    if (boardId !== 'practice') this.mounted = boardId;
     this.materials[boardId].placed = placed;
     this.job = job;
     this.elapsed = elapsed;
     this.until = 0;
     this.running = false;
     this.locked = locked;
-    const move = this.current;
-    this.pose = move ? sample(move, elapsed) : job.initial;
+    this.pose = this.samplePose();
   }
   /** @param {number} dx @param {number} dy */
   jog(dx, dy) {
@@ -275,12 +391,16 @@ export class LumenPnP {
   stop() { this.running = false; }
   endJob() {
     if (!this.locked) return;
-    // The populated prefix is the entire material state between runs.
-    // Stopping recycles any parts still on the nozzles to their pockets.
-    if (this.placed !== this.job.initial.placed) this.history.push(this.job.initial.placed);
+    // The populated prefix determines normal tape travel. A recovered
+    // gap or changed reel must also rewind when the operator undoes a run.
+    const { placed } = this.job.initial;
+    if (this.beforeRecovery) this.history.push({ placed, reels: this.beforeRecovery });
+    else if (this.placed !== placed) this.history.push(placed);
+    this.beforeRecovery = null;
     this.prepare(this.pose, this.placed);
   }
   reset() {
+    this.cancelRegistration();
     this.endJob();
     this.timeScale = 1;
     this.cameraZoom = 2;
@@ -290,46 +410,48 @@ export class LumenPnP {
     this.prepare(start, this.placed);
   }
   resetMaterial() {
-    if (this.locked || !this.placed) return;
-    this.history.push(this.placed);
+    if (this.locked || this.registering || !this.placed) return;
+    this.history.push(this.boardId === 'practice' ? this.placed : { placed: this.placed, reels: this.reels });
+    this.setups[this.boardId].reels = emptySetup().reels;
     this.prepare(this.pose, 0);
   }
   get undoReason() {
+    if (this.registering) return 'Finish registration first';
     if (this.locked) return 'Stop the job first';
     return this.history.length ? '' : 'No material change to undo';
   }
   get canUndo() { return !this.undoReason; }
   undo() {
     if (!this.canUndo) return false;
-    this.prepare(this.pose, this.history.pop() ?? 0);
+    const prior = this.history.pop() ?? 0;
+    if (typeof prior === 'object') this.setups[this.boardId].reels = prior.reels;
+    this.prepare(this.pose, typeof prior === 'object' ? prior.placed : prior);
     return true;
   }
 
   /** @returns {Save} */
   snapshot() {
-    const { x, y } = this.job.initial;
-    return { version: 3, boardId: this.boardId, x, y, timeScale: this.timeScale, elapsed: this.elapsed,
-      locked: this.locked, materials: structuredClone(this.materials) };
+    const { x, y } = this.draft ?? this.job.initial;
+    const setups = structuredClone(this.setups);
+    if (this.draft) setups[this.boardId].registration = structuredClone(this.draft.registration);
+    return { version: 4, boardId: this.boardId, x, y, timeScale: this.timeScale, elapsed: this.elapsed,
+      locked: this.locked, materials: structuredClone(this.materials), setups, mounted: this.mounted,
+      imported: structuredClone(this.imported), fault: structuredClone(this.fault),
+      beforeRecovery: structuredClone(this.beforeRecovery) };
   }
   /** @param {Save | (Session & Material & { version: 1 })} saved */
   restore(saved) {
     if (saved == null) return;
-    if (saved.version !== 1 && saved.version !== 2 && saved.version !== 3) throw Error('Unknown LumenPnP save version');
+    if (![1, 2, 3, 4].includes(saved.version)) throw Error('Unknown LumenPnP save version');
     const { timeScale, locked, elapsed } = saved;
     const boardId = saved.version === 1 ? 'practice' : saved.boardId;
-    const materials = saved.version === 1 ? {
-      practice: { placed: saved.placed, history: saved.history }, pulse: { placed: 0, history: [] },
-    } : saved.materials;
     if (!isBoard(boardId) || !inTravel(saved) || typeof locked !== 'boolean' ||
         !Number.isFinite(elapsed) || (!locked && elapsed !== 0) ||
         !(this.spec.capabilities.speeds ?? [1]).includes(timeScale)) throw Error('Invalid LumenPnP save');
-    for (const id of /** @type {BoardId[]} */ (Object.keys(boards))) {
-      const material = materials?.[id];
-      /** @param {number} count */
-      const valid = count => Number.isInteger(count) && count >= 0 && count <= boards[id].placements.length;
-      if (!material || !valid(material.placed) || !Array.isArray(material.history) ||
-          !material.history.every(valid)) throw Error('Invalid LumenPnP inventory');
-    }
+    const state = restoreBoards(saved);
+    if (boardId === 'custom' && !state.imported) throw Error('Invalid LumenPnP board');
+    const { materials, fixtures, setups } = state;
+    const board = correctedBoard(fixtures[boardId], setups[boardId].registration);
     // Rebuild from the run's starting inventory. Sampling at elapsed time
     // reconstructs held parts and placements without consuming them twice.
     const placed = materials[boardId].placed;
@@ -337,14 +459,20 @@ export class LumenPnP {
     if (saved.version === 2 && boardId === 'pulse' && locked) {
       // Preserve the exact move and its fractional progress. Zero-length feed
       // strokes in the old timeline keep all other move indices in sync.
-      const old = plan(saved, placed, boardId, true).moves;
+      const old = plan(saved, placed, board, true).moves;
       const i = old.findIndex(m => elapsed < m.end);
       if (i < 0 || elapsed < 0) throw Error('Invalid LumenPnP run time');
-      const move = plan(saved, placed, boardId).moves[i];
+      const move = plan(saved, placed, board).moves[i];
       time = move.time + (move.end - move.time) * (elapsed - old[i].time) / (old[i].end - old[i].time);
     }
+    const job = plan(saved, placed, board);
+    if (locked && !(time >= 0 && time < job.duration)) throw Error('Invalid LumenPnP run time');
+    const hit = restoreFault(saved.version === 4 && saved.fault, board, setups[boardId].reels, job.moves, time, locked);
+    Object.assign(this, state);
+    this.draft = null;
     this.prepare(saved, placed, boardId, time, locked);
-    this.materials = structuredClone(materials);
+    this.fault = hit;
+    this.pose = liftAfterMiss(this.pose, hit);
     this.timeScale = timeScale;
   }
 }

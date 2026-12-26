@@ -1,7 +1,7 @@
 {
   "authors": ["arnavgupta"],
   "geometry": "generated",
-  "licence": "Original software under MIT. The generated model, poster and both boards are for Useful Arts under the asset terms in NOTICE.md. No third-party CAD, images, configuration files or sample jobs are bundled.",
+  "licence": "Original software under MIT. The generated model, poster, built-in boards and example CSV are for Useful Arts under the asset terms in NOTICE.md. No third-party CAD, images, configuration files or sample jobs are bundled.",
   "sources": [
     {
       "title": "Opulo LumenPnP v4.2 datasheet, p. 4",
@@ -71,6 +71,15 @@
     {
       "title": "Pulse 12 assembly exercise",
       "basis": "Original 90 × 74 mm practice PCB, six tape lanes, package geometry and 40 placement points in simulation/pulse.js and geometry/pulse.mjs. Illustrative dimensions and traces."
+    },
+    {
+      "title": "KiCad CLI position file export",
+      "url": "https://docs.kicad.org/master/en/cli/cli.html",
+      "basis": "Export options for a top-side placement CSV in millimetres. The eight-part sample in ui/import.jsx is an original workshop exercise."
+    },
+    {
+      "title": "Imported board and setup exercises",
+      "basis": "User-supplied placement coordinates and angles are centred on the Pulse fixture. simulation/custom-board.js generates a violet mask, silkscreen, pads and fiducials using the workshop's own package geometry. The outline, feeder limits, registration tolerances and fault scenarios are simulation choices."
     },
     {
       "title": "Opulo job validation",

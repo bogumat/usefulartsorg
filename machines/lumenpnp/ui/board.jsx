@@ -1,6 +1,6 @@
 import { ControlSection } from '../../../engine/ui/control-section.jsx';
 import { boards } from '../simulation/boards.js';
-import { isFeederView } from './feeders.jsx';
+import { isFeederView, ReelSetup } from './feeders.jsx';
 
 function PracticeSite({ x, y, angle, name }) {
   const centre = x < 0 ? -13 : 13;
@@ -19,10 +19,10 @@ function PulseSite({ x, y, angle, lane }) {
 }
 
 function MapView({ model, select }) {
-  const { board, label, placements, lanes } = model.board;
-  const mixed = model.boardId === 'pulse';
+  const { board, label, placements, lanes } = model.nominal;
+  const mixed = model.boardId !== 'practice';
   return <button className="pnp-map" aria-label={'Inspect ' + label + ' board'} onClick={() => select('PCB')}>
-    <svg viewBox={mixed ? '-45 -30 90 60' : '-33 -15 66 30'} aria-hidden="true">
+    <svg viewBox={mixed ? '-45 -37 90 74' : '-33 -15 66 30'} aria-hidden="true">
       {placements.map(({ ref, x, y, angle, type }, i) => {
         const state = i < model.placed ? 'placed' : model.held.includes(i) ? 'held' : 'open';
         const point = { x: x - board.x, y: board.y - y, angle };
@@ -34,6 +34,11 @@ function MapView({ model, select }) {
       })}
     </svg>
   </button>;
+}
+
+function kinds(placements) {
+  const count = new Set(placements.map(p => p.type)).size;
+  return count === 1 ? '1 type' : count + ' types';
 }
 
 export function Job({ model, select, redraw, view }) {
@@ -49,12 +54,12 @@ export function Job({ model, select, redraw, view }) {
   };
   return <ControlSection title="Job" readout={<small>{model.placed} / {model.board.placements.length} placed</small>}>
     <div className="pnp-boards" role="group" aria-label="Board selection">
-      {Object.values(boards).map(({ id, label, placements, lanes }) =>
-        <button key={id} aria-label={label} aria-pressed={id === model.boardId} disabled={model.locked}
+      {Object.values(model.imported ? model.fixtures : boards).map(({ id, label, placements }) =>
+        <button key={id} aria-label={label} aria-pressed={id === model.boardId} disabled={model.locked || model.registering}
           title={model.locked ? 'Stop the job before switching boards' : 'Select ' + label}
           onClick={() => choose(id)}>
-          {label}
-          <small>{placements.length} parts · {lanes.length} {lanes.length > 1 ? 'types' : 'type'}</small>
+          <span>{label}</span>
+          <small>{placements.length} {placements.length === 1 ? 'part' : 'parts'} · {kinds(placements)}</small>
         </button>)}
     </div>
     <div className="pnp-steps">
@@ -68,10 +73,10 @@ export function Job({ model, select, redraw, view }) {
   </ControlSection>;
 }
 
-export function Material({ model, select }) {
+export function Material({ model, select, redraw }) {
   const { placements, lanes } = model.board;
   const remaining = placements.filter((_, i) => i >= model.placed && !model.held.includes(i));
-  const mixed = lanes.length > 1;
+  const mixed = model.boardId !== 'practice';
   const active = mixed && model.action === 'pick' ? placements[model.pickIndex] : placements[model.held[model.active]];
   return <ControlSection title="Material"
     readout={<output aria-label={mixed ? 'Parts in feeders' : 'Parts in strip'}>{remaining.length} left</output>}
@@ -80,6 +85,7 @@ export function Material({ model, select }) {
     <div className="pnp-inventory">
       {lanes.map(({ type, label, width, slot }) => {
         const total = placements.filter(p => p.type === type).length;
+        if (!total) return null;
         const left = remaining.filter(p => p.type === type).length;
         return <div key={type} className="row" data-active={active?.type === type}>
           {mixed && <small title={'Feeder slot ' + slot}>{slot}</small>}
@@ -88,5 +94,6 @@ export function Material({ model, select }) {
         </div>;
       })}
     </div>
+    {mixed && <ReelSetup key={model.board.label} {...{ model, select, redraw }}/>}
   </ControlSection>;
 }

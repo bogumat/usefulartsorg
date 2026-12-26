@@ -311,6 +311,100 @@ test('A paused feed resumes at the same fraction, Stop and Undo rewind the corre
   assert.equal(copy.feedDistance('capacitor'), 0);
 });
 
+test('An empty pocket resumes mid-advance, and Undo restores skipped tape as well as placements', () => {
+  const model = machine();
+  model.selectBoard('pulse');
+  model.setupReel('ic', 'ic', 'empty');
+  model.timeScale = 20;
+  model.toggle();
+  model.advance(100);
+  assert.equal(model.fault.reason, 'empty');
+  assert.deepEqual(model.held, [null, null]);
+  assert.equal(model.feedDistance('ic'), 0);
+  model.recover();
+  model.advance(.275);
+  const copy = machine();
+  copy.restore(JSON.parse(JSON.stringify(model.snapshot())));
+  assert.equal(copy.feedDistance('ic'), 4);
+  assert.ok(copy.locked && !copy.running);
+  copy.toggle();
+  copy.advance(100);
+  assert.equal(copy.feedDistance('ic'), 8);
+  copy.advance(100);
+  assert.deepEqual(copy.held, [0, null]);
+  assert.equal(copy.feedDistance('ic'), 16);
+  copy.toggle();
+  copy.advance(100);
+  assert.ok(copy.complete);
+  assert.equal(copy.feedDistance('ic'), 24);
+  copy.resetMaterial();
+  model.restore(JSON.parse(JSON.stringify(copy.snapshot())));
+  assert.equal(model.feedDistance('ic'), 0);
+  assert.ok(model.undo() && model.complete);
+  assert.equal(model.feedDistance('ic'), 24);
+  assert.ok(model.undo());
+  assert.equal(model.feedDistance('ic'), 0);
+  assert.equal(model.reels.ic.fault, 'empty');
+});
+
+test('A missed second pick keeps U1 held and a wrong reel stops before Q1 at 20×', () => {
+  const model = machine();
+  model.selectBoard('pulse');
+  model.setupReel('capacitor', 'capacitor', 'miss');
+  model.setupReel('transistor', 'diode', '');
+  model.timeScale = 20;
+  model.toggle();
+  model.advance(100);
+  assert.equal(model.fault.reason, 'miss');
+  assert.deepEqual(model.held, [0, null]);
+  assert.equal(model.feedDistance('capacitor'), 0);
+  const saved = model.snapshot();
+  assert.throws(() => model.restore({ ...saved, fault: null }), /recovery/);
+  assert.throws(() => model.restore({ ...saved, elapsed: saved.elapsed + .1 }), /recovery/);
+  assert.deepEqual(model.snapshot(), saved);
+  assert.ok(!model.nextPick() && !model.setupReel('capacitor', 'ic', ''));
+  model.recover();
+  model.advance(100);
+  model.advance(100);
+  assert.deepEqual(model.held, [0, 1]);
+  assert.equal(model.feedDistance('capacitor'), 4);
+  model.toggle();
+  model.advance(100);
+  const copy = machine();
+  copy.restore(JSON.parse(JSON.stringify(model.snapshot())));
+  assert.equal(copy.fault.reason, 'wrong');
+  assert.equal(copy.placed, 4);
+  assert.equal(copy.feedDistance('transistor'), 0);
+  copy.recover();
+  copy.advance(100);
+  copy.advance(100);
+  assert.equal(copy.reels.transistor.loaded, 'transistor');
+  assert.deepEqual(copy.held, [4, null]);
+  copy.toggle();
+  copy.advance(100);
+  assert.ok(copy.complete);
+  assert.ok(copy.undo());
+  assert.equal(copy.reels.capacitor.fault, 'miss');
+  assert.equal(copy.reels.transistor.loaded, 'diode');
+});
+
+test('A v3 board can be registered without saving a half-measured fixture or starting a job', () => {
+  const model = machine();
+  model.restore({ version: 3, boardId: 'pulse', ...start, timeScale: 2, locked: false, elapsed: 0,
+    materials: { practice: { placed: 14, history: [0] }, pulse: { placed: 0, history: [] } } });
+  const saved = model.snapshot();
+  model.downZoom = 4;
+  assert.ok(model.beginRegistration({ x: 1.2, y: -.8, angle: 1 }));
+  model.jog(-10, 2);
+  model.toggle();
+  assert.ok(!model.running && !model.nextPick() && !model.selectBoard('practice'));
+  assert.deepEqual(model.snapshot(), saved);
+  model.cancelRegistration();
+  assert.equal(model.downZoom, 4);
+  assert.deepEqual(model.snapshot(), saved);
+  assert.equal(model.countFor('practice'), 14);
+});
+
 test('jogging is limited to the travel envelope and paused work is interlocked', () => {
   const model = machine();
   model.jog(1000, -1000);
@@ -382,7 +476,7 @@ test('a v1 practice save resumes the original trajectory and starts Pulse empty'
   assert.equal(model.placed, 1);
   assert.equal(model.countFor('pulse'), 0);
   assert.equal(model.timeScale, 5);
-  assert.equal(model.snapshot().version, 3);
+  assert.equal(model.snapshot().version, 4);
   model.endJob();
   assert.ok(model.undo());
   assert.equal(model.placed, 0);

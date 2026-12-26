@@ -32,7 +32,7 @@ speed. The remaining time reflects the current setting.
 | [Sherline](../machines/sherline-5400/) | 1–20× | A pass, CNC program, flip or stock reset. Finish or stop a program first. |
 | [D1](../machines/xtool-d1/) | 1–100× | One change to sheets, marks or released pieces at a time, up to eight steps. Finish or stop a job first. |
 | [P1P](../machines/bambu-p1p/) | 1–600× | The last eligible feed, retraction, waste clear, plate clear or print release |
-| [LumenPnP](../machines/lumenpnp/) | 1–20× | A run that placed components or a board replacement. Finish or stop the job first. |
+| [LumenPnP](../machines/lumenpnp/) | 1–20× | A placement run, feeder recovery or board replacement. Finish or stop the job first. |
 
 **Reset machine** resets controls and keeps the work. **Reset material**
 replaces the mounted blank or selected sheet, clears the build plate,
@@ -281,6 +281,7 @@ cutting forces are modelled. These are illustrative models.
 
 When leaving a machine, the tab retains supported setup and workpiece data
 if session storage is available. The mill and lathe also retain the latest
-stock undo. The LumenPnP keeps separate histories for both boards and
-reopens an interrupted job paused with any held parts on the nozzles.
+stock undo. The LumenPnP keeps a history for each built-in board and the
+current imported job. Applying a registration clears the selected board's
+history. An interrupted job reopens paused with any held parts on the nozzles.
 D1 and P1P undo histories last only while the workshop is open.

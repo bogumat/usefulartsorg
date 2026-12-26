@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
 import { centredFiducial, centredPart, downHeight, fieldAt, lensHeight } from '../simulation/vision.js';
+import { RegistrationTarget } from './registration.jsx';
 import { Insets } from './insets.jsx';
 import { boardZ, height, travelZ } from '../simulation/layout.js';
 import { FeederControls, isFeederView } from './feeders.jsx';
@@ -69,14 +70,15 @@ function Lens({ down, model, part, fiducial, redraw, back }) {
       <output aria-label="Camera target">{target}</output>
       {detail && <div className="pnp-footprint">{detail}</div>}
     </div>
+    {down && model.registering && <RegistrationTarget {...{ model, redraw }}/>}
     <div className="row pnp-below pnp-lens-controls">
       <button onClick={back}>Back</button>
       <div className="rocker" role="group" aria-label="Lens magnification">
         {[1, 2, 4].map(value => <button key={value} aria-pressed={zoom === value}
           onClick={() => magnify(value)}>{value}×</button>)}
       </div>
-      <button className="primary" disabled={!canStep} title={model.running ? 'Pause the job first' : undefined}
-        onClick={advance}>{down ? 'Next fiducial' : 'Next alignment'}</button>
+      {!model.registering && <button className="primary" disabled={!canStep} title={model.running ? 'Pause the job first' : undefined}
+        onClick={advance}>{down ? 'Next fiducial' : 'Next alignment'}</button>}
     </div>
   </>;
 }
