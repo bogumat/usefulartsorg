@@ -32,20 +32,37 @@ export async function restored({ page, state, button }) {
   assert.equal(await page.getByLabel('Parts in strip').textContent(), '14 left');
 }
 
-async function visibleCameras(feeds) {
-  // The group mounts before the canvas has been measured and the two
-  // camera buttons are ready. Wait for each one by its accessible name.
-  for (const name of ['Expand down camera', 'Expand up camera']) {
-    await feeds.getByRole('button', { name, exact: true }).waitFor();
+async function visibleCameras(page, button) {
+  // Check the actual screen rectangles, including after a viewport change
+  // or a reset. The camera group alone can be visible before measurement.
+  try {
+    for (const name of ['Expand down camera', 'Expand up camera']) {
+      await button(name).waitFor();
+    }
+    const canvas = await page.locator('.world canvas').boundingBox();
+    const screens = page.locator('.pnp-feeds .pnp-screen');
+    assert.equal(await screens.count(), 2);
+    for (const screen of await screens.all()) {
+      const { x, y, width, height } = await screen.boundingBox();
+      assert.ok(width > 0 && height > 0 && x >= canvas.x && y >= canvas.y);
+      assert.ok(x + width <= canvas.x + canvas.width && y + height <= canvas.y + canvas.height);
+    }
+  } catch (error) {
+    console.error('Camera layout', await page.locator(
+      '.viewbar [aria-pressed=true], .world canvas, .pnp-feeds, .pnp-inset, .pnp-screen'
+    ).evaluateAll(elements => elements.map(el => ({
+      name: el.getAttribute('aria-label') || el.className || el.textContent,
+      bounds: el.getBoundingClientRect().toJSON(), visibility: getComputedStyle(el).visibility,
+    }))));
+    throw error;
   }
-  assert.equal(await feeds.getByRole('button').count(), 2);
 }
 
 async function cameraDefaults({ page, button, primary, state, advancePast, reset }) {
   const feeds = page.getByRole('group', { name: 'Camera feeds' });
   const pip = button('PiP');
   await state('ready');
-  await visibleCameras(feeds);
+  await visibleCameras(page, button);
   assert.equal(await pip.getAttribute('aria-pressed'), 'true', 'desktop opens with both feeds');
   // Change width before any explicit preference has been set.
   const desktop = page.viewportSize();
@@ -60,7 +77,7 @@ async function cameraDefaults({ page, button, primary, state, advancePast, reset
     await primary.click();
     await state('paused');
     await pip.click();
-    await visibleCameras(feeds);
+    await visibleCameras(page, button);
   } finally {
     await page.setViewportSize(desktop);
   }
@@ -102,7 +119,7 @@ async function inspectPulse({ page, button, state, speed, progress, advancePast 
   await button('Work').click();
   await steps({ button, state, progress, advancePast }, 1);
   const feeds = page.getByRole('group', { name: 'Camera feeds' });
-  await visibleCameras(feeds);
+  await visibleCameras(page, button);
   await adjustFeed(page, button, feeds);
   await button('Expand down camera').click();
   await button('4×').click();
