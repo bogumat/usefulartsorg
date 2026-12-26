@@ -3,7 +3,8 @@ name: Test and publish Useful Arts
 on:
   pull_request:
   push:
-    branches: [main]
+    # A release push reports the required check before a direct fast-forward.
+    branches: [main, 'release/*']
   workflow_dispatch:
 
 permissions:
