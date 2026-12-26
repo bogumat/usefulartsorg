@@ -98,6 +98,9 @@ test('fresh chip volume, flute count and material drive the milling texture', ()
   const first = read(.05);
   assert.ok(first.entry);
   assert.equal(first.cut.pulse, 4 * (1000/60));
+  assert.equal(first.teeth5.hz, first.cut.pulse * 5);
+  assert.equal(first.teeth10.hz, first.cut.pulse * 10);
+  assert.equal(first.teeth10.pulse, m.drive.rpm / 60);
   m.move('X', 3);
   m.advance(.05);
   const pass = read(.05);
@@ -106,8 +109,8 @@ test('fresh chip volume, flute count and material drive the milling texture', ()
   m.advance(.05);
   assert.ok(!read(.05).cut);
 
-  function sample(tool, material, volume, playback = 1) {
-    const machine = { drive: { rpm: 1000 }, stock: { volume: 0, spec: { material } }, tool, playback };
+  function sample(tool, material, volume, playback = 1, feeding = false) {
+    const machine = { drive: { rpm: 1000 }, stock: { volume: 0, spec: { material } }, tool, playback, feeding };
     const next = listen(machine);
     next();
     machine.stock.volume = volume;
@@ -116,10 +119,68 @@ test('fresh chip volume, flute count and material drive the milling texture', ()
   const [large, small] = m.process.tools;
   const brass = sample(small, 'Brass', 1);
   assert.equal(brass.cut.pulse, first.cut.pulse / 2);
-  assert.deepEqual(sample(small, 'Brass', 20, 20), brass);
+  assert.deepEqual(sample(small, 'Brass', 20, 20, true), brass);
+  assert.deepEqual(sample(small, 'Brass', 1, 20), brass);
   assert.ok(sample(small, 'Brass', 2).cut.level > brass.cut.level);
   assert.ok(sample(small, 'Acetal', 1).cut.level < brass.cut.level);
   assert.ok(sample(large, 'Aluminium', 1).rasp.hz > first.rasp.hz);
+});
+
+test('a shallow hand feed bridges the grid gaps and releases on stopping or retracting', () => {
+  for (const fps of [30, 60, 120]) {
+    const m = mill(), read = listen(m);
+    const frame = () => {
+      m.advance(1 / fps);
+      return read(1 / fps);
+    };
+    m.toggle();
+    m.advance(1);
+    read();
+    const top = m.process.datum(m.blank).Z;
+    m.move('Z', top - .1);
+    assert.ok(frame().entry);
+    for (let i = 0; i < fps / 2; i++) frame();
+    assert.ok(!frame().cut);
+    let entries = 0, gaps = 0;
+    for (let i = 1; i <= 2 * fps; i++) {
+      const before = m.stock.volume;
+      m.move('X', i / fps);
+      const v = frame();
+      if (v.entry) entries++;
+      if (entries && before === m.stock.volume) gaps++;
+      if (entries) assert.ok(v.cut, 'contact dropped at ' + fps + ' fps, frame ' + i);
+    }
+    assert.equal(entries, 1);
+    assert.ok(gaps > 0);
+    m.move('Z', top);
+    assert.ok(!frame().cut);
+    m.move('Z', top - .1);
+    m.move('X', 0);
+    assert.ok(!frame().cut);
+  }
+});
+
+test('mill load does not survive replacing a blank, undoing or pausing', () => {
+  const m = mill(), read = listen(m);
+  m.toggle();
+  m.advance(1);
+  read();
+  m.stock.volume++;
+  assert.ok(read().cut);
+  m.stock.volume--;
+  assert.ok(!read().cut);
+  m.stock.volume++;
+  assert.ok(read().cut);
+  m.job = { paused: true };
+  assert.deepEqual(read(), {});
+  m.job = null;
+  assert.ok(!read().cut);
+  m.stock.volume++;
+  assert.ok(read().cut);
+  m.load(m.blank);
+  m.toggle();
+  m.advance(.1);
+  assert.ok(!read().cut);
 });
 
 test('a newly fitted drill only pulses on a new bore, not a retrace or turning', () => {
