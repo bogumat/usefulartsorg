@@ -1,7 +1,9 @@
 import { ControlTargets } from '../../../engine/interactions/interactions.js';
 import { mm } from '../../../engine/mechanics/mechanics.js';
 import { carriers, poseChain } from './chains.js';
-import { boardZ, height, nozzles, partHeight, placements, pockets, stripZ, travelZ, worldX, worldZ } from './layout.js';
+import { boardZ, height, nozzles, stripZ, travelZ, worldX, worldZ } from './layout.js';
+import { boards } from './boards.js';
+import { upCamera } from './vision.js';
 
 const radians = degrees => degrees * Math.PI / 180;
 
@@ -13,12 +15,19 @@ export function bind(scene, model) {
     targets.set(object, { object, kind, component: { title, view } });
   }
   station(head, 'Dual nozzle head', 'Nozzles', 'head');
-  station(node('Board'), 'Practice board', 'PCB');
-  station(node('Feeder'), '8 mm strip feeder', 'Strip');
-  station(node('BottomCamera'), 'Up-looking camera', 'Vision');
+  station(node('Board'), 'Practice board', 'Practice PCB');
+  station(node('Feeder'), '8 mm strip feeder', 'Practice strip');
+  station(node('PulseBoard'), 'Pulse 12', 'Pulse PCB');
+  station(node('PulseFeeder'), 'Pulse 12 · Six strips', 'Tapes');
+  station(node('BottomCamera'), 'Up-looking camera', 'Up camera');
 
   const tips = nozzles.map((_, i) => ({ slide: node('Slide' + (i + 1)), shaft: node('N' + (i + 1)) }));
-  const parts = placements.map(p => node(p.ref));
+  const parts = Object.values(boards).flatMap(({ id, placements, pockets, lanes }) =>
+    placements.map((site, index) => ({
+      id, index, site, pocket: pockets[index],
+      part: node((id === 'pulse' ? 'Pulse' : '') + site.ref),
+      thickness: lanes.find(lane => lane.type === site.type).height,
+    })));
   const chains = carriers.map(({ axis, count, radius }) => ({
     axis, radius, links: Array.from({ length: count }, (_, i) => node(axis + 'Link' + i)),
   }));
@@ -36,26 +45,26 @@ export function bind(scene, model) {
       slide.position.y = height(i === 0 ? model.z : 2 * travelZ - model.z) * mm;
       shaft.rotation.y = radians(model.angles[i]);
     });
-    parts.forEach((part, i) => {
-      const held = model.held.indexOf(i);
+    parts.forEach(({ part, id, index, site, pocket, thickness }) => {
+      const held = model.boardId === id ? model.held.indexOf(index) : -1;
       if (held !== -1) {
         // Reparent only on transfer. Translation and rotation now follow
         // the actual tip and the underside of the part sits on the pads.
         const { shaft } = tips[held];
         if (part.parent !== shaft) shaft.add(part);
-        part.position.set(0, -partHeight * mm, 0);
+        part.position.set(0, -thickness * mm, 0);
         part.rotation.y = 0;
       } else {
         if (part.parent !== base) base.add(part);
-        const placed = i < model.placed;
-        const p = placed ? placements[i] : pockets[i];
+        const placed = index < model.countFor(id);
+        const p = placed ? site : pocket;
         part.position.set(worldX(p.x) * mm, height(placed ? boardZ : stripZ) * mm, worldZ(p.y) * mm);
-        part.rotation.y = placed ? radians(placements[i].angle) : 0;
+        part.rotation.y = placed ? radians(site.angle) : 0;
       }
     });
     leds['Top LEDs'].emissive.setHex(model.action === 'locate' ? 0xfff4cf : 0);
     leds['Bottom LEDs'].emissive.setHex(model.action === 'align' ? 0xfff4cf : 0);
     scene.updateMatrixWorld(true);
   }
-  return { base, node, targets, update };
+  return { base, node, targets, update, monitor: upCamera(node('BottomCamera'), model, update) };
 }

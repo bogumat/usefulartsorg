@@ -1,12 +1,12 @@
 {
   "authors": ["arnavgupta"],
   "geometry": "generated",
-  "licence": "Original software under MIT. The generated model, poster and practice board are for Useful Arts under the asset terms in NOTICE.md. No third-party CAD, images, configuration files or sample jobs are bundled.",
+  "licence": "Original software under MIT. The generated model, poster and both boards are for Useful Arts under the asset terms in NOTICE.md. No third-party CAD, images, configuration files or sample jobs are bundled.",
   "sources": [
     {
       "title": "Opulo LumenPnP v4.2 datasheet, p. 4",
       "url": "https://cdn.shopify.com/s/files/1/0570/4256/7355/files/Brochure_v4.2.pdf?v=1795030304",
-      "basis": "Published envelope, dual build plates and 25 feeder positions per rail."
+      "basis": "Published envelope, dual build plates, 25 feeder positions per rail and combined powered and strip feeder capacity."
     },
     {
       "title": "Opulo product photographs and v4.2 identification",
@@ -39,9 +39,18 @@
       "basis": "8 mm strip to the right of the board with 4 mm pocket pitch and sprocket holes on the left."
     },
     {
+      "title": "Opulo feeder overview",
+      "url": "https://docs.opulo.io/feeders/1-overview/feeder-overview/",
+      "basis": "Powered feeder slot usage by tape width. The simulation uses passive strips only."
+    },
+    {
+      "title": "Pulse 12 assembly exercise",
+      "basis": "Original 90 × 74 mm practice PCB, six strips, package geometry and 40 placement points in simulation/pulse.js and geometry/pulse.mjs. Illustrative dimensions and traces."
+    },
+    {
       "title": "Opulo job validation",
       "url": "https://docs.opulo.io/openpnp/v4-2/validation/job-validation/",
-      "basis": "Fiducial check followed by two picks, two bottom-vision alignments and two placements. Interpolation, timing and successful transfers are illustrative."
+      "basis": "Fiducial check, paired picks, bottom-vision alignments and placements. The red outline uses the known package geometry. Field of view, illumination, timing and successful transfers are illustrative."
     }
   ]
 }

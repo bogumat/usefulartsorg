@@ -16,8 +16,6 @@
 .pnp-tip b { color: #ff8478; }
 .pnp-tip:last-child b { color: #75c2ff; }
 .pnp-tip[data-active=true] { color: #ffbf59; }
-.pnp-stock { justify-content: space-between; font-size: 15px; }
-.pnp-stock output { color: var(--eu-mint); }
 .pnp-steps, .pnp-key { display: flex; justify-content: space-between; font-size: 13px; color: var(--eu-muted); text-transform: uppercase; }
 .pnp-steps span { flex: 1; padding: 4px 0; text-align: center; border-bottom: 2px solid var(--line); }
 .pnp-steps [data-active=true] { color: #ffbf59; border-color: currentColor; }
@@ -30,7 +28,7 @@
 }
 .pnp-map svg { height: 100%; width: 100%; }
 .pnp-map g { fill: var(--eu-muted); }
-.pnp-map rect { fill: none; stroke: currentColor; stroke-width: .24; color: var(--eu-muted); }
+.pnp-map rect { fill: none; stroke: var(--eu-muted); vector-effect: non-scaling-stroke; stroke-width: 1.1px; }
 .pnp-map text { text-anchor: middle; font: 2.95px var(--eva-mono); letter-spacing: 0; }
 .pnp-map [data-part=held] rect { fill: #ffbf59; stroke: none; }
 .pnp-map [data-part=placed] rect { fill: var(--eu-mint); stroke: none; }
@@ -38,3 +36,51 @@
 .pnp-key span::before { content: ''; display: inline-block; width: 13px; height: 6px; border: 1px solid currentColor; margin-right: 5px; }
 .pnp-key span:nth-child(2)::before { background: #ffbf59; border-color: #ffbf59; }
 .pnp-key span:last-child::before { background: var(--eu-mint); border-color: var(--eu-mint); }
+.pnp-boards { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; }
+.pnp-boards button { flex-direction: column; padding: 7px 2px; gap: 5px; }
+.pnp-boards small { color: inherit; font-size: 12px; letter-spacing: 0; }
+.pnp-boards button[aria-pressed=true]:disabled { opacity: 1; }
+.pnp-inventory .row { gap: 10px; font-size: 14px; line-height: 1.6; }
+.pnp-inventory [data-active=true] { color: #ffbf59; }
+.pnp-inventory .row span { flex: 1; }
+.pnp-inventory small { font-size: 12px; }
+.pnp-inventory output { min-width: 5ch; text-align: right; }
+.pnp-inventory output, .section-readout output { color: var(--eu-mint); font: 14px var(--eva-mono); }
+.pnp-below { justify-content: center; gap: 14px; padding: 7px 0 var(--edge); }
+/* Share the same grid cell with the WebGL canvas, including when the
+   controls fold, so the reticle always remains on the optical axis. */
+.scene:has(.pnp-scope) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.scene:has(.pnp-scope) .world, .pnp-scope { grid-area: 2 / 1; margin: 0; }
+.scene:has(.pnp-scope) .world { background: #101516; }
+.scene:has(.pnp-scope) .display-group > button,
+.scene:has(.pnp-scope) .zoom button:not([aria-label="Fit machine"]) { display: none; }
+.scene:has(.pnp-scope) .zoom button { border: 1px solid var(--line); }
+.pnp-scope {
+  position: relative;
+  pointer-events: none;
+  background: radial-gradient(ellipse closest-side, transparent 56%, #01050545 100%, #010505aa 150%);
+  color: #ecf9ef;
+  font: 15px var(--eva-mono);
+  text-transform: uppercase;
+}
+.pnp-scope svg { position: absolute; inset: 0; width: 100%; height: 100%; color: var(--eu-mint); }
+.pnp-feed-title, .pnp-scope output, .pnp-footprint {
+  position: absolute;
+  padding: 5px 9px;
+  background: #080d0de6;
+  left: var(--edge);
+  top: var(--edge);
+}
+.pnp-scope output { left: auto; right: var(--edge); }
+.pnp-footprint { bottom: var(--edge); top: auto; }
+.pnp-feed-title span { color: var(--eu-mint); }
+@media (max-width: 740px) {
+  .pnp-below { padding-bottom: 30px; }
+  .pnp-scope { font-size: 12px; }
+  .pnp-footprint { bottom: 3px; }
+  .pnp-feed-title, .pnp-scope output { top: 3px; }
+}

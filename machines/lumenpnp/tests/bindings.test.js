@@ -65,11 +65,77 @@ test('LumenPnP · both tips carry parts from the strip to the PCB in world coord
   parts.forEach((node, i) => pose(node, pockets[i], stripZ));
 });
 
+// Probe the solder faces of the two-pin packages, SOT-23 and SOIC-8 in local mm.
+function contacts({ type, length }) {
+  if (type === 'ic') return [-1, 1].flatMap(side =>
+    [-1.5, -.5, .5, 1.5].map(pin => [pin * 1.27, side * 2.7]));
+  if (type === 'transistor') return [[-.95, 1.12], [.95, 1.12], [0, -1.12]];
+  return [[-length * .4, 0], [length * .4, 0]];
+}
+
+test('LumenPnP · mixed packages ride at their own height and stay on the correct PCB', () => {
+  const model = new spec.Model(spec);
+  const rig = bind(scene.clone(), model);
+  model.toggle();
+  model.advance(model.remaining);
+  rig.update();
+  const practice = rig.node('R1');
+  pose(practice, placements[0], boardZ);
+
+  model.selectBoard('pulse');
+  const pulse = model.board;
+  assert.equal(pulse.placements.length, 40);
+  const parts = pulse.placements.map(p => rig.node('Pulse' + p.ref));
+  const packages = pulse.placements.map(p => pulse.lanes.find(lane => lane.type === p.type));
+  assert.equal(new Set(packages).size, 6);
+  rig.update();
+  parts.forEach((node, i) => pose(node, pulse.pockets[i], stripZ));
+
+  const carried = new Map();
+  // Sample at every job step, including both picks and both rotation corrections.
+  for (let step = 0; !model.complete && step < 4 * parts.length; step++) {
+    model.step();
+    model.advance(model.remaining);
+    rig.update();
+    pose(practice, placements[0], boardZ);
+    model.held.forEach((index, i) => {
+      if (index == null) return;
+      const x = model.x + nozzles[i].x, y = model.y + nozzles[i].y;
+      const z = i ? 2 * travelZ - model.z : model.z;
+      pose(parts[index], { x, y, angle: model.angles[i] }, z - packages[index].height);
+      carried.set(index, i);
+    });
+  }
+  assert.ok(model.complete);
+  assert.equal(carried.size, parts.length);
+  // The two opening pairs carry a large driver on N1 and a small capacitor on N2.
+  assert.deepEqual([0, 1, 2, 3].map(i => [pulse.placements[i].type, carried.get(i)]),
+    [['ic', 0], ['capacitor', 1], ['ic', 0], ['capacitor', 1]]);
+
+  model.selectBoard('practice');
+  model.resetMaterial();
+  rig.update();
+  pose(practice, pockets[0], stripZ);
+  const board = rig.node('PulseBoard');
+  parts.forEach((node, i) => {
+    pose(node, pulse.placements[i], boardZ);
+    const { min, max } = new Box3().setFromObject(node, true);
+    assert.ok(Math.abs((max.y - min.y) * 1000 - packages[i].height) < .03, node.name + ' package height');
+    for (const [x, z] of contacts(packages[i])) {
+      const at = y => node.localToWorld(new Vector3(x, y, z).multiplyScalar(.001));
+      const [pad] = new Raycaster(at(1), new Vector3(0, -1, 0)).intersectObject(board);
+      const [pin] = new Raycaster(at(-1), new Vector3(0, 1, 0)).intersectObject(node);
+      assert.ok(pad && pin && Math.abs(pad.point.y - pin.point.y) < .00003, node.name + ' pad at ' + [x, z]);
+    }
+  });
+});
+
 test('LumenPnP · stations remain inspectable while paused and job motion locks head dragging', () => {
   const model = new spec.Model(spec);
   const { base, targets } = bind(scene.clone(), model);
   const target = name => targets.get(base.getObjectByName(name));
-  const views = { Head: 'Nozzles', Board: 'PCB', BottomCamera: 'Vision', Feeder: 'Strip' };
+  const views = { Head: 'Nozzles', Board: 'Practice PCB', BottomCamera: 'Up camera', Feeder: 'Practice strip',
+    PulseBoard: 'Pulse PCB', PulseFeeder: 'Tapes' };
   for (const [name, view] of Object.entries(views)) assert.equal(pausedInspection(target(name), 'Fit').view, view);
   const head = target('Head'), { drag } = interactionFor(head);
   const context = { planeDrag: ([x, z], move) => (dx, dz) => move(x + dx, z + dz) };
@@ -79,4 +145,32 @@ test('LumenPnP · stations remain inspectable while paused and job motion locks 
   model.toggle();
   drag(head, context)?.(-10, -15);
   assert.deepEqual([model.x, model.y], [x + 10, y - 15]);
+});
+
+test('Up camera sees the actual component from below at each magnification', () => {
+  const model = new spec.Model(spec);
+  model.selectBoard('pulse');
+  const root = scene.clone(), rig = bind(root, model);
+  const original = root.children.length;
+  let lens;
+  const renderer = { render(_, camera) { lens = camera; lens.updateMatrixWorld(); } };
+  for (const [width, height, name] of [[1000, 700, 'PulseU1'], [360, 520, 'PulseC1']]) {
+    assert.ok(model.nextAlignment());
+    model.advance(model.remaining);
+    const part = rig.node(name);
+    let previous;
+    for (const zoom of [1, 2, 4]) {
+      model.cameraZoom = zoom;
+      rig.monitor(renderer, root, width, height, false);
+      const ray = new Raycaster();
+      ray.setFromCamera({ x: 0, y: 0 }, lens);
+      assert.ok(ray.ray.direction.y > .99999);
+      const [hit] = ray.intersectObject(rig.base);
+      assert.ok(hit && part.getObjectById(hit.object.id), 'optical centre hits ' + name);
+      const point = part.localToWorld(new Vector3(.001, 0, 0)).project(lens);
+      if (previous) assert.ok(Math.abs(point.y / previous.y - 2) < .001);
+      previous = point;
+      assert.equal(root.children.length, original, 'monitor light must leave with the feed');
+    }
+  }
 });
