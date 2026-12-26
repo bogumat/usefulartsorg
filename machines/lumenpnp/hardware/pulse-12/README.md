@@ -28,6 +28,21 @@ See [parts, orientation and modelling assumptions](SOURCING.md).
 5. Reflow and inspect the SMT parts, then hand-solder J1 or solder two
    power leads directly to its pads.
 
+## Artwork for the simulator
+
+Open this complete ZIP with **Setup → Upload CSV or ZIP** in the workshop.
+The front copper, mask, silkscreen, outline and drill plots illustrate the
+placement job. **For fabrication, export the full manufacturing set from
+the KiCad PCB**, including both sides and the required paste layers.
+
+To update the example plots from this directory, use the same auxiliary
+origin as `pulse-12-top.csv`.
+
+```sh
+kicad-cli pcb export gerbers --use-drill-file-origin -l F.Cu,F.Mask,F.Silkscreen,Edge.Cuts -o ./ pulse-12.kicad_pcb
+kicad-cli pcb export drill --drill-origin plot -o ./ pulse-12.kicad_pcb
+```
+
 ## OpenPnP setup
 
 Use a calibrated, homed machine. Secure the bare PCB level and clear the
