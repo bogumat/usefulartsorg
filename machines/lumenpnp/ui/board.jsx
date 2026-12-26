@@ -1,5 +1,6 @@
 import { ControlSection } from '../../../engine/ui/control-section.jsx';
 import { boards } from '../simulation/boards.js';
+import { isFeederView } from './feeders.jsx';
 
 function PracticeSite({ x, y, angle, name }) {
   const centre = x < 0 ? -13 : 13;
@@ -38,7 +39,11 @@ function MapView({ model, select }) {
 export function Job({ model, select, redraw, view }) {
   const choose = id => {
     if (!model.selectBoard(id)) return;
-    if (['Strip', 'Practice strip', 'Tapes'].includes(view)) select('Strip');
+    if (['Strip', 'Practice strip'].includes(view) || isFeederView(view)) {
+      if (id === 'practice') select('Strip');
+      else if (!isFeederView(view)) select('Feeders');
+    }
+    else if (view === 'Work view') select(view);
     else if (['PCB', 'Practice PCB', 'Pulse PCB'].includes(view)) select('PCB');
     redraw();
   };
@@ -54,7 +59,9 @@ export function Job({ model, select, redraw, view }) {
     </div>
     <div className="pnp-steps">
       {['Locate', 'Pick', 'Align', 'Place'].map(label =>
-        <span key={label} data-active={model.action === label.toLowerCase()}>{label}</span>)}
+        <span key={label} data-active={model.action === label.toLowerCase()}>
+          {label === 'Pick' && model.feeding ? 'Feed' : label}
+        </span>)}
     </div>
     <MapView {...{ model, select }}/>
     <div className="row pnp-key"><span>Open</span><span>Held</span><span>Placed</span></div>
@@ -65,15 +72,17 @@ export function Material({ model, select }) {
   const { placements, lanes } = model.board;
   const remaining = placements.filter((_, i) => i >= model.placed && !model.held.includes(i));
   const mixed = lanes.length > 1;
-  const active = placements[model.held[model.active]];
-  return <ControlSection title="Material" readout={<output aria-label="Parts in strip">{remaining.length} left</output>}
-    actions={<button onClick={() => select('Strip')}>Inspect strip</button>}>
+  const active = mixed && model.action === 'pick' ? placements[model.pickIndex] : placements[model.held[model.active]];
+  return <ControlSection title="Material"
+    readout={<output aria-label={mixed ? 'Parts in feeders' : 'Parts in strip'}>{remaining.length} left</output>}
+    actions={mixed ? <button onClick={() => select('Reels')}>Inspect reels</button>
+      : <button onClick={() => select('Strip')}>Inspect strip</button>}>
     <div className="pnp-inventory">
-      {lanes.map(({ type, label, width }, i) => {
+      {lanes.map(({ type, label, width, slot }) => {
         const total = placements.filter(p => p.type === type).length;
         const left = remaining.filter(p => p.type === type).length;
         return <div key={type} className="row" data-active={active?.type === type}>
-          {mixed && <small>0{i + 1}</small>}
+          {mixed && <small title={'Feeder slot ' + slot}>{slot}</small>}
           <span>{label}</span><small>{width} mm</small>
           <output aria-label={type + ' inventory'}>{left}/{total}</output>
         </div>;

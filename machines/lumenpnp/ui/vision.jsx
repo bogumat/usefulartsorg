@@ -1,5 +1,6 @@
 import { fieldAt, lensHeight, centredPart } from '../simulation/vision.js';
 import { height, travelZ } from '../simulation/layout.js';
+import { FeederControls, isFeederView } from './feeders.jsx';
 
 // The reticle spans the shorter canvas dimension. Project the known
 // package envelope at the height of its underside, in the lens's axes.
@@ -16,6 +17,7 @@ function Reticle({ part, zoom }) {
 }
 
 export function Hardware({ model, view, select, redraw, children }) {
+  if (isFeederView(view)) return <FeederControls {...{ model, view, select, redraw }}/>;
   if (view === 'Vision') return <div className="row pnp-below">
     <button onClick={() => select('Up camera')}>Look through lens</button>
   </div>;

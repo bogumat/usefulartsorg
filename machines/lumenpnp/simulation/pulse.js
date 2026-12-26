@@ -1,17 +1,22 @@
-// Original mixed-package LED ring. Positions in machine mm. Each feeder
-// has its own index, so successive picks can alternate between tapes.
+// Original mixed-package LED ring. Positions in machine mm.
+import { origin } from './layout.js';
+
 export const pulseBoard = { x: 97, y: 257, width: 90, depth: 74 };
 const point = (x, y) => ({ x: pulseBoard.x + x, y: pulseBoard.y + y });
 export const pulseFiducials = [point(-39, -31), point(39, -31), point(-39, 31)];
 
+// Front rail slots 16–21. The 16-tooth sprocket engages a hole every 4 mm.
+export const reelCentre = { y: 65, z: 458 };
+export const reelRadius = 62, driveRadius = 16 * 4 / (2 * Math.PI), peelRadius = 2.22;
+export const pickY = 36;
 export const lanes = [
-  { type: 'resistor', label: '330 Ω · 0603',     x: 340, width: 8,  pitch: 4, height: .5,   length: 1.6, depth: .8 },
-  { type: 'led', label: 'Amber LED · 0805',      x: 352, width: 8,  pitch: 4, height: .8,   length: 2,   depth: 1.25 },
-  { type: 'capacitor', label: '100 nF · 0805',  x: 364, width: 8,  pitch: 4, height: 1.1,  length: 2,   depth: 1.25 },
-  { type: 'transistor', label: 'FET · SOT-23',  x: 376, width: 8,  pitch: 4, height: 1.1,  length: 2.9, depth: 2.8 },
-  { type: 'diode', label: 'Diode · SOD-123',     x: 388, width: 8,  pitch: 4, height: 1.25, length: 3.7, depth: 1.8 },
-  { type: 'ic', label: 'Driver · SOIC-8',        x: 403, width: 12, pitch: 8, height: 1.75, length: 4.9, depth: 6 },
-];
+  { type: 'resistor', label: '330 Ω · 0603',   width: 8,  pitch: 4, height: .5,   length: 1.6, depth: .8 },
+  { type: 'led', label: 'Amber LED · 0805',    width: 8,  pitch: 4, height: .8,   length: 2,   depth: 1.25 },
+  { type: 'capacitor', label: '100 nF · 0805', width: 8,  pitch: 4, height: 1.1,  length: 2,   depth: 1.25 },
+  { type: 'transistor', label: 'FET · SOT-23', width: 8,  pitch: 4, height: 1.1,  length: 2.9, depth: 2.8 },
+  { type: 'diode', label: 'Diode · SOD-123',   width: 8,  pitch: 4, height: 1.25, length: 3.7, depth: 1.8 },
+  { type: 'ic', label: 'Driver · SOIC-8',      width: 12, pitch: 8, height: 1.75, length: 4.9, depth: 6 },
+].map((lane, i) => ({ ...lane, slot: 16 + i, x: origin.x + (3 + i) * 15.6 }));
 
 export const pulsePlacements = [];
 export const pulsePockets = [];
@@ -21,7 +26,9 @@ function add(type, prefix, x, y, angle) {
   const i = used.get(type) ?? 0;
   used.set(type, i + 1);
   pulsePlacements.push({ type, ref: prefix + (i + 1), ...point(x, y), angle });
-  pulsePockets.push({ x: feedX, y: 252 - i * pitch });
+  // The loaded pockets are offset towards the reel. Every pickup is at
+  // the same window, slightly off-centre to allow for the sprocket holes.
+  pulsePockets.push({ x: feedX + .5, y: pickY, offset: i * pitch });
 }
 
 // Pair each large IC with a small bypass capacitor on the opposite tip.

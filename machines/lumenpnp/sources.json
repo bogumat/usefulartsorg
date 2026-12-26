@@ -41,11 +41,26 @@
     {
       "title": "Opulo feeder overview",
       "url": "https://docs.opulo.io/feeders/1-overview/feeder-overview/",
-      "basis": "Powered feeder slot usage by tape width. The simulation uses passive strips only."
+      "basis": "Powered feeder slot usage by tape width, drive and peel mechanisms. The six powered feeders in front slots 16 through 21 supply Pulse 12."
+    },
+    {
+      "title": "Opulo loading instructions for 8 and 12 mm tape",
+      "url": "https://docs.opulo.io/feeders/6-loading-tape/loading-tape/",
+      "basis": "Sprocket drive, film path at the pick window, cover guide and counter-rotating peel gears. The shell, visible window length, gear dimensions and indexing time are approximations."
+    },
+    {
+      "title": "Opulo feeder pick position",
+      "url": "https://docs.opulo.io/feeders/7-setting-pick-position/setting-pick-position/",
+      "basis": "Each feeder has a fixed pickup point. The model assumes pre-aligned windows with common pocket floor height and ideal post-pick indexing."
+    },
+    {
+      "title": "Opulo reel holder",
+      "url": "https://www.opulo.io/products/reel-holder",
+      "basis": "7-inch reels. The separate six-reel tabletop stand, spoked flanges and illustrative winding radius are original to this simulation."
     },
     {
       "title": "Pulse 12 assembly exercise",
-      "basis": "Original 90 × 74 mm practice PCB, six strips, package geometry and 40 placement points in simulation/pulse.js and geometry/pulse.mjs. Illustrative dimensions and traces."
+      "basis": "Original 90 × 74 mm practice PCB, six tape lanes, package geometry and 40 placement points in simulation/pulse.js and geometry/pulse.mjs. Illustrative dimensions and traces."
     },
     {
       "title": "Opulo job validation",

@@ -5,6 +5,20 @@ Two taped boards start clamped under a homed and calibrated head. Select
 for a 40-part LED ring. Both jobs run entirely in the browser. No OpenPnP
 installation or connection to a machine is needed.
 
+## Watch a powered feeder
+
+Choose **Pulse 12 → Feeders → Pick window → Next pick**. After the
+fiducial check, N1 lifts driver U1 from slot 21. Watch U2 move 8 mm into
+the same window between the red pointers. The job pauses there. Choose
+**Next pick** again to follow N2 to capacitor C1 in slot 18. Its tape
+advances 4 mm. Travel uses the selected speed. **Next pick** shows the
+descent, lift and feed at 1× even when time-lapse is selected.
+
+**Bank** shows all six windows and the outgoing empty pockets. **Reels**
+shows the supply path. The red mark on each flange turns with the reel.
+The readout measures travel for one pick. **Resume** continues the job
+at the selected speed. On Practice, **Strip** shows the stationary tape.
+
 ## Inspect a part through the lens
 
 In [the local workshop](http://127.0.0.1:8000/machine.html?id=lumenpnp)
@@ -23,22 +37,21 @@ at 20 mm distance and 1×. Magnification and lighting are illustrative.
 
 ## Pulse 12
 
-The blue 90 × 74 mm board uses six independent strips. Select **Strip**
-to see the loaded pockets. Each lane in **Material** counts down at pickup.
-The height of each package determines the contact position at both ends
-of the transfer.
+The blue 90 × 74 mm board uses six powered feeders on the front rail.
+Each row in **Material** counts down the parts allocated to this board
+at pickup. Package height determines contact at both ends of the transfer.
 
-| Lane | Part | Count | Tape width / pitch | Package height |
+| Slot | Part | Count | Tape width / pitch | Package height |
 | --- | --- | ---: | --- | ---: |
-| 01 | 330 Ω resistor, 0603 | 12 | 8 / 4 mm | 0.5 mm |
-| 02 | Amber LED, 0805 | 12 | 8 / 4 mm | 0.8 mm |
-| 03 | 100 nF capacitor, 0805 | 6 | 8 / 4 mm | 1.1 mm |
-| 04 | FET, SOT-23 | 4 | 8 / 4 mm | 1.1 mm |
-| 05 | Diode, SOD-123 | 4 | 8 / 4 mm | 1.25 mm |
-| 06 | Driver, SOIC-8 | 2 | 12 / 8 mm | 1.75 mm |
+| 16 | 330 Ω resistor, 0603 | 12 | 8 / 4 mm | 0.5 mm |
+| 17 | Amber LED, 0805 | 12 | 8 / 4 mm | 0.8 mm |
+| 18 | 100 nF capacitor, 0805 | 6 | 8 / 4 mm | 1.1 mm |
+| 19 | FET, SOT-23 | 4 | 8 / 4 mm | 1.1 mm |
+| 20 | Diode, SOD-123 | 4 | 8 / 4 mm | 1.25 mm |
+| 21 | Driver, SOIC-8 | 2 | 12 / 8 mm | 1.75 mm |
 
-From the initial pose the full job takes about 168 seconds at 1×. The
-head parks after 40 placements and all six strips are empty. **PCB**
+From the initial pose the full job takes about 186 seconds at 1×. The
+head parks after 40 placements and all six counters reach zero. **PCB**
 shows the assembled board. The circuit, traces, dimensions and tip
 assignments are illustrative and have no electrical validation.
 
@@ -73,10 +86,12 @@ parts belong. Select it to open the board view.
 **Space** holds the workshop clock independently. Leaving and reopening
 the workshop in the same tab restores a job paused, including the parts
 on the nozzles. Older single-board saves reopen on Practice with an
-empty Pulse 12. **Stop** returns unplaced parts to their strips. Starting
+empty Pulse 12. Older Pulse jobs resume at the equivalent stage on the
+new feeders. **Stop** rewinds the feed for any held parts and returns
+them to their pockets. Starting
 again checks the fiducials and skips populated sites. **Reset machine**
 also restores the starting pose and speed. **New board** or **Reset
-material** exchanges the selected board and refills its strips. Finish or
+material** exchanges the selected board and refills its feeders. Finish or
 stop a job to switch boards. Each keeps its own progress and **Undo**
 history for placement runs and material resets.
 
@@ -90,9 +105,9 @@ disc storage. The [product photos](https://www.opulo.io/products/lumenpnp),
 guide the silhouette, finishes, belts, cable routing and controller.
 
 - The [Opulo datasheet, page 4](https://cdn.shopify.com/s/files/1/0570/4256/7355/files/Brochure_v4.2.pdf?v=1795030304)
-  specifies a 765 × 710 × 270 mm machine envelope. The static mesh spans
-  approximately 726 × 676 × 265 mm in the initial pose. Allowances for
-  external connections, hardware details and cable routing vary.
+  specifies a 765 × 710 × 270 mm machine envelope. The modelled machine
+  spans approximately 726 × 676 × 265 mm before adding the reel stand.
+  The stand adds about 240 mm of depth.
 - The [v4.2.0 assembly](https://github.com/opulo-inc/lumenpnp/blob/v4.2.0/src/assembly.FCStd)
   and [bill of materials](https://github.com/opulo-inc/lumenpnp/blob/v4.2.0/bom.json)
   inform the 600 mm V-slot extrusions and 525, 550 and 100 mm X, Y and Z guides.
@@ -116,14 +131,24 @@ guide the silhouette, finishes, belts, cable routing and controller.
 
 ## Process limits
 
+Pulse follows Opulo's [tape path](https://docs.opulo.io/feeders/6-loading-tape/loading-tape/)
+and uses a [fixed pick position](https://docs.opulo.io/feeders/7-setting-pick-position/setting-pick-position/)
+in each slot. The six 7-inch reels sit on an illustrative tabletop stand
+to keep them in view. Opulo's [holder](https://www.opulo.io/products/reel-holder)
+mounts beneath the machine. The drive wheel advances one pitch over
+0.55 seconds after the tip lifts. The animated supply, peel gears and reel
+use that same travel distance. Winding radius stays at 62 mm over these
+short runs. Film tension, slack, motor control and waste collection are
+omitted. The open windows are enlarged for inspection.
+
 Practice follows Opulo's [board](https://docs.opulo.io/openpnp/v4-2/validation/board-validation/),
 [strip feeder](https://docs.opulo.io/openpnp/v4-2/validation/feeder-validation/)
 and [job validation](https://docs.opulo.io/openpnp/v4-2/validation/job-validation/)
 workflow. N1 carries an N08 tip and N2 an N045. The fixed practice strip
 presents successive pockets 4 mm apart towards the operator. Both jobs
 assume all sites are known, all picks succeed and adhesive holds each placement.
-There is no image processing, vacuum sensing, collision solver, powered
-feeding, soldering or electrical simulation. Motion timing and instantaneous
+There is no image processing, vacuum sensing, collision solver, soldering
+or electrical simulation. Motion timing and instantaneous
 manual positioning are illustrative. Do not use the simulation for calibration.
 
 ## Editing and checks
@@ -140,8 +165,9 @@ npm run dev
 Edit [frame.mjs](geometry/frame.mjs) for stationary hardware,
 [model.mjs](geometry/model.mjs) for the moving assembly and
 [work.mjs](geometry/work.mjs) for the practice fixture and optics.
-[pulse.mjs](geometry/pulse.mjs) builds the second board, its components
-and feeder bank. [layout.js](simulation/layout.js) and [pulse.js](simulation/pulse.js)
+[pulse.mjs](geometry/pulse.mjs) builds the second board and its components.
+[feeders.mjs](geometry/feeders.mjs) and [reels.mjs](geometry/reels.mjs) build
+the powered bank and supply rack. [layout.js](simulation/layout.js) and [pulse.js](simulation/pulse.js)
 drive the geometry and [job.js](simulation/job.js). The optical projection
 is in [vision.js](simulation/vision.js).
 Rebuild the assets after changing dimensions. [Browser checks](checks/browser.mjs)

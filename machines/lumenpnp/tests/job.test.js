@@ -72,9 +72,14 @@ function checkContacts(id) {
       assert.equal(model.countFor(id), placed.length);
       assert.ok(model.stage.endsWith(part.ref));
       if (pick) {
-        assert.equal(pockets[i].x, lane.x);
-        if (feeds.has(lane.type)) assert.equal(feeds.get(lane.type) - pockets[i].y, lane.pitch);
-        feeds.set(lane.type, pockets[i].y);
+        const powered = id === 'pulse';
+        assert.equal(pockets[i].x, lane.x + (powered ? .5 : 0));
+        const first = feeds.get(lane.type) ?? { y: pockets[i].y, travel: 0 };
+        assert.equal(pockets[i].y, first.y - (powered ? 0 : first.travel));
+        if (powered) assert.equal(pockets[i].offset, first.travel);
+        assert.equal(model.feedDistance(lane.type), powered ? first.travel : 0);
+        first.travel += lane.pitch;
+        feeds.set(lane.type, first);
       }
       const tipZ = n === 0 ? model.z : 2 * travelZ - model.z;
       // Up to one frame into the lift.
@@ -118,6 +123,121 @@ for (const { id, label } of Object.values(boards)) {
     assert.ok(model.complete && !model.canAlign);
   });
 }
+
+test('Pulse indexes only the picked lane after lift, including consecutive diode picks and last pockets', () => {
+  const model = machine();
+  model.selectBoard('pulse');
+  const { placements, lanes, pockets } = model.board;
+  const travel = new Map(lanes.map(l => [l.type, 0]));
+  for (const [i, { type }] of placements.entries()) {
+    assert.ok(model.canPick && model.nextPick());
+    assert.ok(!model.canPick && !model.nextPick());
+    model.advance(model.until - model.elapsed - .66); // halfway through the lift
+    assert.equal(model.pickIndex, i);
+    assert.equal(model.held[model.active], i);
+    assert.notEqual(model.z, travelZ);
+    assert.equal(model.feeding, null);
+    assert.equal(model.feedDistance(type), travel.get(type));
+    model.advance(.11 + .55 / 4);
+    assert.equal(model.feeding, type);
+    assert.equal(model.z, travelZ);
+    at(model, pockets[i], model.active);
+    const { pitch } = lanes.find(l => l.type === type);
+    for (const [lane, offset] of travel) {
+      const expected = offset + (lane === type ? .15625 * pitch : 0);
+      assert.ok(Math.abs(model.feedDistance(lane) - expected) < 1e-8);
+    }
+    model.advance(100);
+    assert.ok(model.locked && !model.busy);
+    assert.equal(model.action, 'pick');
+    assert.equal(model.pickIndex, i);
+    assert.equal(model.feeding, null);
+    travel.set(type, travel.get(type) + pitch);
+    assert.equal(model.feedDistance(type), travel.get(type));
+  }
+  assert.ok(!model.canPick && !model.nextPick());
+  model.toggle();
+  model.advance(100);
+  assert.ok(model.complete && model.selectBoard('practice'));
+  assert.equal(model.pickIndex, placements.length - 1);
+  step(model);
+  for (const [type, distance] of travel) assert.equal(model.feedDistance(type), distance);
+});
+
+test('Next pick leaves time-lapse at descent and follows each approaching nozzle', () => {
+  const model = machine();
+  model.selectBoard('pulse');
+  model.timeScale = 20;
+  assert.equal(model.pickIndex, 0);
+  model.nextPick();
+  const arrival = model.until - (.22 + .1 + .22 + .55);
+  model.advance(arrival / 20 + .11);
+  assert.ok(Math.abs(model.elapsed - arrival - .11) < 1e-8);
+  assert.ok(model.z < travelZ && model.held[0] === null);
+  model.advance(.11 + .1 + .22 + .275);
+  assert.equal(model.feeding, 'ic');
+  assert.ok(Math.abs(model.feedDistance('ic') - 4) < 1e-8);
+  model.advance(100);
+  assert.ok(!model.running && model.timeScale === 20);
+  assert.equal(model.pickIndex, 0);
+  model.step();
+  model.advance(.001);
+  assert.equal(model.pickIndex, 1);
+  assert.equal(model.held[1], null);
+  model.advance(.1); // ordinary Step stays at 20× through the whole pickup
+  assert.ok(!model.running && model.feedDistance('capacitor') === 4);
+  step(model);
+  assert.equal(model.pickIndex, 1);
+  model.nextPick();
+  model.advance(100);
+  assert.equal(model.pickIndex, 2);
+  model.toggle();
+  model.advance(.1);
+  assert.equal(model.feedDistance('capacitor'), 8);
+  model.endJob();
+  assert.equal(model.pickIndex, model.placed);
+  model.resetMaterial();
+  assert.equal(model.pickIndex, 0);
+});
+
+test('A paused feed resumes at the same fraction, Stop and Undo rewind the correct tapes', () => {
+  const model = machine();
+  model.selectBoard('pulse');
+  model.nextPick();
+  model.advance(model.until - .275);
+  model.stop();
+  const saved = model.snapshot();
+  const copy = machine();
+  copy.restore(JSON.parse(JSON.stringify(saved)));
+  assert.ok(copy.locked && !copy.busy);
+  assert.equal(copy.feeding, 'ic');
+  assert.ok(Math.abs(copy.feedDistance('ic') - 4) < 1e-8);
+  assert.equal(copy.feedDistance('ic'), model.feedDistance('ic'));
+  model.endJob();
+  assert.equal(model.feedDistance('ic'), 0);
+  copy.nextPick();
+  copy.advance(100);
+  assert.equal(copy.feedDistance('ic'), 8);
+  assert.equal(copy.feedDistance('capacitor'), 0);
+  for (let i = 0; i < 4; i++) step(copy); // C1 pick, two alignments, U1 placement
+  assert.equal(copy.feedDistance('capacitor'), 4);
+  copy.endJob();
+  assert.equal(copy.feedDistance('ic'), 8);
+  assert.equal(copy.feedDistance('capacitor'), 0);
+  copy.timeScale = 20;
+  copy.toggle();
+  copy.advance(100);
+  assert.ok(copy.complete);
+  assert.equal(copy.feedDistance('ic'), 16);
+  assert.equal(copy.feedDistance('capacitor'), 24);
+  copy.resetMaterial();
+  assert.equal(copy.feedDistance('ic'), 0);
+  assert.ok(copy.undo());
+  assert.equal(copy.feedDistance('ic'), 16);
+  assert.ok(copy.undo());
+  assert.equal(copy.feedDistance('ic'), 8);
+  assert.equal(copy.feedDistance('capacitor'), 0);
+});
 
 test('jogging is limited to the travel envelope and paused work is interlocked', () => {
   const model = machine();
@@ -190,10 +310,26 @@ test('a v1 practice save resumes the original trajectory and starts Pulse empty'
   assert.equal(model.placed, 1);
   assert.equal(model.countFor('pulse'), 0);
   assert.equal(model.timeScale, 5);
-  assert.equal(model.snapshot().version, 2);
+  assert.equal(model.snapshot().version, 3);
   model.endJob();
   assert.ok(model.undo());
   assert.equal(model.placed, 0);
+});
+
+test('A v2 Pulse save migrates the second driver pickup from the old strip to the powered feeder', () => {
+  const model = machine();
+  model.restore({ version: 2, boardId: 'pulse', ...start, timeScale: 1, locked: true,
+    elapsed: 14.426462150848542, // paused immediately after U2 on the old trajectory
+    materials: { practice: { placed: 14, history: [0] }, pulse: { placed: 0, history: [] } } });
+  assert.equal(model.countFor('practice'), 14);
+  assert.ok(model.locked && !model.busy);
+  assert.equal(model.placed, 2);
+  assert.deepEqual(model.held, [2, null]);
+  assert.equal(model.feedDistance('ic'), 16);
+  at(model, model.board.pockets[2], 0);
+  step(model);
+  assert.deepEqual(model.held, [2, 3]);
+  assert.equal(model.feedDistance('capacitor'), 8);
 });
 
 test('board selection, material resets and Undo preserve the other mounted board', () => {

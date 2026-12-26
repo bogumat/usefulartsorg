@@ -35,8 +35,19 @@ export async function restored({ page, state, button }) {
 async function inspectPulse({ page, button, state, speed, progress, advancePast }) {
   await button('Pulse 12').click();
   await page.getByLabel('ic inventory').waitFor();
-  await button('Up camera').click();
   await speed.press('End');
+  await button('Feeders').click();
+  for (const [view, mm, count] of [['Pick window', 8, 39], ['Reels', 4, 38]]) {
+    await button(view).click();
+    const before = await progress();
+    await button('Next pick').click();
+    await advancePast(before);
+    await state('paused');
+    assert.equal(await page.getByLabel('Feed travel').textContent(), mm + '.0 / ' + mm + ' mm');
+    assert.equal(await page.getByLabel('Parts in feeders').textContent(), count + ' left');
+    assert.equal(await button(view).getAttribute('aria-pressed'), 'true');
+  }
+  await button('Up camera').click();
   const target = page.getByLabel('Camera target');
   for (const [part, zoom] of [['N1 · U1 · 90°', '2×'], ['N2 · C1 · 90°', '4×']]) {
     const before = await progress();
@@ -90,7 +101,7 @@ export async function operation(ctx) {
   await primary.click();
   await state('complete');
   assert.equal(await count(), 40);
-  assert.equal(await page.getByLabel('Parts in strip').textContent(), '0 left');
+  assert.equal(await page.getByLabel('Parts in feeders').textContent(), '0 left');
   await button('Practice').click();
   await state('ready');
   assert.equal(await count(), 0);

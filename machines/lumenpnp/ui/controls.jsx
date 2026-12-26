@@ -82,13 +82,14 @@ export function Run({ model, redraw }) {
 
 export function Guide() {
   return <>
-    <p>Choose Practice to place 14 identical resistors, or Pulse 12 to populate a blue LED ring board from six strips. The head starts homed. Both boards stay mounted and keep their own progress. Choose Work to see the route, then Start.</p>
+    <p>Choose Practice to place 14 identical resistors from a strip, or Pulse 12 to populate a blue LED ring board from six powered feeders. The head starts homed. Both boards stay mounted and keep their own progress. Choose Work to see the route, then Start.</p>
     <p>Step runs one action and waits. The first three steps locate the board fiducials with the downward camera. The next two pick parts. Follow red N1 and blue N2 in Nozzles. Lowering one tip raises the other.</p>
     <p>Up camera looks through the fixed lens on the left. Next alignment runs the job until a part is centred and pauses there. The red rectangle shows its expected outline. Change magnification to inspect the contacts. Vision shows the same operation from the side.</p>
-    <p>Choose PCB or select the diagram to inspect placements. Strip shows the active board’s feeders. The material list shows remaining parts on each tape.</p>
-    <p>Pause holds the job. Use Step to finish an action or Resume for continuous operation. Stop returns held parts to their strips and keeps placements. Stop or finish the job before changing boards.</p>
+    <p>For Pulse 12 choose Feeders, then Pick window. Next pick shows the descent, lift and tape advance at 1× and pauses. Watch the next pocket slide between the red pointers. Reels shows the same feed from the supply side. Bank shows all six lanes.</p>
+    <p>Choose PCB or select the diagram to inspect placements. Strip shows the stationary Practice tape. The material list counts down the parts for this board.</p>
+    <p>Pause holds the job. Use Step to finish an action or Resume for continuous operation. Stop returns held parts to their pockets and keeps placements. Stop or finish the job before changing boards.</p>
     <p>When idle, drag the head, adjust the camera coordinates or jog in 10 mm steps. X increases to the right and Y towards the rear. Park moves the head clear of the boards.</p>
-    <p>New board or Reset material replaces only the selected PCB and refills its strips. Undo reverses the last run or material reset on that board. Returning to a saved job leaves it paused.</p>
+    <p>New board or Reset material replaces only the selected PCB and refills its feeders. Undo reverses the last run or material reset on that board. Returning to a saved job leaves it paused.</p>
     <p className="note">Illustrative simulation. The camera renders the scene using a model lens. Alignment uses known coordinates and assumes perfect registration, vacuum and adhesion. This model cannot calibrate or control physical hardware.</p>
   </>;
 }

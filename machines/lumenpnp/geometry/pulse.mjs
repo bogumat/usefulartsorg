@@ -3,14 +3,13 @@ import * as T from 'three';
 import { box, cyl, finish, group, label, pi, put, tau } from '../../../tools/model-kit/model-kit.mjs';
 import { black, gold, red, rubber, silver, steel, white } from './materials.mjs';
 import { boardZ, height, stripZ, worldX, worldZ } from '../simulation/layout.js';
-import { pulseBoard, pulsePlacements, pulsePockets, pulseFiducials, lanes } from '../simulation/pulse.js';
+import { pulseBoard, pulsePlacements, pulsePockets, pulseFiducials } from '../simulation/pulse.js';
 
 const mask = finish('Blue solder mask', 0x124895, .21, .31);
 const copper = finish('Blue masked copper', 0x226eb6, .29, .33);
 const substrate = finish('Laminate', 0xbfaa76, .08, .51);
 const amber = finish('Amber lens', 0xff9519, .04, .22);
 const ceramic = finish('Capacitor ceramic', 0xc49a66, .07, .45);
-const carrier = finish('Embossed carrier', 0x373b45, .12, .39);
 const sides = [-1, 1];
 
 // Bent, flat leads expose the solder faces when the camera looks up.
@@ -224,58 +223,12 @@ function fixtures(g) {
   }
 }
 
-function stripBank(g) {
-  box(g, black, 0,-6.5,0, 84,11,101, 1.5);
-  for (const z of [-45,45]) for (const x of [-33,27]) {
-    cyl(g, steel, x,-.88,z, 4.1,.24,'y',18);
-    screw(g,x,-.76,z);
-  }
-  for (const z of [-45,45]) box(g, red, -3,-.95,z, 27,.25,1.3);
-  const codes = ['330R','LED','100n','FET','SOD','SOIC'];
-  lanes.forEach(({x, width, length, depth, pitch}, i) => {
-    const centre = worldX(x)-153;
-    const edge = -width/2-.5;
-    box(g, rubber, centre-.5,-.52,0, width+.8,1.04,70);
-    for (const side of sides) {
-      box(g, black, centre-.5+side*(width/2+1),-.28,0, 1.4,1.86,70, .17);
-    }
-
-    // The components rest on the pocket floors. Cut both the locating
-    // holes and the open windows through the top of each carrier tape.
-    const tape = new T.Shape();
-    tape.moveTo(edge,-34);
-    tape.lineTo(edge+width,-34);
-    tape.lineTo(edge+width,34);
-    tape.lineTo(edge,34);
-    for (let z = -32; z <= 32; z += 4) {
-      const sprocket = new T.Path();
-      sprocket.absarc(edge+1.7,z,.75,0,tau);
-      tape.holes.push(sprocket);
-    }
-    const u = length/2+.2, v = depth/2+.18;
-    const first = pulsePockets.find(p => p.x === x);
-    for (let z = worldZ(first.y)-2*pitch; z+v < 34; z += pitch) {
-      if (z-v <= -34) continue;
-      const pocket = new T.Path();
-      pocket.moveTo(-u,z-v); pocket.lineTo(u,z-v);
-      pocket.lineTo(u,z+v); pocket.lineTo(-u,z+v);
-      tape.holes.push(pocket);
-    }
-    put(g, i < 3 ? white : carrier, new T.ExtrudeGeometry(tape, {
-      bevelEnabled: false, depth: .32, curveSegments: 5,
-    }), centre,.32,0, pi/2);
-    label(g, white, codes[i], centre,-.92,38, codes[i].length*1.75,2, -pi/2);
-    label(g, gold, '0' + (i+1), centre,-.92,-38, 4,2.15, -pi/2);
-  });
-}
-
 export function pulse(base) {
   const board = group(base, 'PulseBoard', worldX(pulseBoard.x),height(boardZ),worldZ(pulseBoard.y));
   circuitBoard(board);
   fixtures(board);
-  stripBank(group(base, 'PulseFeeder', 153,height(stripZ),0));
   pulsePlacements.forEach(({ type,ref }, i) => {
-    const { x,y } = pulsePockets[i];
-    component(group(base, 'Pulse' + ref, worldX(x),height(stripZ),worldZ(y)), type);
+    const { x,y,offset } = pulsePockets[i];
+    component(group(base, 'Pulse' + ref, worldX(x),height(stripZ),worldZ(y) + offset), type);
   });
 }

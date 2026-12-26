@@ -6,6 +6,7 @@ import { Box3, GLTFLoader, MeshoptDecoder, Raycaster, Vector3 } from '../../../e
 import { bind } from '../simulation/bindings.js';
 import spec from '../simulation/definition.js';
 import { boardZ, height, nozzles, partHeight, placements, pockets, stripZ, travelZ, worldX, worldZ } from '../simulation/layout.js';
+import { driveRadius, peelRadius, reelRadius } from '../simulation/pulse.js';
 
 const file = await readFile(new URL('../assets/model.glb', import.meta.url));
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
@@ -89,7 +90,7 @@ test('LumenPnP · mixed packages ride at their own height and stay on the correc
   const packages = pulse.placements.map(p => pulse.lanes.find(lane => lane.type === p.type));
   assert.equal(new Set(packages).size, 6);
   rig.update();
-  parts.forEach((node, i) => pose(node, pulse.pockets[i], stripZ));
+  pulse.pockets.forEach(({ x, y, offset }, i) => pose(parts[i], { x, y: y - offset }, stripZ));
 
   const carried = new Map();
   // Sample at every job step, including both picks and both rotation corrections.
@@ -130,12 +131,72 @@ test('LumenPnP · mixed packages ride at their own height and stay on the correc
   });
 });
 
+test('LumenPnP · a powered pick indexes only its own reel, drive, tape and remaining parts', () => {
+  const model = new spec.Model(spec);
+  model.selectBoard('pulse');
+  const { lanes, placements, pockets } = model.board;
+  const rig = bind(scene.clone(), model);
+  rig.update();
+  const position = node => node.getWorldPosition(new Vector3()).multiplyScalar(1000);
+  const initial = lanes.map((_, i) => position(rig.node('Tape' + i)));
+  const distances = Object.fromEntries(lanes.map(lane => [lane.type, 0]));
+  function check(rig, picked) {
+    rig.update();
+    lanes.forEach(({ type }, i) => {
+      const distance = distances[type];
+      const motion = position(rig.node('Tape' + i)).sub(initial[i]);
+      assert.ok(motion.distanceTo(new Vector3(0, 0, -distance)) < .03, type + ' tape');
+      for (const [name, radius] of [['Reel', reelRadius], ['Drive', driveRadius],
+        ['UpperPeel', peelRadius], ['LowerPeel', -peelRadius]]) {
+        const angle = rig.node(name + i).rotation.x;
+        assert.ok(Math.abs(angle * radius + distance) < .03, type + ' ' + name);
+      }
+    });
+    for (let i = picked; i < placements.length; i++) {
+      const { type, ref } = placements[i], { x, y, offset } = pockets[i];
+      pose(rig.node('Pulse' + ref), { x, y: y - offset + distances[type] }, stripZ);
+    }
+  }
+
+  for (const [i, { type, ref }] of placements.entries()) {
+    const index = lanes.findIndex(lane => lane.type === type), lane = lanes[index];
+    // Each part must arrive over a recessed pocket at the fixed window.
+    const part = rig.node('Pulse' + ref);
+    pose(part, pockets[i], stripZ);
+    const ray = new Raycaster(part.localToWorld(new Vector3(0, .003, 0)), new Vector3(0, -1, 0));
+    assert.ok(model.nextPick());
+    model.advance(model.until - model.elapsed - .55); // just lifted, before indexing
+    check(rig, i + 1);
+    const tape = rig.node('Tape' + index);
+    const [seat] = ray.intersectObject(tape);
+    assert.ok(seat && Math.abs(seat.distance - .003) < .00003, ref + ' pocket floor');
+    model.advance(.55 / 2);
+    assert.equal(model.feeding, type);
+    distances[type] += lane.pitch / 2;
+    check(rig, i + 1);
+    // The same ray now hits the raised web between consecutive pockets.
+    const [web] = ray.intersectObject(tape);
+    assert.ok(web && web.distance < seat.distance - lane.height / 1000, ref + ' carrier web');
+    pose(part, pockets[i], travelZ - lane.height);
+    if (i === 0) {
+      // U2 is halfway to the window under the raised U1, even on reopen.
+      const reopened = new spec.Model(spec);
+      reopened.restore(JSON.parse(JSON.stringify(model.snapshot())));
+      assert.ok(reopened.locked && !reopened.running);
+      check(bind(scene.clone(), reopened), 1);
+    }
+    model.advance(model.remaining);
+    distances[type] += lane.pitch / 2;
+    check(rig, i + 1);
+  }
+});
+
 test('LumenPnP · stations remain inspectable while paused and job motion locks head dragging', () => {
   const model = new spec.Model(spec);
   const { base, targets } = bind(scene.clone(), model);
   const target = name => targets.get(base.getObjectByName(name));
   const views = { Head: 'Nozzles', Board: 'Practice PCB', BottomCamera: 'Up camera', Feeder: 'Practice strip',
-    PulseBoard: 'Pulse PCB', PulseFeeder: 'Tapes' };
+    PulseBoard: 'Pulse PCB', PulseFeeder: 'Feeders', ReelRack: 'Reels' };
   for (const [name, view] of Object.entries(views)) assert.equal(pausedInspection(target(name), 'Fit').view, view);
   const head = target('Head'), { drag } = interactionFor(head);
   const context = { planeDrag: ([x, z], move) => (dx, dz) => move(x + dx, z + dz) };

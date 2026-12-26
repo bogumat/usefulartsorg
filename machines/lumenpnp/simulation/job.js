@@ -9,10 +9,11 @@ import {
 /** @typedef {{ placed: number, history: number[] }} Material */
 /** @typedef {{ x: number, y: number }} Point */
 /** @typedef {Point & { elapsed: number, locked: boolean, timeScale: number }} Session */
-/** @typedef {Session & { version: 2, boardId: BoardId, materials: Record<BoardId, Material> }} Save */
-/** @typedef {Point & { z: number, angles: number[], held: (number | null)[], placed: number }} Pose */
+/** @typedef {Session & { version: 2 | 3, boardId: BoardId, materials: Record<BoardId, Material> }} Save */
+/** @typedef {Point & { z: number, angles: number[], held: (number | null)[],
+ *                     placed: number, indexed: number, pickIndex: number }} Pose */
 /** @typedef {{ from: Pose, to: Pose, time: number, end: number, action: string, stage: string,
- *              active: number | null, last: boolean }} Move */
+ *              active: number | null, last: boolean, descent?: number }} Move */
 
 /** @param {unknown} id @returns {id is BoardId} */
 const isBoard = id => typeof id === 'string' && Object.hasOwn(boards, id);
@@ -21,13 +22,25 @@ const isBoard = id => typeof id === 'string' && Object.hasOwn(boards, id);
 const inTravel = ({ x, y }) => Number.isFinite(x) && x >= 0 && x <= maxX &&
   Number.isFinite(y) && y >= 0 && y <= maxY;
 
+// Each lane advances only on its own picks in the ordered Pulse job.
+const feeds = boards.pulse.lanes.map(({ type, pitch }) => ({
+  type, pitch, picks: boards.pulse.placements.flatMap((p, i) => p.type === type ? [i] : []),
+}));
+
+// V2 jobs picked from six stationary strips on the deck.
+/** @param {number} index */
+function oldPocket(index) {
+  const i = feeds.findIndex(lane => lane.type === boards.pulse.placements[index].type);
+  return { x: [340, 352, 364, 376, 388, 403][i], y: 252 - boards.pulse.pockets[index].offset };
+}
+
 // OpenPnP coordinates track the down-looking camera. Both nozzles use the
 // same Z belt, so for every mm N1 travels down, N2 travels up one mm.
 /** @param {Point} origin @param {number} placed @param {BoardId} boardId */
-function plan({ x, y }, placed, boardId) {
+function plan({ x, y }, placed, boardId, oldStrips = false) {
   const { fiducials, placements, pockets, lanes } = boards[boardId];
   /** @type {Pose} */
-  const initial = { x, y, z: travelZ, angles: [0, 0], held: [null, null], placed };
+  const initial = { x, y, z: travelZ, angles: [0, 0], held: [null, null], placed, indexed: placed, pickIndex: placed };
   /** @type {Move[]} */
   const moves = [];
   let pose = initial, time = 0;
@@ -50,7 +63,9 @@ function plan({ x, y }, placed, boardId) {
     if (action === 'pick' && active !== null) angles[active] = 0;
     if (action === 'park') angles.fill(0);
     // Ease in and out, leaving enough time to see short transfers and contact.
-    move(Math.max(.16, distance / 180, Math.sqrt(.003 * distance)), { x, y, angles });
+    const pickIndex = action === 'pick' ? index : pose.pickIndex;
+    move(Math.max(.16, distance / 180, Math.sqrt(.003 * distance)), { x, y, angles, pickIndex });
+    const arrival = time;
     if (active === null) {
       if (action === 'locate') move(.24, {});
     } else if (action === 'align') {
@@ -70,8 +85,12 @@ function plan({ x, y }, placed, boardId) {
       // Change ownership only at the bottom of the stroke.
       move(.1, { held, placed: pose.placed + (picking ? 0 : 1) });
       move(.22, { z: travelZ });
+      // Keep indexing inside the pick step, after the tip clears the tape.
+      if (picking && boardId === 'pulse') move(oldStrips ? 0 : .55, { indexed: index + 1 });
     }
-    moves[moves.length - 1].last = true;
+    const last = moves[moves.length - 1];
+    last.last = true;
+    if (action === 'pick') last.descent = arrival;
   }
 
   if (placed < placements.length) {
@@ -82,7 +101,8 @@ function plan({ x, y }, placed, boardId) {
       const offset = boardId === 'pulse' ? first % nozzles.length : 0;
       const batch = placements.slice(first, first + nozzles.length - offset)
         .map((part, i) => ({ part, index: first + i, n: offset + i }));
-      batch.forEach(({ part, index, n }) => visit('pick', `N${n + 1} · Pick ${part.ref}`, pockets[index], n, index));
+      batch.forEach(({ part, index, n }) => visit('pick', `N${n + 1} · Pick ${part.ref}`,
+        oldStrips ? oldPocket(index) : pockets[index], n, index));
       batch.forEach(({ part, index, n }) => visit('align', `N${n + 1} · Align ${part.ref}`, camera, n, index));
       batch.forEach(({ part, index, n }) => visit('place', `N${n + 1} · Place ${part.ref}`, part, n, index));
       first += batch.length;
@@ -103,6 +123,7 @@ function sample({ from, to, time, end }, elapsed) {
   const mix = (a, b) => a + (b - a) * eased;
   return {
     ...from, x: mix(from.x, to.x), y: mix(from.y, to.y), z: mix(from.z, to.z),
+    indexed: mix(from.indexed, to.indexed), pickIndex: to.pickIndex,
     angles: from.angles.map((angle, i) => mix(angle, to.angles[i])),
   };
 }
@@ -115,6 +136,7 @@ export class LumenPnP {
     this.cameraZoom = 2;
     this.running = this.locked = false;
     this.elapsed = this.until = 0;
+    this.inspectFrom = Infinity;
     /** @type {BoardId} */
     this.boardId = 'practice';
     /** @type {Record<BoardId, Material>} */
@@ -143,6 +165,21 @@ export class LumenPnP {
   get held() { return this.pose.held; }
   get angles() { return this.pose.angles; }
   get placed() { return this.pose.placed; }
+  // Follow the approaching pick, then keep that lane in view until the next.
+  get pickIndex() {
+    const index = this.boardId === 'pulse' ? this.pose.pickIndex : this.materials.pulse.placed;
+    return Math.min(index, boards.pulse.placements.length - 1);
+  }
+  get feeding() {
+    const { indexed } = this.pose;
+    return Number.isInteger(indexed) ? null : boards.pulse.placements[Math.floor(indexed)].type;
+  }
+  /** @param {string} type */
+  feedDistance(type) {
+    const indexed = this.boardId === 'pulse' ? this.pose.indexed : this.materials.pulse.placed;
+    const lane = feeds.find(f => f.type === type);
+    return lane ? lane.pitch * lane.picks.reduce((n, i) => n + clamp(indexed - i, 0, 1), 0) : 0;
+  }
   get complete() { return !this.locked && this.placed === this.board.placements.length; }
   get remaining() { return this.job.duration - this.elapsed; }
   get progress() {
@@ -165,6 +202,7 @@ export class LumenPnP {
     this.locked = true;
     this.running = !this.running;
     this.until = this.job.duration;
+    this.inspectFrom = Infinity;
   }
   /** @param {string} [action] */
   nextMove(action) {
@@ -177,16 +215,26 @@ export class LumenPnP {
     const next = this.nextMove(action);
     if (!next) return false;
     this.until = next.end;
+    this.inspectFrom = action === 'pick' ? next.descent ?? Infinity : Infinity;
     this.running = this.locked = true;
     return true;
   }
   step() { return this.runTo(); }
+  get canPick() { return !!this.nextMove('pick'); }
+  nextPick() { return this.runTo('pick'); }
   get canAlign() { return !!this.nextMove('align'); }
   nextAlignment() { return this.runTo('align'); }
   /** @param {number} dt */
   advance(dt) {
     if (!this.running || !(dt > 0)) return;
-    this.elapsed = Math.min(this.until, this.elapsed + dt * this.timeScale);
+    // Next pick uses time-lapse up to descent, then shows the contact and
+    // feed at 1×. Split a frame crossing that boundary in real seconds.
+    let delta = dt * this.timeScale;
+    if (this.inspectFrom < this.until && this.timeScale > 1) {
+      const fast = Math.min(dt, Math.max(0, this.inspectFrom - this.elapsed) / this.timeScale);
+      delta = fast * this.timeScale + (dt - fast);
+    }
+    this.elapsed = Math.min(this.until, this.elapsed + delta);
     const move = this.current;
     if (move) this.pose = sample(move, this.elapsed);
     if (this.elapsed === this.job.duration) this.endJob();
@@ -247,13 +295,13 @@ export class LumenPnP {
   /** @returns {Save} */
   snapshot() {
     const { x, y } = this.job.initial;
-    return { version: 2, boardId: this.boardId, x, y, timeScale: this.timeScale, elapsed: this.elapsed,
+    return { version: 3, boardId: this.boardId, x, y, timeScale: this.timeScale, elapsed: this.elapsed,
       locked: this.locked, materials: structuredClone(this.materials) };
   }
   /** @param {Save | (Session & Material & { version: 1 })} saved */
   restore(saved) {
     if (saved == null) return;
-    if (saved.version !== 1 && saved.version !== 2) throw Error('Unknown LumenPnP save version');
+    if (saved.version !== 1 && saved.version !== 2 && saved.version !== 3) throw Error('Unknown LumenPnP save version');
     const { timeScale, locked, elapsed } = saved;
     const boardId = saved.version === 1 ? 'practice' : saved.boardId;
     const materials = saved.version === 1 ? {
@@ -271,7 +319,18 @@ export class LumenPnP {
     }
     // Rebuild from the run's starting inventory. Sampling at elapsed time
     // reconstructs held parts and placements without consuming them twice.
-    this.prepare(saved, materials[boardId].placed, boardId, elapsed, locked);
+    const placed = materials[boardId].placed;
+    let time = elapsed;
+    if (saved.version === 2 && boardId === 'pulse' && locked) {
+      // Preserve the exact move and its fractional progress. Zero-length feed
+      // strokes in the old timeline keep all other move indices in sync.
+      const old = plan(saved, placed, boardId, true).moves;
+      const i = old.findIndex(m => elapsed < m.end);
+      if (i < 0 || elapsed < 0) throw Error('Invalid LumenPnP run time');
+      const move = plan(saved, placed, boardId).moves[i];
+      time = move.time + (move.end - move.time) * (elapsed - old[i].time) / (old[i].end - old[i].time);
+    }
+    this.prepare(saved, placed, boardId, time, locked);
     this.materials = structuredClone(materials);
     this.timeScale = timeScale;
   }

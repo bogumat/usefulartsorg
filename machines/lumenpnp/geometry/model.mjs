@@ -5,12 +5,16 @@ import { black, aluminium, rubber, red, blue, silver, steel, white, glass, gold 
 import { frame } from './frame.mjs';
 import { work, vision } from './work.mjs';
 import { pulse } from './pulse.mjs';
+import { feeders } from './feeders.mjs';
+import { reels } from './reels.mjs';
 
 const base = group(null, 'LumenPnP');
 frame(base);
 vision(base);
 work(base);
 pulse(base);
+feeders(base);
+reels(base);
 
 // The gantry and carriage share the camera datum. The cross rail is 10 mm
 // forward of it. Only the rotating shafts and tips turn on the Z slides.

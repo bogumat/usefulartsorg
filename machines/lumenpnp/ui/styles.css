@@ -84,3 +84,20 @@
   .pnp-footprint { bottom: 3px; }
   .pnp-feed-title, .pnp-scope output { top: 3px; }
 }
+.pnp-index {
+  display: flex;
+  padding-top: 8px;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  font: 14px var(--eva-mono);
+}
+.pnp-index progress { width: clamp(66px, 15vw, 170px); height: 8px; accent-color: var(--eu-mint); }
+.pnp-index output { color: var(--eu-mint); }
+.pnp-index[data-feeding=true] span { color: #ffbf59; }
+@media (max-width: 740px) {
+  .scene:has(.pnp-feeders) .world { margin-bottom: 0; }
+  .pnp-index { padding-top: 2px; }
+  .pnp-feeders .pnp-below { gap: 7px; }
+  .pnp-feeders button { font-size: 13px; padding-inline: 6px; }
+}
