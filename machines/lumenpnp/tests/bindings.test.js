@@ -67,11 +67,32 @@ test('LumenPnP · both tips carry parts from the strip to the PCB in world coord
   parts.forEach((node, i) => pose(node, pockets[i], stripZ));
 });
 
+test('Pulse 12 matches the KiCad top-side position file supplied to OpenPnP', async () => {
+  const model = new spec.Model(spec);
+  model.selectBoard('pulse');
+  const { board, placements } = model.board;
+  const file = new URL('../hardware/pulse-12/pulse-12-top.pos', import.meta.url);
+  const rows = (await readFile(file, 'utf8')).split(/\r?\n/).filter(line => line && !line.startsWith('#'));
+  const targets = new Map(placements.map(p => [p.ref, p]));
+  const left = board.x - board.width / 2, bottom = board.y - board.depth / 2;
+  assert.equal(rows.length, placements.length);
+  for (const row of rows) {
+    const [ref, , footprint, x, y, angle, side] = row.trim().split(/\s+/);
+    const site = targets.get(ref);
+    assert.ok(site && side === 'top', ref);
+    targets.delete(ref);
+    // KiCad gives four decimals in mm from the board's lower-left corner.
+    assert.ok(Math.hypot(site.x - left - Number(x), site.y - bottom - Number(y)) < .0001, ref);
+    const offset = /^(SOIC-8|SOT-23)/.test(footprint) ? 90 : 0;
+    assert.equal((site.angle + offset - Number(angle) + 360) % 360, 0, ref);
+  }
+});
+
 // Probe the solder faces of the two-pin packages, SOT-23 and SOIC-8 in local mm.
-function contacts({ type, length }) {
-  if (type === 'ic') return [-1, 1].flatMap(side =>
+function contacts({ type, kind = type, length }) {
+  if (kind === 'ic') return [-1, 1].flatMap(side =>
     [-1.5, -.5, .5, 1.5].map(pin => [pin * 1.27, side * 2.7]));
-  if (type === 'transistor') return [[-.95, 1.12], [.95, 1.12], [0, -1.12]];
+  if (kind === 'transistor') return [[-.95, 1.12], [.95, 1.12], [0, -1.12]];
   return [[-length * .4, 0], [length * .4, 0]];
 }
 
@@ -142,6 +163,10 @@ test('LumenPnP · mixed packages ride at their own height and stay on the correc
     if (node.material?.name === 'Amber lens' && node.material.emissive.getHex()) lit.push(node);
   });
   assert.equal(lit.length, 6, 'the two LED groups can light independently');
+  model.toggleTest();
+  rig.update();
+  assert.ok(!rig.node('PulseHandParts').visible);
+  assert.ok(lit.every(node => !node.material.emissive.getHex()));
 });
 
 test('LumenPnP · a powered pick indexes only its own reel, drive, tape and remaining parts', () => {
@@ -386,11 +411,49 @@ test('An imported PCB swaps into the Pulse fixture without moving the populated 
   pose(original, site, boardZ);
 });
 
+test('Changing a CSV slot moves its component, pocket and supply reel together', () => {
+  const model = new spec.Model(spec), rig = bind(scene.clone(), model);
+  const title = name => rig.targets.get(rig.node(name)).component.title;
+  const web = i => {
+    const tape = rig.node('Tape' + i);
+    const ray = new Raycaster(tape.localToWorld(new Vector3(.0005, .003, .0019)), new Vector3(0, -1, 0));
+    // The web between pockets sits 0.06 mm above the package.
+    return 3 - 1000 * ray.intersectObject(tape)[0].distance;
+  };
+  const chip = { ref: 'C1', kind: 'capacitor', footprint: 'C_0805', value: '10n', x: 97, y: 257, angle: 0 };
+  model.loadImport({ name: 'Filter.csv', placements: [{ ...chip, type: 'resistor' }] });
+  rig.update();
+  assert.equal(title('PulseFeeder'), 'Filter.csv · Powered feeders');
+  assert.equal(title('ReelRack'), 'Filter.csv · Supply reels');
+  const first = rig.node('CustomPart:C1');
+  pose(first, model.board.pockets[0], stripZ);
+  assert.equal(first.parent, rig.node('Tape0'));
+  assert.ok(Math.abs(web(0) - 1.31) < .03);
+  assert.equal(rig.node('Reel6').children.length, 0);
+
+  model.remapImport({ name: 'Filter.csv', placements: [{ ...chip, type: 'r680k' }] });
+  rig.update();
+  const moved = rig.node('CustomPart:C1');
+  assert.equal(first.parent, null);
+  pose(moved, model.board.pockets[0], stripZ);
+  assert.equal(moved.parent, rig.node('Tape6'));
+  assert.ok(Math.abs(web(6) - 1.31) < .03);
+  assert.equal(rig.node('Reel0').children.length, 0);
+  assert.ok(rig.node('Reel6').children.length > 0);
+
+  model.selectBoard('pulse');
+  rig.update();
+  assert.equal(title('PulseFeeder'), 'Pulse 12 · Powered feeders');
+  assert.ok(Math.abs(web(0) - .56) < .03);
+  assert.ok(Math.abs(web(6) - .56) < .03);
+  assert.ok(rig.node('Reel0').children.length > 0);
+});
+
 test('Both tips land on the gold pads of a translated, rotated import', () => {
   const model = new spec.Model(spec);
   const rig = bind(scene.clone(), model);
   model.loadImport({ name: 'Controller.csv', placements: [
-    { ref: 'C3', type: 'capacitor', footprint: 'C_0805', value: '100n', x: 76, y: 242, angle: -45 },
+    { ref: 'Q3', type: 'capacitor', kind: 'transistor', footprint: 'SOT-23', value: 'FET', x: 76, y: 242, angle: -45 },
     { ref: 'U7', type: 'ic', footprint: 'SOIC-8', value: 'Driver', x: 118, y: 272, angle: 90 },
   ] });
   const mount = { x: 1.2, y: -.8, angle: 1.5 };

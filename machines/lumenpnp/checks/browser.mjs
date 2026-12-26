@@ -220,6 +220,15 @@ export async function files({ page, button, state, speed }) {
   await picker.setFiles({
     name: example.suggestedFilename(), mimeType: 'text/csv', buffer: await readFile(await example.path()),
   });
+  // C1 and C2 both use 0805 tape, but their values require separate reels.
+  const feeder = ref => page.getByLabel('Feeder for ' + ref, { exact: true });
+  await feeder('U1').waitFor();
+  assert.equal(await feeder('U1').locator('option').count(), 1, 'SOIC-8 requires slot 21');
+  assert.equal(await feeder('C2').locator('option').count(), 7, '8 mm tape excludes slot 21');
+  assert.equal(await feeder('C1').inputValue(), 'capacitor');
+  assert.equal(await feeder('C2').inputValue(), 'r1m');
+  await feeder('C2').selectOption('r680k');
+  assert.equal(await feeder('R4').inputValue(), 'r1m', 'choosing an occupied slot swaps reels');
   await button('Load board').click();
   await button('Register board').click();
   await button('Mount board').click();
@@ -235,24 +244,33 @@ export async function files({ page, button, state, speed }) {
     await button(action).click();
   }
   await button('Apply registration').click();
+  await button('Edit feeder assignments').click();
+  assert.equal(await feeder('C2').inputValue(), 'r680k');
+  await feeder('C2').focus();
+  await button('Slot 23 · 10k').click();
+  assert.equal(await feeder('C2').inputValue(), 'r1m');
+  assert.equal(await feeder('R4').inputValue(), 'r680k');
+  await button('Save assignments').click();
   await speed.press('End');
   await page.locator('.pnp-reels summary').click();
   await page.getByLabel('Feeder slot', { exact: true }).selectOption('ic');
   await page.getByLabel('Next pick', { exact: true }).selectOption('empty');
-  await button('Feeders').click();
   await button('Pick window').click();
   await button('Next pick').click();
   await page.getByRole('alert').filter({ hasText: 'Empty pocket · Slot 21 · U1' }).waitFor();
   const stock = page.getByLabel('Parts in feeders');
-  assert.equal(await stock.textContent(), '8 left', 'empty pocket does not consume U1');
+  assert.equal(await stock.textContent(), '12 left', 'empty pocket does not consume U1');
   await button('Advance tape').click();
   await button('Resume').waitFor();
   assert.equal(await page.getByLabel('N1 part').innerText(), 'U1');
-  assert.equal(await stock.textContent(), '7 left');
+  assert.equal(await stock.textContent(), '11 left');
   await button('Resume').click();
   await state('complete');
-  assert.equal(await page.locator('[data-part="placed"]').count(), 8);
+  assert.equal(await page.locator('[data-part="placed"]').count(), 12);
   assert.equal(await stock.textContent(), '0 left');
+  await button('View feeder assignments').click();
+  assert.ok(await feeder('C2').isDisabled());
+  await button('Done').click();
 
   await button('Pulse 12').click();
   const [project] = await Promise.all([

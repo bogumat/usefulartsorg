@@ -5,6 +5,7 @@ import { carriers, poseChain } from './chains.js';
 import { boardZ, height, nozzles, stripZ, travelZ, worldX, worldZ } from './layout.js';
 import { boards } from './boards.js';
 import { driveRadius, peelRadius, reelRadius, lanes, pulsePlacements } from './pulse.js';
+import { feederVisuals } from './feeder-visuals.js';
 import { customBoard } from './custom-board.js';
 import { transform } from './registration.js';
 import { cameras } from './vision.js';
@@ -30,14 +31,15 @@ export function bind(scene, model) {
   const base = node(model.spec.base), gantry = node('Gantry'), head = node('Head');
   const targets = new ControlTargets(model);
   function station(object, title, view, kind = 'station') {
-    targets.set(object, { object, kind, component: { title, view } });
+    const component = { view, get title() { return typeof title === 'function' ? title() : title; } };
+    targets.set(object, { object, kind, component });
   }
   station(head, 'Dual nozzle head', 'Nozzles', 'head');
   station(node('Board'), 'Practice board', 'Practice PCB');
   station(node('Feeder'), '8 mm strip feeder', 'Practice strip');
   station(node('PulseBoard'), 'Pulse 12', 'Pulse PCB');
-  station(node('PulseFeeder'), 'Pulse 12 · Powered feeders', 'Feeders');
-  station(node('ReelRack'), 'Pulse 12 · Supply reels', 'Reels');
+  station(node('PulseFeeder'), () => model.bank.label + ' · Powered feeders', 'Feeders');
+  station(node('ReelRack'), () => model.bank.label + ' · Supply reels', 'Reels');
   station(node('BottomCamera'), 'Up-looking camera', 'Up camera');
 
   const pickWindow = new Object3D();
@@ -47,6 +49,7 @@ export function bind(scene, model) {
     type, pitch, tape: node('Tape' + i), reel: node('Reel' + i), drive: node('Drive' + i),
     upper: node('UpperPeel' + i), lower: node('LowerPeel' + i), supply: node('Supply' + i),
   }));
+  const showReel = feederVisuals(feeds);
   const tips = nozzles.map((_, i) => ({ slide: node('Slide' + (i + 1)), shaft: node('N' + (i + 1)) }));
   const practice = node('Board'), pulse = node('PulseBoard');
   const practiceParts = boards.practice.placements.map(p => node(p.ref));
@@ -161,6 +164,7 @@ export function bind(scene, model) {
     }
     pickWindow.position.x = worldX(model.bank.pockets[model.pickIndex].x) * mm;
     feeds.forEach(({ type, pitch, tape, drive, reel, supply, upper, lower }, i) => {
+      showReel(i, pulse.visible ? undefined : model.bank.lanes[i], model.reels[type].loaded !== type);
       const distance = model.feedDistance(type);
       tape.position.z = -(distance - model.reels[type].skipped * pitch) * mm;
       supply.position.z = -(distance % pitch) * mm;

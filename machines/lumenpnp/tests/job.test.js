@@ -3,6 +3,7 @@ import test from 'node:test';
 import { SimulationClock } from '../../../engine/simulation/clock.js';
 import spec from '../simulation/definition.js';
 import { boards } from '../simulation/boards.js';
+import { centredPart } from '../simulation/vision.js';
 import {
   boardZ, camera, nozzles, park, start, stripZ, travelZ,
 } from '../simulation/layout.js';
@@ -424,6 +425,64 @@ test('A missed second pick keeps U1 held and a wrong reel stops before Q1 at 20�
   assert.equal(copy.reels.transistor.loaded, 'diode');
 });
 
+test('Changing slots preserves registration, resets faults and uses the imported part dimensions', () => {
+  const model = machine();
+  const part = { ref: 'C1', type: 'capacitor', kind: 'capacitor', footprint: 'C_0805',
+    value: '100n', x: 97, y: 257, angle: 90 };
+  const job = { name: 'filter.csv', placements: [part] };
+  const moved = { ...job, placements: [{ ...part, type: 'r1m' }] };
+  assert.ok(!model.canRemap);
+  model.loadImport(job);
+  const mount = { x: 1, y: -1, angle: 1.5 };
+  model.beginRegistration(mount);
+  assert.ok(!model.canRemap);
+  model.setRegistration({ mount, correction: mount });
+  model.setupReel('capacitor', 'capacitor', 'miss');
+  assert.ok(model.canRemap);
+  const before = model.snapshot();
+  for (const change of [{ x: 98 }, { angle: 0 }, { ref: 'C2' }, { value: '1u' }]) {
+    assert.throws(() => model.remapImport({ ...job, placements: [{ ...part, ...change }] }), /layout/);
+  }
+  assert.deepEqual(model.snapshot(), before);
+  model.remapImport(moved);
+  assert.deepEqual(model.registration, { mount, correction: mount });
+  assert.equal(model.reels.capacitor.fault, '');
+  assert.ok(!model.setupReel('capacitor', 'capacitor', 'empty'), 'old slot is now unused');
+  model.nextPick();
+  model.advance(100);
+  assert.ok(!model.canRemap);
+  assert.throws(() => model.remapImport(job), /stop/);
+  const slot = boards.pulse.lanes.find(l => l.slot === 23);
+  at(model, { x: slot.x + .5, y: boards.pulse.pockets[0].y }, 0);
+  const copy = machine();
+  copy.restore(JSON.parse(JSON.stringify(model.snapshot())));
+  assert.equal(copy.feedDistance('r1m'), 4);
+  assert.equal(copy.feedDistance('capacitor'), 0);
+  copy.nextAlignment();
+  copy.advance(100);
+  const { lane, angle } = centredPart(copy);
+  assert.equal(lane.label, '100n · C 0805');
+  assert.equal(lane.height, 1.25);
+  assert.equal(angle, 91.5);
+  copy.toggle();
+  copy.advance(100);
+  assert.ok(copy.complete && !copy.canRemap);
+  copy.resetMaterial();
+  assert.ok(!copy.placed && !copy.canRemap);
+  assert.throws(() => copy.remapImport(job), /history/);
+  assert.ok(copy.undo() && copy.complete && copy.undo() && copy.canRemap);
+});
+
+test('A substitute can change the nozzle angle while keeping the KiCad orientation', () => {
+  const model = machine();
+  const part = { ref: 'Q1', type: 'transistor', kind: 'transistor', footprint: 'Unknown',
+    value: 'Switch', x: 97, y: 257, angle: 155 };
+  model.loadImport({ name: 'switch.csv', placements: [part] });
+  model.remapImport({ name: 'switch.csv', placements: [{ ...part, kind: 'diode', angle: -115 }] });
+  assert.equal(model.board.placements[0].angle, -115);
+  assert.equal(model.bank.lanes.find(l => l.slot === 19).label, 'Switch · SOD-123');
+});
+
 test('A v3 board can be registered without saving a half-measured fixture or starting a job', () => {
   const model = machine();
   model.restore({ version: 3, boardId: 'pulse', ...start, timeScale: 2, locked: false, elapsed: 0,
@@ -537,6 +596,24 @@ test('A v2 Pulse save migrates the second driver pickup from the old strip to th
   assert.equal(model.feedDistance('capacitor'), 8);
 });
 
+test('A Rev B v3 job can resume with both timing resistors in hand', () => {
+  const model = machine();
+  model.restore({ version: 3, pulseRevision: 'B', boardId: 'pulse', ...park, timeScale: 1, locked: false, elapsed: 0,
+    materials: { practice: { placed: 0, history: [] }, pulse: { placed: 40, history: [0] } } });
+  for (let i = 0; i < 2; i++) {
+    model.nextPick();
+    model.advance(100);
+  }
+  const { x, y, elapsed, locked, timeScale, materials: { practice, pulse } } = model.snapshot();
+  const copy = machine();
+  copy.restore({ version: 3, pulseRevision: 'B', boardId: 'pulse', x, y, elapsed, locked, timeScale,
+    materials: { practice, pulse } });
+  assert.deepEqual(copy.held, [40, 41]);
+  copy.toggle();
+  copy.advance(100);
+  assert.ok(copy.complete && copy.placed === 42);
+});
+
 test('A six-reel save keeps its custom job and finishes Pulse with only R13 and R14', () => {
   const model = machine();
   model.loadImport({ name: 'timer.csv', placements: [
@@ -546,6 +623,7 @@ test('A six-reel save keeps its custom job and finishes Pulse with only R13 and 
   model.advance(100);
   const saved = model.snapshot();
   saved.pulseRevision = 'A';
+  delete saved.imported.placements[0].kind;
   for (const { reels } of Object.values(saved.setups)) {
     delete reels.r680k;
     delete reels.r1m;
@@ -554,6 +632,7 @@ test('A six-reel save keeps its custom job and finishes Pulse with only R13 and 
   const copy = machine();
   copy.restore(saved);
   assert.deepEqual(copy.held, [0, null]);
+  assert.equal(copy.imported.placements[0].kind, 'resistor');
   assert.equal(copy.feedDistance('resistor'), 4);
   copy.toggle();
   copy.advance(100);

@@ -1,5 +1,5 @@
 import { boards } from './boards.js';
-import { lanes, pickY } from './pulse.js';
+import { lanes, nozzleAngle, packages, pickY } from './pulse.js';
 import { defaultRegistration, transform, validRegistration } from './registration.js';
 import { validateImport } from './import.js';
 
@@ -16,12 +16,31 @@ export function importedBoard(job) {
     stock.set(type, offset + lane.pitch);
     return { x: lane.x + .5, y: pickY, offset };
   });
+  // A slot keeps its identity and position when loaded with a different
+  // package. The reel determines the part dimensions and contact height.
   const assigned = lanes.map(lane => {
     const part = job.placements.find(p => p.type === lane.type);
-    const label = part ? (part.value || part.ref) + ' · ' + lane.label.split(' · ').at(-1) : 'Unused';
-    return { ...lane, label };
+    if (!part) return { ...lane, kind: '', value: '', code: '', label: 'Unused' };
+    const { kind, value } = part;
+    const profile = lanes.find(l => l.type === kind);
+    if (!profile) throw Error('Unknown package for ' + part.ref + '.');
+    const code = value || part.ref;
+    return { ...profile, type: lane.type, slot: lane.slot, x: lane.x,
+      kind, value, code, label: code + ' · ' + packages[kind] };
   });
   return { ...boards.pulse, id: 'custom', label: job.name, placements: job.placements, pockets, lanes: assigned };
+}
+
+// A change of substitute can change the nozzle angle. Compare both layouts
+// in the original KiCad frame before keeping the measured registration.
+export function sameLayout(a, b) {
+  const rotation = p => p.angle - nozzleAngle(p.kind, 0);
+  return a.name === b.name && a.placements.length === b.placements.length && a.placements.every((p, i) => {
+    const q = b.placements[i];
+    const turn = (rotation(p) - rotation(q)) / 360;
+    return p.ref === q.ref && p.value === q.value && p.footprint === q.footprint &&
+      Math.hypot(p.x - q.x, p.y - q.y) < 1e-8 && Math.abs(turn - Math.round(turn)) < 1e-8;
+  });
 }
 
 function newReels() {

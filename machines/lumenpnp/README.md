@@ -122,10 +122,21 @@ to advance one action at a time. At 1× the default run takes about 56 seconds.
 ## Import KiCad placements
 
 With the job stopped, download **Setup → Example CSV**, then choose
-**Upload CSV** and select the file. Check the preview and feeder assignments,
-choose **Load board**, then **Start**. The example places eight components
-from six feeders on a violet board. Select **Pulse 12** to bring back
-the blue board with its previous progress.
+**Upload CSV** and select the file. The example has 12 placements on a
+violet board. Its two capacitor values and two resistor values each need
+separate reels.
+
+1. Select a row to highlight its placements on the board. Each combination
+   of value and footprint has its own row and feeder.
+2. Try selecting C2 (100 nF) and choosing slot 22 on the front rail. C2
+   moves to 22 and R4 (10 kΩ) moves to 23. The slot menus offer the same
+   swaps. **Auto-assign** returns the reels to the suggested slots.
+3. Choose **Load board**, then **Feeders** to inspect the tape and reel
+   labels. **Setup → Edit feeder assignments** lets you change slots before
+   assembly. Saving keeps the board registration and clears simulated faults.
+4. Choose **Start**. After assembly, **View feeder assignments** shows
+   which reel supplied each part. Select **Pulse 12** to bring back the blue
+   board with its previous progress.
 
 For your own board, export front-side SMD positions in millimetres with
 the [KiCad CLI](https://docs.kicad.org/master/en/cli/cli.html).
@@ -136,9 +147,13 @@ kicad-cli pcb export pos --side front --format csv --units mm --smd-only --exclu
 
 - Include `Ref,Val,Package,PosX,PosY,Rot,Side` with unique references,
   angles in degrees and 1–42 top-side parts. The file limit is 64 KiB.
-- Each [powered slot](#pulse-12) takes one package and value combination.
-  Slot 21 holds up to six SOIC-8 parts. Each other slot holds up to 12.
-  Choose a simulated substitute for any unrecognised package.
+- The seven 8 mm feeders in slots 16–20, 22 and 23 each take up to 12
+  parts from one reel of 0603 resistors, 0805 LEDs, 0805 capacitors, SOT-23
+  transistors or SOD-123 diodes. The 12 mm feeder in slot 21 takes up to
+  six SOIC-8 parts. These are the simulator's limits.
+- Choose a simulated substitute for any unrecognised footprint. The importer
+  keeps that choice when you use **Auto-assign**. If you run out of compatible
+  slots, split the CSV into smaller jobs.
 - The importer centres the placement origins on the 90 × 74 mm fixture
   without scaling or mirroring. Rotated packages must fit, clear the three
   fiducials and avoid each other. The workshop generates pads and labels.
@@ -168,7 +183,7 @@ undo history.
 
 ## Rehearse a feeder fault
 
-On a fresh **Pulse 12**, open **Material → Feeder setup**, choose slot 18
+On a fresh **Pulse 12**, open **Material → Simulate a feeder fault**, choose slot 18
 and set **Next pick** to **Empty pocket**. Press **Start**. N1 holds U1
 while the job pauses above the empty C1 pocket. Choose **Inspect**, then
 **Advance tape**. The feeder skips 4 mm, N2 picks C1 and the job pauses

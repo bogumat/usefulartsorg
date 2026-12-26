@@ -1,7 +1,7 @@
 // @ts-check
 import { clamp } from '../../../engine/mechanics/mechanics.js';
 import { boards } from './boards.js';
-import { emptySetup, correctedBoard, importedBoard, originalPulse, restoreBoards } from './setup.js';
+import { emptySetup, correctedBoard, importedBoard, originalPulse, restoreBoards, sameLayout } from './setup.js';
 import { validateImport } from './import.js';
 import { defaultRegistration, validMount, validRegistration } from './registration.js';
 import { feedTime, interruptedPick, liftAfterMiss, restoreFault, strokeTime } from './recovery.js';
@@ -109,8 +109,8 @@ function plan({ x, y }, placed, board, oldStrips = false) {
       const batch = placements.slice(first, first + nozzles.length - offset)
         .map((part, i) => ({ part, index: first + i, n: offset + i }));
       // Uploaded rows can arrive in any order. Only N1 takes an SOIC.
-      if (boardId === 'custom' && batch[1]?.part.type === 'ic') {
-        if (batch[0].part.type === 'ic') batch.pop();
+      if (boardId === 'custom' && batch[1]?.part.kind === 'ic') {
+        if (batch[0].part.kind === 'ic') batch.pop();
         else { batch[0].n = 1; batch[1].n = 0; }
       }
       batch.forEach(({ part, index, n }) => visit('pick', `N${n + 1} · Pick ${part.ref}`,
@@ -197,16 +197,29 @@ export class LumenPnP {
     if (id !== this.boardId) this.prepare(this.pose, this.materials[id].placed, id);
     return true;
   }
+  get canRemap() {
+    return this.boardId === 'custom' && !this.locked && !this.registering && !this.placed && !this.history.length;
+  }
   /** @param {ReturnType<typeof validateImport>} job */
-  loadImport(job) {
+  remapImport(job) {
+    this.loadImport(job, true);
+  }
+  /** @param {ReturnType<typeof validateImport>} job */
+  loadImport(job, remap = false) {
     if (this.locked || this.registering) throw Error('Finish setup or stop the job first.');
     const imported = validateImport(job);
+    const setup = emptySetup();
+    if (remap) {
+      if (!this.canRemap) throw Error('Change feeders on an empty CSV job with no placement history.');
+      if (!sameLayout(this.imported, imported)) throw Error('The board layout has changed.');
+      setup.registration = this.registration;
+    }
     const board = importedBoard(imported);
-    plan(this.pose, 0, board);
+    plan(this.pose, 0, correctedBoard(board, setup.registration));
     this.imported = imported;
     this.fixtures.custom = board;
     this.materials.custom = { placed: 0, history: [] };
-    this.setups.custom = emptySetup();
+    this.setups.custom = setup;
     this.prepare(this.pose, 0, 'custom');
   }
 
@@ -275,7 +288,7 @@ export class LumenPnP {
   }
   /** @param {string} type @param {string} loaded @param {string} fault */
   setupReel(type, loaded, fault) {
-    const valid = (/** @type {string} */ key) => this.bank.lanes.some(l => l.type === key);
+    const valid = (/** @type {string} */ key) => this.bank.placements.some(p => p.type === key);
     if (this.locked || this.registering || !valid(type) || !valid(loaded) ||
         !['', 'miss', 'empty'].includes(fault)) return false;
     this.reels[type] = { ...this.reels[type], loaded, fault: loaded === type ? fault : '' };

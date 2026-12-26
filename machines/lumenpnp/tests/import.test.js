@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
-import { importJob, parsePlacements, validateImport } from '../simulation/import.js';
+import {
+  assignFeeder, autoAssign, feederGroups, importJob, importRows, parsePlacements, validateImport,
+} from '../simulation/import.js';
 import { pulseBoard, pulsePlacements } from '../simulation/pulse.js';
 
 const header = 'Ref,Val,Package,PosX,PosY,Rot,Side';
@@ -23,12 +25,14 @@ test('KiCad placements preserve spacing, rotation and quoted values when centred
 
 test('Feeder mapping applies to a whole group and rejects incompatible or overloaded reels', () => {
   const rows = parse('D1,Amber,StatusLight,0,0,0,top', 'D2,Amber,StatusLight,0,9,0,top');
-  assert.throws(() => importJob(rows), /Choose a feeder/);
+  assert.throws(() => importJob(rows), /Choose a package/);
+  const sizes = parse('C1,100n,0603,0,0,0,top', 'R1,330R,0603,5,0,0,top');
+  assert.deepEqual(sizes.map(p => p.suggested), ['', 'resistor'], 'a size alone cannot identify a resistor');
   const job = importJob(rows, { [rows[0].group]: 'led' });
   assert.deepEqual(job.placements.map(p => p.type), ['led', 'led']);
   const resistors = parse('R1,100,R_0603,0,0,0,top', 'R2,330,R_0603,3,0,0,top');
-  assert.throws(() => importJob(resistors, { [resistors[0].group]: 'ic' }), /R1 needs slot 16/);
-  assert.throws(() => importJob(resistors), /one value/);
+  assert.throws(() => importJob(resistors, { [resistors[0].group]: 'ic' }), /R1 needs 8 mm/);
+  assert.throws(() => importJob(resistors, { [resistors[0].group]: 'resistor', [resistors[1].group]: 'resistor' }), /one value/);
   const tooMany = parse(...Array.from({ length: 7 }, (_, i) => 'U' + i + ',A,SOIC-8,' + i * 8 + ',0,0,top'));
   assert.throws(() => importJob(tooMany), /slot 21 holds up to 6/i);
 });
@@ -51,8 +55,64 @@ test('0603 values select separate reels and old jobs can keep their original slo
   const rows = parse('R1,330R,R_0603,0,0,0,top', 'R2,680 kΩ,R_0603,3,0,0,top', 'R3,1M0,R_0603,6,0,0,top');
   const job = importJob(rows);
   assert.deepEqual(job.placements.map(p => p.type), ['resistor', 'r680k', 'r1m']);
-  const legacy = { name: job.name, placements: [{ ...job.placements[1], type: 'resistor' }] };
-  assert.deepEqual(validateImport(legacy), legacy);
+  const { kind, ...oldPart } = job.placements[1];
+  const legacy = { name: job.name, placements: [{ ...oldPart, type: 'resistor' }] };
+  assert.deepEqual(validateImport(legacy).placements[0], { ...legacy.placements[0], kind });
+});
+
+test('Group assignments reserve Pulse values and swap complete reels on compatible slots', () => {
+  const rows = parse('C1,100n,C_0805,0,0,0,top', 'C2,1uF,C_0805,5,0,0,top', 'C3,100n,C_0805,10,0,0,top',
+    'R1,47R,R_0603,15,0,0,top', 'R2,330R,R_0603,20,0,0,top', 'U1,Timer,SOIC-8,30,0,0,top');
+  const groups = feederGroups(rows);
+  const [bypass, timing] = groups;
+  assert.deepEqual(bypass.refs, ['C1', 'C3']);
+  const mapping = autoAssign(groups);
+  assert.equal(new Set(Object.values(mapping).map(m => m.type)).size, groups.length);
+  assert.equal(mapping[timing.group].type, 'capacitor');
+  assert.equal(mapping[rows[4].group].type, 'resistor');
+  const swap = assignFeeder(groups, mapping, bypass.group, { type: 'resistor' });
+  assert.equal(swap[rows[4].group].type, mapping[bypass.group].type);
+  const job = importJob(rows, swap);
+  for (const i of [0, 2]) {
+    assert.equal(job.placements[i].type, 'resistor');
+    assert.equal(job.placements[i].kind, 'capacitor');
+  }
+  assert.deepEqual(validateImport(JSON.parse(JSON.stringify(job))), job);
+  assert.equal(assignFeeder(groups, swap, bypass.group, { type: 'ic' }), swap);
+  const empty = assignFeeder(groups, swap, bypass.group, { type: '' });
+  assert.throws(() => importJob(rows, empty), /8 mm feeder for C1/);
+});
+
+test('Changing a substitute preserves KiCad rotation and uses the new package size and tape', () => {
+  const rows = parse('Q1,Driver,OddPart,0,0,180,top', 'R1,330,R_0603,3,0,0,top');
+  const groups = feederGroups(rows), key = rows[0].group;
+  const initial = autoAssign(groups);
+  assert.deepEqual(initial[key], { type: '', kind: '' });
+  const mapping = assignFeeder(groups, initial, key, { kind: 'transistor' });
+  const swapped = assignFeeder(groups, mapping, key, { type: 'r1m' });
+  assert.deepEqual(autoAssign(groups, swapped), mapping, 'auto-assign keeps the selected substitute');
+  const job = importJob(rows, swapped);
+  assert.equal(job.placements[0].angle, 90);
+  const reopened = importRows(job);
+  assert.deepEqual(importJob(reopened, swapped), job);
+  const resistor = assignFeeder(groups, swapped, key, { kind: 'resistor' });
+  assert.equal(importJob(reopened, resistor).placements[0].angle, 180);
+  const ic = assignFeeder(groups, swapped, key, { kind: 'ic' });
+  assert.equal(ic[key].type, 'ic');
+  assert.throws(() => importJob(reopened, ic), /overlaps/);
+});
+
+test('Excess groups remain unassigned without displacing a reel or crossing tape widths', () => {
+  const rows = parse(...Array.from({ length: 8 }, (_, i) => 'R' + i + ',' + i + ',R_0603,' + i * 5 + ',0,0,top'));
+  const groups = feederGroups(rows);
+  const mapping = autoAssign(groups);
+  const last = groups[7].group, first = groups[0].group;
+  assert.deepEqual(mapping[last], { type: '', kind: 'resistor' });
+  const changed = assignFeeder(groups, mapping, last, { type: mapping[first].type });
+  assert.equal(changed[first].type, '');
+  assert.throws(() => importJob(rows, changed), /8 mm feeder for R0/);
+  const dual = parse('U1,A,SOIC-8,0,0,0,top', 'U2,B,SOIC-8,9,0,0,top');
+  assert.throws(() => importJob(dual), /12 mm feeder for U2/);
 });
 
 test('The downloadable KiCad job lands all 42 parts in the built-in board’s nozzle frame', async () => {

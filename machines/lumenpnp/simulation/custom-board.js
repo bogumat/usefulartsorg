@@ -3,7 +3,7 @@ import {
   BoxGeometry, CanvasTexture, CylinderGeometry, Group, Mesh, MeshStandardMaterial,
   PlaneGeometry, SRGBColorSpace, mergeGeometries,
 } from '../../../engine/rendering/three.js';
-import { lanes, packageType, pulseBoard, pulseFiducials, pulsePlacements } from './pulse.js';
+import { lanes, pulseBoard, pulseFiducials, pulsePlacements } from './pulse.js';
 
 const { width, depth } = pulseBoard;
 const mask = '#512b83';
@@ -24,7 +24,7 @@ const pads = {
 
 function footprint(p) {
   const { x, z } = local(p), angle = p.angle * tau / 360;
-  const lane = lanes.find(l => l.type === p.type);
+  const lane = lanes.find(l => l.type === p.kind);
   const w = lane.length / 2 + .57, d = lane.depth / 2 + .51;
   const c = Math.abs(Math.cos(angle)), s = Math.abs(Math.sin(angle));
   return { ...p, x, z, angle, w, d, rx: w * c + d * s, rz: w * s + d * c };
@@ -43,8 +43,8 @@ function combine(pieces) {
 
 function plating(sites) {
   const pieces = discs(.58);
-  for (const { x, z, angle, type } of sites) {
-    for (const [u, v, w, d] of pads[packageType(type)]) {
+  for (const { x, z, angle, kind } of sites) {
+    for (const [u, v, w, d] of pads[kind]) {
       const pad = new BoxGeometry(w, .07, d).translate(u, -.035, v).rotateY(angle).translate(x, 0, z);
       // A package may be flush with the edge even when its pads extend past it.
       const pos = pad.attributes.position;
@@ -79,13 +79,13 @@ function silkscreen(name, sites) {
     ctx.arc(x, z, 2, 0, tau);
     ctx.stroke();
   }
-  for (const { x, z, angle, w, d, type } of sites) {
+  for (const { x, z, angle, w, d, kind } of sites) {
     ctx.save();
     ctx.translate(x, z);
     ctx.rotate(-angle);
     ctx.strokeRect(-w, -d, 2 * w, 2 * d);
-    if (type === 'led' || type === 'diode') ctx.fillRect(-w - .22, -d, .26, d * 2);
-    if (type === 'ic' || type === 'transistor') {
+    if (kind === 'led' || kind === 'diode') ctx.fillRect(-w - .22, -d, .26, d * 2);
+    if (kind === 'ic' || kind === 'transistor') {
       ctx.beginPath();
       ctx.arc(-w + .35, d - .35, .18, 0, tau);
       ctx.fill();
@@ -154,11 +154,15 @@ export function customBoard(node, job) {
   layer(combine(discs(1.68)), 'Fiducial surrounds', 0x101116, .04, .68, -.03);
   layer(plating(sites), 'ENIG pads', 0xf6ba43, .55, .34, 0);
 
-  const parts = job.placements.map(({ type, ref }) => {
-    const source = pulsePlacements.find(p => p.type === type);
+  const parts = job.placements.map(({ kind, ref }) => {
+    const source = pulsePlacements.find(p => p.type === kind);
     const part = node('Pulse' + source.ref).clone();
     // Reset the movable root only. The children decode packed GLB coordinates.
-    part.traverse(obj => { obj.name = ''; });
+    part.traverse(obj => {
+      obj.name = '';
+      // The SOIC's steel lettering identifies the specific Pulse timer.
+      if (kind === 'ic' && obj.material?.name === 'Machined steel') obj.visible = false;
+    });
     part.name = 'CustomPart:' + ref;
     part.position.set(0, 0, 0);
     part.quaternion.identity();

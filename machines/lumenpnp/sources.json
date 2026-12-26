@@ -1,7 +1,7 @@
 {
   "authors": ["arnavgupta"],
   "geometry": "hybrid",
-  "licence": "Original software under MIT. The generated model, poster, built-in boards and example CSV are for Useful Arts under the asset terms in NOTICE.md. See hardware/pulse-12/LICENSE.md for the original Pulse 12 build files and the KiCad library exception.",
+  "licence": "Original software under MIT. The generated model, poster, Practice board and example CSV are for Useful Arts under the asset terms in NOTICE.md. See hardware/pulse-12/LICENSE.md for the original Pulse 12 build files and the KiCad library exception.",
   "sources": [
     {
       "title": "Opulo LumenPnP v4.2 datasheet, p. 4",
@@ -85,7 +85,7 @@
     {
       "title": "KiCad CLI position file export",
       "url": "https://docs.kicad.org/master/en/cli/cli.html",
-      "basis": "Export options for a top-side placement CSV in millimetres. The eight-part sample in ui/import.jsx is an original workshop exercise."
+      "basis": "Front-side SMT positions in millimetres for the OpenPnP placement file and matching Pulse 12 CSV. The 12-part sample in ui/import.jsx is an original workshop exercise."
     },
     {
       "title": "Imported board and setup exercises",

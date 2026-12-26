@@ -51,13 +51,13 @@ export function ReelSetup({ model, select, redraw }) {
     if (model.setupReel(type, load, problem)) redraw();
   };
   return <details className="pnp-reels">
-    <summary>Feeder setup {active.length > 0 && <span>· {active.length} flagged</span>}</summary>
+    <summary>Simulate a feeder fault {active.length > 0 && <span>· {active.length} flagged</span>}</summary>
     <fieldset disabled={model.locked || model.registering || model.complete}>
       <label>Slot<select aria-label="Feeder slot" value={type} onChange={e => pick(e.target.value)}>
         {used.map(l => <option key={l.type} value={l.type}>{l.slot} · {l.label}</option>)}
       </select></label>
       <label>Loaded reel<select aria-label="Loaded reel" value={loaded} onChange={e => change(e.target.value, '')}>
-        {used.map(l => <option key={l.type} value={l.type}>{l.label}</option>)}
+        {used.map(l => <option key={l.type} value={l.type}>{l.slot} · {l.label}</option>)}
       </select></label>
       <label>Next pick<select aria-label="Next pick" value={fault} disabled={loaded !== type} onChange={e => change(type, e.target.value)}>
         <option value="">Normal</option><option value="empty">Empty pocket</option><option value="miss">Missed pickup</option>
@@ -66,7 +66,10 @@ export function ReelSetup({ model, select, redraw }) {
         <button disabled={!problem(model.reels, type)} onClick={() => change(type, '')}>Restore slot</button>
       </div>
     </fieldset>
-    {active.map(l => <small key={l.type}>Slot {l.slot} · {issues[problem(model.reels, l.type)]}</small>)}
+    {active.map(l => <small key={l.type}>Slot {l.slot} · {issues[problem(model.reels, l.type)]}
+      {model.reels[l.type].loaded !== l.type && ' · Expected ' + l.label + ', loaded ' +
+        lanes.find(item => item.type === model.reels[l.type].loaded).label}
+    </small>)}
   </details>;
 }
 

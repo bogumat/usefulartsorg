@@ -1,9 +1,11 @@
-import { lanes, nozzleAngle, packageType, pulseBoard, pulseFiducials, pulsePlacements } from './pulse.js';
+import { lanes, nozzleAngle, packages, packageType, pulseBoard, pulseFiducials, pulsePlacements } from './pulse.js';
+import { autoAssign, compatibleLanes, feederGroups, feederLimit, groupKey } from './assignments.js';
+
+export { assignFeeder, autoAssign, compatibleLanes, feederGroups, feederLimit, groupKey } from './assignments.js';
 
 export const maxFileSize = 64 * 1024;
 const maxParts = pulsePlacements.length;
 const columns = ['Ref', 'Val', 'Package', 'PosX', 'PosY', 'Rot', 'Side'];
-const groupKey = ({ footprint, value }) => JSON.stringify([footprint, value]);
 
 // KiCad exports quoted fields, including commas and doubled quotes in values.
 function csv(text) {
@@ -35,19 +37,12 @@ function csv(text) {
   return rows;
 }
 
-function suggest({ footprint, ref, value }) {
+function suggest({ footprint, ref }) {
   const name = footprint.split(':').pop().toUpperCase();
   if (/^SOIC[-_]?8(?!\d)/.test(name)) return 'ic';
   if (/^SOT[-_]?23(?:$|_|-3(?:$|_))/.test(name)) return 'transistor';
   if (/^(?:D_)?SOD[-_]?123(?!\d)/.test(name)) return 'diode';
-  if (/^(?:R_)?0603(?:$|_)/.test(name)) {
-    // Use the two timing reels for matching values, including 680K0 and 1M0.
-    const ohms = Number(value.replace(/\s/g, '').replace(/(?:Ω|ohms?|R)$/i, '')
-      .replace(/[kK]0*$/, 'e3').replace(/(?:M|[Mm]eg)0*$/, 'e6'));
-    if (ohms === 680e3) return 'r680k';
-    if (ohms === 1e6) return 'r1m';
-    return 'resistor';
-  }
+  if (/^R_0603(?:$|_)/.test(name) || (/^0603(?:$|_)/.test(name) && /^R/i.test(ref))) return 'resistor';
   if (/^LED_0805(?:$|_)/.test(name)) return 'led';
   if (/^C_0805(?:$|_)/.test(name)) return 'capacitor';
   if (/^0805(?:$|_)/.test(name)) {
@@ -99,6 +94,15 @@ export function parsePlacements(text) {
   });
 }
 
+// Reopen an import in the KiCad frame before changing a substitute package.
+// The stored angle is the nozzle angle, which already accounts for the tape.
+export function importRows(job) {
+  return job.placements.map(p => ({
+    ...p, group: groupKey(p), suggested: suggest(p),
+    angle: (p.angle - nozzleAngle(p.kind, 0)) % 360,
+  }));
+}
+
 // A placement file has no board outline. Preserve the original spacing and
 // centre the placement origins on the fixture, without scaling or mirroring.
 export function importJob(rows, mapping = {}, name = 'Placements.csv') {
@@ -108,9 +112,12 @@ export function importJob(rows, mapping = {}, name = 'Placements.csv') {
     return pulseBoard[key] - (Math.min(...values) + Math.max(...values)) / 2;
   }
   const dx = offset('x'), dy = offset('y');
+  const automatic = autoAssign(feederGroups(rows));
   return validateImport({ name, placements: rows.map(p => {
-    const type = mapping[p.group] ?? p.suggested;
-    return { ...p, x: p.x + dx, y: p.y + dy, type, angle: nozzleAngle(type, p.angle) };
+    const choice = mapping[p.group] ?? automatic[p.group];
+    const { type, kind } = typeof choice === 'string'
+      ? { type: choice, kind: p.suggested || packageType(choice) } : choice;
+    return { ...p, x: p.x + dx, y: p.y + dy, type, kind, angle: nozzleAngle(kind, p.angle) };
   }) });
 }
 
@@ -146,25 +153,32 @@ export function validateImport(job) {
   const refs = new Set(), slots = new Map(), groups = new Map(), others = [];
   const placements = job.placements.map(p => {
     checkPart(p, refs);
-    const { ref, value, footprint, x, y, angle, type } = p;
-    const lane = lanes.find(l => l.type === type);
-    if (!lane) throw Error('Choose a feeder for ' + ref + '.');
+    // Older jobs used one fixed package per slot and stored only the slot.
+    const { ref, value, footprint, x, y, angle, type, kind = packageType(type) } = p;
     const expected = suggest(p);
-    if (expected && packageType(expected) !== packageType(type)) {
-      const compatible = lanes.filter(l => packageType(l.type) === packageType(expected));
-      throw Error(ref + ' needs slot ' + compatible.map(l => l.slot).join(' or ') + ' for ' + footprint + '.');
+    if (typeof kind !== 'string' || !Object.hasOwn(packages, kind)) throw Error('Choose a package for ' + ref + '.');
+    if (expected && expected !== kind) throw Error(ref + ' needs ' + packages[expected] + '.');
+    const profile = lanes.find(l => l.type === kind);
+    const lane = lanes.find(l => l.type === type);
+    if (!lane) throw Error('Choose ' + (profile.width === 8 ? 'an 8' : 'a 12') + ' mm feeder for ' + ref + '.');
+    if (profile.width !== lane.width) {
+      const slots = compatibleLanes(kind).map(l => l.slot);
+      const options = slots.length === 1 ? 'slot ' + slots[0] : 'one of slots ' + slots.join(', ');
+      throw Error(ref + ' needs ' + profile.width + ' mm tape. Choose ' + options + '.');
     }
     const group = groupKey(p);
     const prev = slots.get(type);
-    if (prev && prev.group !== group) throw Error('Slot ' + lane.slot + ' can supply only one value and package.');
+    if (prev && (prev.group !== group || prev.kind !== kind)) {
+      throw Error('Slot ' + lane.slot + ' can supply only one value and package.');
+    }
     if (groups.has(group) && groups.get(group) !== type) throw Error('Use a single feeder for ' + value + ' · ' + footprint + '.');
     const count = (prev?.count ?? 0) + 1;
-    const limit = lane.width === 12 ? 6 : 12;
+    const limit = feederLimit(lane);
     if (count > limit) throw Error('Slot ' + lane.slot + ' holds up to ' + limit + ' parts per job.');
-    slots.set(type, { group, count });
+    slots.set(type, { group, kind, count });
     groups.set(group, type);
-    checkFit(p, lane, others);
-    return { ref, value, footprint, x, y, angle, type };
+    checkFit(p, profile, others);
+    return { ref, value, footprint, x, y, angle, type, kind };
   });
   return { name: job.name, placements };
 }

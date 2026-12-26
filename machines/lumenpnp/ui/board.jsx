@@ -94,8 +94,8 @@ export function Material({ model, select, redraw }) {
         const left = remaining.filter(p => p.type === type).length;
         return <div key={type} className="row" data-active={active?.type === type}>
           {mixed && <small title={'Feeder slot ' + slot}>{slot}</small>}
-          <span>{label}</span><small>{width} mm</small>
-          <output aria-label={type + ' inventory'}>{left}/{total}</output>
+          <span title={label}>{label}</span><small>{width} mm</small>
+          <output aria-label={model.boardId === 'custom' ? 'Slot ' + slot + ' inventory' : type + ' inventory'}>{left}/{total}</output>
         </div>;
       })}
     </div>
