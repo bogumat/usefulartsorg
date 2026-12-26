@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { cameras } from '../simulation/cameras.js';
 
 const rectangle = '<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="30mm" viewBox="0 0 40 30">' +
   '<rect width="40" height="30"/></svg>';
@@ -59,10 +60,9 @@ async function exercise({ page, button, state, canvas, resetEverything, id }, te
     // Both the stock and the loose part advertise "Drag to move".
     const tip = page.locator('.part-tip strong').filter({ hasText: /Disc 1$/i });
     const grip = page.locator('.part-grip');
-    // The Work view spans 240 mm vertically. Drop and re-grab beyond
+    // The Work view spans 240 mm vertically. Drop beyond
     // the 95 mm outer edge of the cork, clear of the remaining ring.
     const target = cx + height * .46;
-    const pickup = cx + height * .44;
     await page.mouse.move(cx, cy);
     await tip.waitFor();
     await page.mouse.down();
@@ -84,19 +84,31 @@ async function exercise({ page, button, state, canvas, resetEverything, id }, te
     await page.locator('.run-panel .undo:enabled').waitFor();
     assert.equal(await page.locator('.part-actions').count(), 0, 'dragging must not open inspection');
     // Undo unlocks on release while the disc is still falling.
-    await page.waitForFunction(id => {
+    const settled = await page.waitForFunction(id => {
       const saved = JSON.parse(sessionStorage.getItem('usefularts:shop:v1:' + id));
       const disc = saved?.snapshot?.parts[0];
       return disc?.position[0] > 95 && disc.velocity.every(v => v === 0)
-        && Object.values(disc.spin).every(v => v === 0);
+        && Object.values(disc.spin).every(v => v === 0) && disc.position;
     }, id);
-    await page.mouse.move(cx, cy);
+    // The disc can slide past the edge of Work. Project its settled centre
+    // into the wider Bench view to pick it up again.
+    const position = await settled.jsonValue();
+    await settled.dispose();
+    await button('Bench').click();
+    await page.getByRole('button', { name: 'Bench', pressed: true }).waitFor();
     await page.locator('.part-tip').waitFor({ state: 'hidden' });
-    await page.mouse.move(pickup, cy);
+    const { angles, target: centre, frame } = cameras.views.Bench;
+    const [az, el] = angles.map(degrees => degrees * Math.PI / 180);
+    const [dx, dy, dz] = position.map((value, i) => value - centre[i]);
+    const scale = Math.min(width / frame[0], height / frame[1]);
+    const depth = dx * Math.sin(az) + dz * Math.cos(az);
+    const pickupX = cx + scale * (dx * Math.cos(az) - dz * Math.sin(az));
+    const pickupY = cy + scale * (depth * Math.sin(el) - dy * Math.cos(el));
+    await page.mouse.move(pickupX, pickupY);
     await tip.waitFor();
     await page.mouse.down();
     try {
-      await page.mouse.move(pickup - 45, cy, { steps: 5 });
+      await page.mouse.move(pickupX - 45, pickupY, { steps: 5 });
       await grip.waitFor();
     } finally {
       await page.mouse.up();
