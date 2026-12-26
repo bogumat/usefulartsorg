@@ -21,9 +21,9 @@ function step(model) {
   assert.equal(model.z, travelZ);
 }
 
-test('Both feeds follow the job by default and the operator can override them without changing playback', () => {
+test('Desktop feeds start visible and remain independent of playback', () => {
   const model = machine();
-  assert.equal(model.showFeeds, false);
+  assert.equal(model.showFeeds, true);
   for (const point of fiducials) {
     assert.ok(model.canLocate && model.nextFiducial());
     assert.ok(model.showFeeds && !model.canLocate);
@@ -40,11 +40,43 @@ test('Both feeds follow the job by default and the operator can override them wi
   assert.ok(!model.showFeeds);
   model.reset();
   assert.equal(model.downZoom, 1);
-  assert.ok(!model.showFeeds);
+  assert.ok(model.showFeeds);
   model.toggle();
   assert.ok(model.showFeeds);
   model.advance(100);
-  assert.ok(model.complete && !model.showFeeds);
+  assert.ok(model.complete && model.showFeeds);
+});
+
+test('Each camera corner resizes around its opposite corner and the layout survives a narrow view', () => {
+  const model = machine();
+  const { insets } = model;
+  const down = (w = 1000, h = 700) => insets.rect('down', w, h);
+  const original = down();
+  const other = insets.rect('up', 1000, 700);
+  for (const corner of ['nw', 'ne', 'sw', 'se']) {
+    insets.reset('down');
+    insets.change('down', 1000, 700, original, 300, -200);
+    const { x, y, w, h } = down();
+    const dx = corner.endsWith('w') ? -60 : 60;
+    const dy = corner.startsWith('n') ? -40 : 40;
+    insets.change('down', 1000, 700, down(), dx, dy, corner);
+    assert.deepEqual(down(), {
+      x: x + Math.min(dx, 0), y: y + Math.min(dy, 0), w: w + 60, h: h + 40,
+    });
+    assert.deepEqual(insets.rect('up', 1000, 700), other);
+  }
+  const adjusted = down();
+  for (const [width, height] of [[320, 70], [390, 203], [720, 432], [1530, 890]]) {
+    const { x, y, w, h } = down(width, height);
+    assert.ok(x >= 0 && y >= 0 && x + w <= width && y + h <= height);
+    assert.ok(Math.abs(h - w / 1.5) <= .5);
+  }
+  assert.deepEqual(down(), adjusted);
+  insets.change('down', 1000, 700, adjusted, 2000, -2000);
+  assert.equal(down().x + down().w, 1000 - original.x);
+  assert.equal(down().y, original.x);
+  model.reset();
+  assert.deepEqual(model.insets.rect('down', 1000, 700), original);
 });
 
 test('Step scans the board, then picks, aligns and places a pair one action at a time', () => {

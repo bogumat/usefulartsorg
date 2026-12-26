@@ -25,17 +25,6 @@ export function centredFiducial(model) {
   return model.board.fiducials.findIndex(({ x, y }) => Math.hypot(model.x - x, model.y - y) < .001) + 1;
 }
 
-// The same CSS-pixel rectangles position the WebGL views and their controls.
-// Both origins are measured from the bottom left of the workshop canvas.
-export function insetLayout(width, height) {
-  const gap = width < 600 ? 6 : 14;
-  // Keep the feeds legible on a short phone screen, leaving room for
-  // both margins even when the feeder controls take a second row.
-  const available = Math.max(0, height - 2 * gap);
-  const w = Math.floor(Math.min(270, width * .27, Math.max(86, height * .46), available * 1.5));
-  return { gap, w, h: Math.round(w * 2 / 3) };
-}
-
 export function cameras(head, housing, model, update) {
   const lens = new PerspectiveCamera(45, 1, .0002, .65);
   const light = new PointLight(0xfff7ed, .0012, .12);
@@ -72,8 +61,8 @@ export function cameras(head, housing, model, update) {
   const viewport = new Vector4(), scissor = new Vector4(), colour = new Color();
   function renderInsets(renderer, scene, width, height) {
     if (!model.showFeeds) return;
-    const { gap, w, h } = insetLayout(width, height);
-    if (w < 1 || h < 1) return;
+    const { insets } = model;
+    const back = insets.front === 'down' ? 'up' : 'down';
     // Reuse the current scene and frame. Scissoring also confines the
     // colour and depth clears, preserving the main camera and highlights.
     renderer.getViewport(viewport);
@@ -83,11 +72,13 @@ export function cameras(head, housing, model, update) {
     try {
       renderer.setScissorTest(true);
       renderer.setClearColor(0x101516, 1);
-      for (const down of [true, false]) {
-        const x = down ? gap : width - w - gap;
-        renderer.setViewport(x, gap, w, h);
-        renderer.setScissor(x, gap, w, h);
-        draw(renderer, scene, w, h, down);
+      for (const id of [back, insets.front]) {
+        const { x, y, w, h } = insets.rect(id, width, height);
+        if (!w || !h) continue;
+        // The overlay uses a top-left origin. WebGL starts at bottom left.
+        renderer.setViewport(x, height - y - h, w, h);
+        renderer.setScissor(x, height - y - h, w, h);
+        draw(renderer, scene, w, h, id === 'down');
       }
     } finally {
       renderer.setViewport(viewport);

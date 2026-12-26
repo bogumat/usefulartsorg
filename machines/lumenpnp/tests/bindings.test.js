@@ -308,9 +308,9 @@ test('Camera insets draw in separate lower corners and return the renderer to th
       assert.ok(scene === root && state.cropping);
       assert.deepEqual(state.scissor, state.viewport);
       const [x, y, w, h] = state.viewport;
-      assert.ok(w > 0 && h > 0 && x >= 0 && x + w <= width && y >= 0 && y + h <= height / 2);
+      assert.ok(w > 0 && h > 0 && x >= 0 && x + w <= width && y >= 0 && y + h <= height);
       assert.equal(lens.aspect, w / h);
-      draws.push({ x, w, direction: lens.getWorldDirection(new Vector3()).y });
+      draws.push({ x, y, w, h, direction: lens.getWorldDirection(new Vector3()).y });
     },
   };
   function draw() {
@@ -326,11 +326,22 @@ test('Camera insets draw in separate lower corners and return the renderer to th
   const before = model.snapshot();
   draw();
   assert.equal(draws.length, 2);
-  const [left, right] = draws.sort((a, b) => a.x - b.x);
+  const [left, right] = draws;
+  assert.ok(draws.every(({ y, h }) => y + h <= height / 2));
   assert.ok(left.x + left.w <= width / 2 && right.x >= width / 2);
   assert.ok(left.direction < -.99999 && right.direction > .99999, 'down at left, up at right');
   assert.deepEqual(state, original);
   assert.equal(root.children.length, children);
+  assert.deepEqual(model.snapshot(), before);
+
+  const downRect = () => model.insets.rect('down', width, height);
+  model.insets.change('down', width, height, downRect(), 120, -180);
+  model.insets.change('down', width, height, downRect(), 60, 40, 'se');
+  draws.length = 0;
+  draw();
+  assert.deepEqual(draws[0], right, 'the other camera keeps its original viewport');
+  assert.deepEqual(draws[1], { ...left, x: left.x + 120, y: left.y + 140, w: left.w + 60, h: left.h + 40 },
+    'the moved feed draws last with its new size and WebGL origin');
   assert.deepEqual(model.snapshot(), before);
 
   state.cropping = true;

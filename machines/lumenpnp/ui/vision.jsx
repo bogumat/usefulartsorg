@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
-import { centredFiducial, centredPart, downHeight, fieldAt, insetLayout, lensHeight } from '../simulation/vision.js';
+import { centredFiducial, centredPart, downHeight, fieldAt, lensHeight } from '../simulation/vision.js';
+import { phoneScreen } from '../simulation/insets.js';
+import { Insets } from './insets.jsx';
 import { boardZ, height, travelZ } from '../simulation/layout.js';
 import { FeederControls, isFeederView } from './feeders.jsx';
 
@@ -19,41 +21,21 @@ function Reticle({ down, part, fiducial, zoom, small }) {
   </svg>;
 }
 
-function Feeds({ model, select, part, fiducial }) {
-  const frame = useRef(null);
-  useLayoutEffect(() => {
-    const el = frame.current;
-    const size = () => {
-      const { gap, w, h } = insetLayout(el.clientWidth, el.clientHeight);
-      el.style.setProperty('--pip-gap', gap + 'px');
-      el.style.setProperty('--pip-width', w + 'px');
-      el.style.setProperty('--pip-height', h + 'px');
-    };
-    size();
-    const observer = new ResizeObserver(size);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-  return <div ref={frame} className="pnp-feeds" role="group" aria-label="Camera feeds">
-    {[true, false].map(down => {
-      const name = down ? 'Down camera' : 'Up camera';
-      const zoom = down ? model.downZoom : model.cameraZoom;
-      const target = down ? (fiducial ? 'F' + fiducial : '') : part?.part.ref;
-      return <button key={name} aria-label={'Expand ' + name.toLowerCase()} title={'Expand ' + name.toLowerCase()}
-        className="pnp-inset" onClick={() => select(name)}>
-        <Reticle {...{ down, part, fiducial, zoom }} small/>
-        <span className="pnp-caption">
-          <b>{down ? 'Down' : 'Up'}</b>
-          {down && <span className="pnp-location">X{model.x.toFixed(1)} Y{model.y.toFixed(1)}</span>}
-          {!down && part && <span className="pnp-location">N{part.tip + 1}</span>}
-          <span>{target}</span>
-          <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-            <path d="M2 7V2h5 M9 2h5v5 M14 9v5H9 M7 14H2V9"/>
-          </svg>
-        </span>
-      </button>;
-    })}
-  </div>;
+function Feed({ down, model, part, fiducial }) {
+  const zoom = down ? model.downZoom : model.cameraZoom;
+  const target = down ? (fiducial ? 'F' + fiducial : '') : part?.part.ref;
+  return <>
+    <Reticle {...{ down, part, fiducial, zoom }} small/>
+    <span className="pnp-caption">
+      <b>{down ? 'Down' : 'Up'}</b>
+      {down && <span className="pnp-location">X{model.x.toFixed(1)} Y{model.y.toFixed(1)}</span>}
+      {!down && part && <span className="pnp-location">N{part.tip + 1}</span>}
+      <span>{target}</span>
+      <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+        <path d="M2 7V2h5 M9 2h5v5 M14 9v5H9 M7 14H2V9"/>
+      </svg>
+    </span>
+  </>;
 }
 
 function Lens({ down, model, part, fiducial, redraw, back }) {
@@ -102,12 +84,18 @@ function Lens({ down, model, part, fiducial, redraw, back }) {
 
 export function Hardware({ model, view, select, redraw, children }) {
   const previous = useRef('Fit');
+  useLayoutEffect(() => {
+    phoneScreen.addEventListener('change', redraw);
+    return () => phoneScreen.removeEventListener('change', redraw);
+  }, []);
   const down = view === 'Down camera', full = down || view === 'Up camera';
   useLayoutEffect(() => { if (!full) previous.current = view; }, [full, view]);
   const part = centredPart(model), fiducial = centredFiducial(model);
   if (full) return <Lens {...{ down, model, part, fiducial, redraw }} back={() => select(previous.current)}/>;
   return <>
-    {model.showFeeds && <Feeds {...{ model, select, part, fiducial }}/>}
+    {model.showFeeds && <Insets layout={model.insets} redraw={redraw} select={select}>
+      {down => <Feed {...{ down, model, part, fiducial }}/>}
+    </Insets>}
     {isFeederView(view) ? <FeederControls {...{ model, view, select, redraw }}/>
       : view === 'Vision' ? <div className="row pnp-below">
         <button onClick={() => select('Up camera')}>Look through lens</button>

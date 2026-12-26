@@ -1,6 +1,7 @@
 // @ts-check
 import { clamp } from '../../../engine/mechanics/mechanics.js';
 import { boards } from './boards.js';
+import { InsetLayout, phoneScreen } from './insets.js';
 import {
   boardZ, camera, maxX, maxY, nozzles, park, start, stripZ, travelZ,
 } from './layout.js';
@@ -135,6 +136,7 @@ export class LumenPnP {
     this.timeScale = 1;
     this.cameraZoom = 2;
     this.downZoom = 1;
+    this.insets = new InsetLayout();
     /** @type {boolean | undefined} */
     this.feedPreference = undefined;
     this.running = this.locked = false;
@@ -148,8 +150,7 @@ export class LumenPnP {
     this.pose = this.job.initial;
   }
   get board() { return boards[this.boardId]; }
-  // Show both lenses during a job unless the operator overrides it.
-  get showFeeds() { return this.feedPreference ?? this.locked; }
+  get showFeeds() { return this.feedPreference ?? !phoneScreen?.matches; }
   set showFeeds(value) { this.feedPreference = value; }
   get history() { return this.materials[this.boardId].history; }
   // Both boards stay mounted. Only the selected job can have parts in flight.
@@ -283,6 +284,7 @@ export class LumenPnP {
     this.timeScale = 1;
     this.cameraZoom = 2;
     this.downZoom = 1;
+    this.insets = new InsetLayout();
     this.feedPreference = undefined;
     this.prepare(start, this.placed);
   }

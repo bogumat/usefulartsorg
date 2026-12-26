@@ -21,12 +21,19 @@ at the selected speed. On Practice, **Strip** shows the stationary tape.
 
 ## Watch both cameras
 
-Choose **Work**, then **Start**. The down camera appears in the lower
-left and the up camera in the lower right. **PiP** toggles both feeds
-while you orbit, zoom or change the main view. Select an inset to enlarge
-it, then **Back** to return. Each camera has independent 1×, 2× and 4×
-magnification. The insets use the same lenses and machine pose as the
-enlarged views. Camera settings are temporary and reset with the machine.
+**PiP** toggles both feeds. They start open on desktop and closed on
+screens up to 740 px wide or short touchscreens in landscape. The down
+camera starts in the lower left and the up camera in the lower right.
+Drag either feed to move it or drag any corner to resize it. Double-click
+a corner to restore that feed's original size and position. With a feed
+focused, use the arrow keys to move it, Shift and arrows to resize it,
+and Home to restore it.
+
+Select a feed to enlarge it, then **Back** to return. Each camera has
+independent 1×, 2× and 4× magnification. The insets use the same lenses
+and machine pose as the enlarged views. Your layout survives toggling
+PiP and changing views or jobs. Resetting the machine or reloading the
+page restores the defaults.
 
 Choose **Down camera → Next fiducial** to stop over each of the three
 markers before the first pick. The down camera follows the head with

@@ -32,6 +32,61 @@ export async function restored({ page, state, button }) {
   assert.equal(await page.getByLabel('Parts in strip').textContent(), '14 left');
 }
 
+async function cameraDefaults({ page, button, primary, state, advancePast, reset }) {
+  const feeds = page.getByRole('group', { name: 'Camera feeds' });
+  const pip = button('PiP');
+  await state('ready');
+  await feeds.waitFor();
+  assert.equal(await pip.getAttribute('aria-pressed'), 'true', 'desktop opens with both feeds');
+  // Change width before any explicit preference has been set.
+  const desktop = page.viewportSize();
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await feeds.waitFor({ state: 'detached' });
+    assert.equal(await pip.getAttribute('aria-pressed'), 'false');
+    await primary.click();
+    await state('running');
+    await advancePast(0);
+    assert.equal(await feeds.count(), 0, 'starting a job leaves the phone canvas clear');
+    await primary.click();
+    await state('paused');
+    await pip.click();
+    await button('Expand down camera').waitFor();
+    await button('Expand up camera').waitFor();
+  } finally {
+    await page.setViewportSize(desktop);
+  }
+  await reset(/^Reset machine/);
+  await state('ready');
+}
+
+async function adjustFeed(page, button, feeds) {
+  const surface = button('Expand down camera');
+  const inset = feeds.locator('.pnp-inset').filter({ has: surface });
+  async function drag(target, dx, dy) {
+    await target.hover();
+    const { x, y, width, height } = await target.boundingBox();
+    await page.mouse.down();
+    await page.mouse.move(x + width / 2 + dx, y + height / 2 + dy, { steps: 6 });
+    await page.mouse.up();
+    assert.ok(await surface.isVisible(), 'dragging must not expand the camera');
+    return inset.boundingBox();
+  }
+  const start = await inset.boundingBox();
+  const moved = await drag(surface, 96, -90);
+  assert.ok(moved.x > start.x + 60 && moved.y < start.y - 60, 'the feed follows the pointer');
+  const resized = await drag(inset.locator('.pnp-resize.se'), -54, -36);
+  assert.ok(resized.width < moved.width - 25 && resized.height < moved.height - 15, 'corner resizes the feed');
+  await button('PiP').click();
+  await feeds.waitFor({ state: 'detached' });
+  await button('PiP').click();
+  await surface.hover();
+  const restored = await inset.boundingBox();
+  for (const key of ['x', 'y', 'width', 'height']) {
+    assert.ok(Math.abs(restored[key] - resized[key]) <= 2, 'PiP must retain ' + key);
+  }
+}
+
 async function inspectPulse({ page, button, state, speed, progress, advancePast }) {
   await button('Pulse 12').click();
   await page.getByLabel('ic inventory').waitFor();
@@ -40,10 +95,8 @@ async function inspectPulse({ page, button, state, speed, progress, advancePast 
   await steps({ button, state, progress, advancePast }, 1);
   const feeds = page.getByRole('group', { name: 'Camera feeds' });
   await feeds.waitFor();
-  assert.equal(await feeds.getByRole('button').count(), 2);
-  await button('PiP').click();
-  await feeds.waitFor({ state: 'detached' });
-  await button('PiP').click();
+  assert.equal(await feeds.getByRole('button', { name: /^Expand (down|up) camera$/ }).count(), 2);
+  await adjustFeed(page, button, feeds);
   await button('Expand down camera').click();
   await button('4×').click();
   const start = await progress();
@@ -88,6 +141,7 @@ async function inspectPulse({ page, button, state, speed, progress, advancePast 
 
 export async function operation(ctx) {
   const { page, primary, state, advancePast, button, speed, checkFrozen, reset } = ctx;
+  await cameraDefaults(ctx);
   await primary.click();
   await state('running');
   await advancePast(0);
@@ -132,6 +186,7 @@ export async function operation(ctx) {
 }
 
 export async function firefox(ctx) {
+  await cameraDefaults(ctx);
   await ctx.speed.press('End');
   await steps(ctx, 8);
   assert.equal(await ctx.page.getByLabel('N2 part').innerText(), 'R2');
