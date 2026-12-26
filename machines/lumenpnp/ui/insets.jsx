@@ -41,6 +41,7 @@ function Inset({ id, width, height, layout, redraw, select, children }) {
     redraw();
   }
   function click(e) {
+    if (e.target.closest('[data-corner]')) return;
     if (e.detail === 0 || !drag.current?.moved) select(name);
   }
   function keys(e) {
@@ -52,17 +53,18 @@ function Inset({ id, width, height, layout, redraw, select, children }) {
     e.preventDefault();
     redraw();
   }
-  return <div className="pnp-inset" style={style} onPointerDown={start} onPointerMove={move}>
-    <button className="pnp-screen" aria-label={'Expand ' + name.toLowerCase()}
-      title="Drag to move · Drag a corner to resize · Click to expand"
-      aria-describedby="pnp-feed-keys" onClick={click} onFocus={raise} onKeyDown={keys}>
-      {children}
-    </button>
+  // Make the WebGL rectangle itself the focus and pointer target.
+  return <button className="pnp-inset" style={style} onPointerDown={start} onPointerMove={move}
+    aria-label={'Expand ' + name.toLowerCase()} title="Drag to move · Drag a corner to resize · Click to expand"
+    data-compact={rect.w <= 245 || undefined} data-small={rect.w <= 160 || undefined}
+    data-tiny={rect.w <= 106 || undefined}
+    aria-describedby="pnp-feed-keys" onClick={click} onFocus={raise} onKeyDown={keys}>
+    {children}
     {['nw', 'ne', 'sw', 'se'].map(corner =>
       <span key={corner} data-corner={corner} className={'pnp-resize ' + corner}
         title="Drag to resize · Double-click to reset" aria-hidden="true"
         onDoubleClick={() => { layout.reset(id); redraw(); }}/>)}
-  </div>;
+  </button>;
 }
 
 export function Insets({ layout, redraw, select, children }) {

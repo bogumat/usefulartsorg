@@ -83,17 +83,12 @@
   position: relative;
   pointer-events: none;
 }
-.pnp-inset {
+.pnp-feeds .pnp-inset {
   position: absolute;
   box-shadow: 0 3px 13px #0008;
   pointer-events: auto;
   touch-action: none;
   user-select: none;
-  container-type: inline-size;
-}
-.pnp-inset .pnp-screen {
-  position: absolute;
-  inset: 0;
   padding: 0;
   min-height: 0;
   border: 1px solid #597369;
@@ -101,12 +96,12 @@
   align-items: flex-start;
   cursor: grab;
 }
-.pnp-screen > svg { position: absolute; width: 100%; height: 100%; color: var(--eu-mint); }
-.pnp-inset .pnp-screen:not(:disabled):is(:hover,:active) {
+.pnp-inset > svg { position: absolute; width: 100%; height: 100%; color: var(--eu-mint); }
+.pnp-feeds .pnp-inset:not(:disabled):is(:hover,:active) {
   background: transparent;
   border-color: var(--eu-accent);
 }
-.pnp-screen:active { cursor: grabbing; }
+.pnp-inset:active { cursor: grabbing; }
 .pnp-resize {
   position: absolute;
   width: 22px;
@@ -149,18 +144,12 @@
 .pnp-caption span { color: var(--eu-mint); font: 14px/1 var(--eva-mono); }
 .pnp-caption .pnp-location { color: #e6efed; letter-spacing: 0; }
 .pnp-caption svg { margin-left: auto; }
-@container (max-width: 245px) {
-  .pnp-caption .pnp-location { display: none; }
-}
-@container (max-width: 160px) {
-  .pnp-caption::before { display: none; }
-  .pnp-caption { padding: 3px 12px; gap: 5px; font-size: 11px; }
-  .pnp-caption span { font-size: 11px; }
-  .pnp-caption svg { width: 10px; height: 10px; }
-}
-@container (max-width: 106px) {
-  .pnp-caption svg { display: none; }
-}
+.pnp-inset[data-compact] .pnp-location { display: none; }
+.pnp-inset[data-small] .pnp-caption::before { display: none; }
+.pnp-inset[data-small] .pnp-caption { padding: 3px 12px; gap: 5px; font-size: 11px; }
+.pnp-inset[data-small] .pnp-caption span { font-size: 11px; }
+.pnp-inset[data-small] .pnp-caption svg { width: 10px; height: 10px; }
+.pnp-inset[data-tiny] .pnp-caption svg { display: none; }
 @media (max-width: 740px) {
   .scene:has(.pnp-feeds):not(:has(.pnp-below)) :is(.world, .pnp-feeds) { margin-bottom: 26px; }
   .pnp-below { padding-bottom: 30px; }

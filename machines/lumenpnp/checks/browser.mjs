@@ -35,27 +35,15 @@ export async function restored({ page, state, button }) {
 async function visibleCameras(page, button) {
   // Check the actual screen rectangles, including after a viewport change
   // or a reset. The camera group alone can be visible before measurement.
-  try {
-    for (const name of ['Expand down camera', 'Expand up camera']) {
-      await button(name).waitFor();
-    }
+  for (const name of ['Expand down camera', 'Expand up camera']) {
+    const inset = button(name);
+    await inset.waitFor();
     const canvas = await page.locator('.world canvas').boundingBox();
-    const screens = page.locator('.pnp-feeds .pnp-screen');
-    assert.equal(await screens.count(), 2);
-    for (const screen of await screens.all()) {
-      const { x, y, width, height } = await screen.boundingBox();
-      assert.ok(width > 0 && height > 0 && x >= canvas.x && y >= canvas.y);
-      assert.ok(x + width <= canvas.x + canvas.width && y + height <= canvas.y + canvas.height);
-    }
-  } catch (error) {
-    console.error('Camera layout', await page.locator(
-      '.viewbar [aria-pressed=true], .world canvas, .pnp-feeds, .pnp-inset, .pnp-screen'
-    ).evaluateAll(elements => elements.map(el => ({
-      name: el.getAttribute('aria-label') || el.className || el.textContent,
-      bounds: el.getBoundingClientRect().toJSON(), visibility: getComputedStyle(el).visibility,
-    }))));
-    throw error;
+    const { x, y, width, height } = await inset.boundingBox();
+    assert.ok(width > 0 && height > 0 && x >= canvas.x && y >= canvas.y, name);
+    assert.ok(x + width <= canvas.x + canvas.width && y + height <= canvas.y + canvas.height, name);
   }
+  assert.equal(await page.getByRole('group', { name: 'Camera feeds' }).getByRole('button').count(), 2);
 }
 
 async function cameraDefaults({ page, button, primary, state, advancePast, reset }) {
@@ -86,30 +74,33 @@ async function cameraDefaults({ page, button, primary, state, advancePast, reset
 }
 
 async function adjustFeed(page, button, feeds) {
-  const surface = button('Expand down camera');
-  const inset = feeds.locator('.pnp-inset').filter({ has: surface });
+  const inset = button('Expand down camera');
   async function drag(target, dx, dy) {
     await target.hover();
     const { x, y, width, height } = await target.boundingBox();
     await page.mouse.down();
     await page.mouse.move(x + width / 2 + dx, y + height / 2 + dy, { steps: 6 });
     await page.mouse.up();
-    assert.ok(await surface.isVisible(), 'dragging must not expand the camera');
+    assert.ok(await inset.isVisible(), 'dragging must not expand the camera');
+    await inset.hover({ trial: true });
     return inset.boundingBox();
   }
   const start = await inset.boundingBox();
-  const moved = await drag(surface, 96, -90);
+  const moved = await drag(inset, 96, -90);
   assert.ok(moved.x > start.x + 60 && moved.y < start.y - 60, 'the feed follows the pointer');
   const resized = await drag(inset.locator('.pnp-resize.se'), -54, -36);
   assert.ok(resized.width < moved.width - 25 && resized.height < moved.height - 15, 'corner resizes the feed');
   await button('PiP').click();
   await feeds.waitFor({ state: 'detached' });
   await button('PiP').click();
-  await surface.hover();
+  await inset.hover();
   const restored = await inset.boundingBox();
   for (const key of ['x', 'y', 'width', 'height']) {
     assert.ok(Math.abs(restored[key] - resized[key]) <= 2, 'PiP must retain ' + key);
   }
+  await inset.locator('.pnp-resize.se').dblclick();
+  await inset.hover();
+  assert.deepEqual(await inset.boundingBox(), start, 'resetting a corner leaves the feed open');
 }
 
 async function inspectPulse({ page, button, state, speed, progress, advancePast }) {
