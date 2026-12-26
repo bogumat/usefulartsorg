@@ -164,7 +164,8 @@ function circuitBoard(g) {
   for (const fiducial of pulseFiducials) {
     const x = fiducial.x - pulseBoard.x, z = pulseBoard.y - fiducial.y;
     cyl(g, rubber, x,-.035,z, 1.68,.06,'y',24);
-    cyl(g, gold, x,-.014,z, .58,.028,'y',20);
+    // Keep the plating above the dark mask after GLB position quantisation.
+    cyl(g, gold, x,0,z, .58,.04,'y',32);
     disc(g, x,z, 1.93,2.12, white);
   }
   // Dial markings and the perimeter return trace.

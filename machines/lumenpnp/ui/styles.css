@@ -49,13 +49,14 @@
 .pnp-below { justify-content: center; gap: 14px; padding: 7px 0 var(--edge); }
 /* Share the same grid cell with the WebGL canvas, including when the
    controls fold, so the reticle always remains on the optical axis. */
-.scene:has(.pnp-scope) {
+.scene:has(.pnp-scope, .pnp-feeds) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
 }
-.scene:has(.pnp-scope) .world, .pnp-scope { grid-area: 2 / 1; margin: 0; }
+.scene:has(.pnp-scope, .pnp-feeds) .world, .pnp-scope, .pnp-feeds { grid-area: 2 / 1; margin: 0; }
 .scene:has(.pnp-scope) .world { background: #101516; }
+.scene:has(.pnp-scope) .configuration,
 .scene:has(.pnp-scope) .display-group > button,
 .scene:has(.pnp-scope) .zoom button:not([aria-label="Fit machine"]) { display: none; }
 .scene:has(.pnp-scope) .zoom button { border: 1px solid var(--line); }
@@ -78,8 +79,60 @@
 .pnp-scope output { left: auto; right: var(--edge); }
 .pnp-footprint { bottom: var(--edge); top: auto; }
 .pnp-feed-title span { color: var(--eu-mint); }
+.pnp-feeds {
+  position: relative;
+  pointer-events: none;
+}
+.pnp-feeds .pnp-inset {
+  position: absolute;
+  bottom: var(--pip-gap);
+  width: var(--pip-width);
+  height: var(--pip-height);
+  padding: 0;
+  min-height: 0;
+  border: 1px solid #597369;
+  box-shadow: 0 3px 13px #0008;
+  background: transparent;
+  pointer-events: auto;
+  align-items: flex-start;
+  container-type: inline-size;
+}
+.pnp-inset:first-child { left: var(--pip-gap); }
+.pnp-inset:last-child { right: var(--pip-gap); }
+.pnp-inset > svg { position: absolute; width: 100%; height: 100%; color: var(--eu-mint); }
+.pnp-feeds .pnp-inset:not(:disabled):is(:hover,:active) {
+  background: transparent;
+  border-color: var(--eu-accent);
+}
+.pnp-caption {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 4px 7px;
+  background: #020a09cf;
+  font-size: 14px;
+}
+.pnp-caption b { font-weight: 700; }
+.pnp-caption span { color: var(--eu-mint); font: 14px/1 var(--eva-mono); }
+.pnp-caption .pnp-location { color: #e6efed; letter-spacing: 0; }
+.pnp-caption svg { margin-left: auto; }
+@container (max-width: 218px) {
+  .pnp-caption .pnp-location { display: none; }
+}
+@container (max-width: 160px) {
+  .pnp-caption { padding: 2px 4px; gap: 5px; font-size: 11px; }
+  .pnp-caption span { font-size: 11px; }
+  .pnp-caption svg { width: 10px; height: 10px; }
+}
+@container (max-width: 78px) {
+  .pnp-caption svg { display: none; }
+}
 @media (max-width: 740px) {
+  .scene:has(.pnp-feeds):not(:has(.pnp-below)) :is(.world, .pnp-feeds) { margin-bottom: 26px; }
   .pnp-below { padding-bottom: 30px; }
+  .pnp-lens-controls { gap: 7px; }
+  .pnp-lens-controls button { font-size: 13px; padding-inline: 6px; }
   .pnp-scope { font-size: 12px; }
   .pnp-footprint { bottom: 3px; }
   .pnp-feed-title, .pnp-scope output { top: 3px; }

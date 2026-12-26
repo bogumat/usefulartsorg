@@ -7,6 +7,7 @@ import { bind } from '../simulation/bindings.js';
 import spec from '../simulation/definition.js';
 import { boardZ, height, nozzles, partHeight, placements, pockets, stripZ, travelZ, worldX, worldZ } from '../simulation/layout.js';
 import { driveRadius, peelRadius, reelRadius } from '../simulation/pulse.js';
+import { centredFiducial } from '../simulation/vision.js';
 
 const file = await readFile(new URL('../assets/model.glb', import.meta.url));
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
@@ -234,4 +235,108 @@ test('Up camera sees the actual component from below at each magnification', () 
       assert.equal(root.children.length, original, 'monitor light must leave with the feed');
     }
   }
+});
+
+test('Down camera follows all six fiducials with board axes right and up', () => {
+  for (const [id, name, width, pixelHeight] of [['practice', 'Board', 960, 540], ['pulse', 'PulseBoard', 360, 520]]) {
+    const model = new spec.Model(spec);
+    model.selectBoard(id);
+    const root = scene.clone(), rig = bind(root, model);
+    const board = rig.node(name), children = root.children.length;
+    let lens;
+    const renderer = { render(_, camera) { lens = camera; lens.updateMatrixWorld(); } };
+    assert.equal(model.board.fiducials.length, 3);
+    assert.equal(centredFiducial(model), 0);
+    for (const [i, { x, y }] of model.board.fiducials.entries()) {
+      assert.ok(model.step());
+      model.advance(model.remaining);
+      assert.equal(model.action, 'locate');
+      assert.equal(centredFiducial(model), i + 1);
+      const target = new Vector3(worldX(x), height(boardZ), worldZ(y)).multiplyScalar(.001);
+      let scale;
+      for (const zoom of [1, 2, 4]) {
+        model.downZoom = zoom;
+        const before = model.snapshot();
+        rig.monitor(renderer, root, width, pixelHeight, false, 'Down camera');
+        assert.deepEqual(model.snapshot(), before);
+        assert.equal(root.children.length, children);
+        const ray = new Raycaster();
+        ray.setFromCamera({ x: 0, y: 0 }, lens);
+        assert.ok(Math.abs(ray.ray.origin.y - .108) < .00003 && ray.ray.direction.y < -.99999);
+        const [hit, mask] = ray.intersectObject(rig.base);
+        assert.ok(hit && board.getObjectById(hit.object.id), id + ' optical path is clear');
+        assert.equal(hit.object.material.name, 'ENIG pads');
+        assert.ok(hit.distance < mask.distance, id + ' fiducial plating clears the dark mask');
+        assert.ok(hit.point.distanceTo(target) < .00003, id + ' fiducial centre');
+
+        // A millimetre in X and a millimetre in board Y span equal pixel distances.
+        const right = target.clone().add(new Vector3(.001, 0, 0)).project(lens);
+        const up = target.clone().add(new Vector3(0, 0, -.001)).project(lens);
+        assert.ok(right.x > 0 && Math.abs(right.y) < .00001 && Math.abs(right.z) < 1);
+        assert.ok(up.y > 0 && Math.abs(up.x) < .00001 && Math.abs(up.z) < 1);
+        assert.ok(Math.abs(right.x * width - up.y * pixelHeight) < .001);
+        if (zoom === 1) scale = right.x;
+        assert.ok(Math.abs(right.x / scale - zoom) < .001);
+      }
+    }
+  }
+});
+
+test('Camera insets draw in separate lower corners and return the renderer to the workshop', () => {
+  const model = new spec.Model(spec);
+  const root = scene.clone(), rig = bind(root, model);
+  const width = 960, height = 560, children = root.children.length;
+  // Start with a non-default crop, clear colour and alpha to catch hardcoded resets.
+  const original = { viewport: [3, 7, 900, 520], scissor: [15, 9, 720, 480], cropping: false,
+    colour: 0x294357, alpha: .6 };
+  const state = { ...original }, draws = [];
+  const rect = args => args.length === 1 ? args[0].toArray() : args;
+  const renderer = {
+    getViewport: v => v.fromArray(state.viewport),
+    getScissor: v => v.fromArray(state.scissor),
+    getScissorTest: () => state.cropping,
+    getClearColor: c => c.setHex(state.colour),
+    getClearAlpha: () => state.alpha,
+    setViewport(...args) { state.viewport = rect(args); },
+    setScissor(...args) { state.scissor = rect(args); },
+    setScissorTest(enabled) { state.cropping = enabled; },
+    setClearColor(colour, alpha = 1) {
+      state.colour = colour.isColor ? colour.getHex() : colour;
+      state.alpha = alpha;
+    },
+    render(scene, lens) {
+      assert.ok(scene === root && state.cropping);
+      assert.deepEqual(state.scissor, state.viewport);
+      const [x, y, w, h] = state.viewport;
+      assert.ok(w > 0 && h > 0 && x >= 0 && x + w <= width && y >= 0 && y + h <= height / 2);
+      assert.equal(lens.aspect, w / h);
+      draws.push({ x, w, direction: lens.getWorldDirection(new Vector3()).y });
+    },
+  };
+  function draw() {
+    rig.update();
+    rig.renderInsets(renderer, root, width, height);
+  }
+  model.showFeeds = false;
+  draw();
+  assert.equal(draws.length, 0);
+  assert.deepEqual(state, original);
+
+  model.showFeeds = true;
+  const before = model.snapshot();
+  draw();
+  assert.equal(draws.length, 2);
+  const [left, right] = draws.sort((a, b) => a.x - b.x);
+  assert.ok(left.x + left.w <= width / 2 && right.x >= width / 2);
+  assert.ok(left.direction < -.99999 && right.direction > .99999, 'down at left, up at right');
+  assert.deepEqual(state, original);
+  assert.equal(root.children.length, children);
+  assert.deepEqual(model.snapshot(), before);
+
+  state.cropping = true;
+  renderer.render = () => { throw Error('failed camera draw'); };
+  assert.throws(draw, /failed camera draw/);
+  assert.deepEqual(state, { ...original, cropping: true });
+  assert.equal(root.children.length, children);
+  assert.deepEqual(model.snapshot(), before);
 });

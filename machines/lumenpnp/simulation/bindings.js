@@ -5,7 +5,7 @@ import { carriers, poseChain } from './chains.js';
 import { boardZ, height, nozzles, stripZ, travelZ, worldX, worldZ } from './layout.js';
 import { boards } from './boards.js';
 import { driveRadius, peelRadius, reelRadius, lanes, pulsePockets } from './pulse.js';
-import { upCamera } from './vision.js';
+import { cameras } from './vision.js';
 
 const radians = degrees => degrees * Math.PI / 180;
 
@@ -94,5 +94,5 @@ export function bind(scene, model) {
     leds['Bottom LEDs'].emissive.setHex(model.action === 'align' ? 0xfff4cf : 0);
     scene.updateMatrixWorld(true);
   }
-  return { base, node, targets, update, monitor: upCamera(node('BottomCamera'), model, update) };
+  return { base, node, targets, update, ...cameras(head, node('BottomCamera'), model, update) };
 }

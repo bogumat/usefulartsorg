@@ -19,7 +19,26 @@ shows the supply path. The red mark on each flange turns with the reel.
 The readout measures travel for one pick. **Resume** continues the job
 at the selected speed. On Practice, **Strip** shows the stationary tape.
 
-## Inspect a part through the lens
+## Watch both cameras
+
+Choose **Work**, then **Start**. The down camera appears in the lower
+left and the up camera in the lower right. **PiP** toggles both feeds
+while you orbit, zoom or change the main view. Select an inset to enlarge
+it, then **Back** to return. Each camera has independent 1×, 2× and 4×
+magnification. The insets use the same lenses and machine pose as the
+enlarged views. Camera settings are temporary and reset with the machine.
+
+Choose **Down camera → Next fiducial** to stop over each of the three
+markers before the first pick. The down camera follows the head with
+machine +X to the right and +Y up. The crosshair shows the camera datum.
+The tips are about 65 mm closer to the operator, so the camera does
+not usually see the part being placed. You can also jog the idle head
+to inspect the board. The simulated lens sits at workshop height 108 mm
+and covers 32.4 mm along the shorter image dimension at board level at 1×.
+See [Opulo's camera guide](https://docs.opulo.io/openpnp/v4-2/preflight/connect-cameras/)
+for the roles of both lenses.
+
+## Inspect a part from below
 
 In [the local workshop](http://127.0.0.1:8000/machine.html?id=lumenpnp)
 choose **Pulse 12**, **Up camera**, then **Next alignment**. The job

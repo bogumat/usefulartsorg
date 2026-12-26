@@ -29,6 +29,11 @@
       "basis": "Nominal XY limits and offsets in mm, Z axis relationship, stationary camera, fiducials and park location."
     },
     {
+      "title": "Opulo v4.2 camera setup",
+      "url": "https://docs.opulo.io/openpnp/v4-2/preflight/connect-cameras/",
+      "basis": "Head-mounted top camera for locating fiducials and fixed bottom camera for component alignment. Simulated lens heights, fields of view and lighting are illustrative. Reticles use known coordinates."
+    },
+    {
       "title": "Opulo board validation",
       "url": "https://docs.opulo.io/openpnp/v4-2/validation/board-validation/",
       "basis": "Taped PCB, three mounts and fiducials, 0603 resistor package. The two seven-segment patterns and all placement points are original examples."

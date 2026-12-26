@@ -26,7 +26,7 @@ const spec = {
     views: {
       ...fixtures,
       'Work view': m => m.boardId === 'pulse'
-        ? { angles: [5, 51], target: [-6, 87, 85], frame: [415, 302] }
+        ? { angles: [5, 51], target: [-6, 85, 128], frame: [465, 368] }
         : { angles: [2, 48], target: [-6, 86, 19], frame: [456, 240] },
       Nozzles: { angles: [7, 26], node: 'Head', target: [0, 91, 65], frame: [94, 61], follow: true },
       PCB: m => fixtures[m.boardId === 'pulse' ? 'Pulse PCB' : 'Practice PCB'],
@@ -36,11 +36,17 @@ const spec = {
       Reels: { angles: [59, 29], target: [bankX, reelCentre.y, reelCentre.z - 77], frame: [464, 255] },
       Vision: { angles: [-16, 28], node: 'BottomCamera', offset: [0, 13, 0], frame: [85, 59] },
       'Up camera': { monitor: true },
+      'Down camera': { monitor: true },
     },
   },
   capabilities: {
     workView: 'Work view', views: ['Nozzles', 'PCB', { name: 'Strip', when: m => m.boardId === 'practice' },
-      'Feeders', 'Vision', 'Up camera', 'Top'],
+      'Feeders', 'Vision', 'Down camera', 'Up camera', 'Top'],
+    configuration: {
+      label: 'PiP', title: 'Picture in picture · Show or hide both camera feeds',
+      active: m => m.showFeeds,
+      toggle(m) { m.showFeeds = !m.showFeeds; },
+    },
     speeds: [1, 2, 5, 10, 20], speedField: 'timeScale', undo: true,
     resetHint: 'Stop, return held parts to the tapes and reset the head. Keep both boards.',
     material: {

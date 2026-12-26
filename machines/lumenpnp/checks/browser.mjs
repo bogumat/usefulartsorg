@@ -36,6 +36,27 @@ async function inspectPulse({ page, button, state, speed, progress, advancePast 
   await button('Pulse 12').click();
   await page.getByLabel('ic inventory').waitFor();
   await speed.press('End');
+  await button('Work').click();
+  await steps({ button, state, progress, advancePast }, 1);
+  const feeds = page.getByRole('group', { name: 'Camera feeds' });
+  await feeds.waitFor();
+  assert.equal(await feeds.getByRole('button').count(), 2);
+  await button('PiP').click();
+  await feeds.waitFor({ state: 'detached' });
+  await button('PiP').click();
+  await button('Expand down camera').click();
+  await button('4×').click();
+  const start = await progress();
+  await button('Next fiducial').click();
+  await advancePast(start);
+  await state('paused');
+  assert.equal(await page.getByLabel('Camera target').textContent(), 'X 136.00 · Y 226.00');
+  await button('Back').click();
+  await feeds.waitFor();
+  assert.equal(await button('Work').getAttribute('aria-pressed'), 'true');
+  await button('Expand up camera').click();
+  assert.equal(await button('2×').getAttribute('aria-pressed'), 'true', 'lenses zoom independently');
+  await button('Back').click();
   await button('Feeders').click();
   for (const [view, mm, count] of [['Pick window', 8, 39], ['Reels', 4, 38]]) {
     await button(view).click();

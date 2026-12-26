@@ -21,6 +21,32 @@ function step(model) {
   assert.equal(model.z, travelZ);
 }
 
+test('Both feeds follow the job by default and the operator can override them without changing playback', () => {
+  const model = machine();
+  assert.equal(model.showFeeds, false);
+  for (const point of fiducials) {
+    assert.ok(model.canLocate && model.nextFiducial());
+    assert.ok(model.showFeeds && !model.canLocate);
+    model.advance(100);
+    at(model, point);
+    assert.ok(model.showFeeds && !model.running);
+  }
+  assert.ok(!model.canLocate && !model.nextFiducial());
+  const paused = model.snapshot();
+  model.downZoom = 4;
+  model.showFeeds = false;
+  assert.deepEqual(model.snapshot(), paused);
+  step(model);
+  assert.ok(!model.showFeeds);
+  model.reset();
+  assert.equal(model.downZoom, 1);
+  assert.ok(!model.showFeeds);
+  model.toggle();
+  assert.ok(model.showFeeds);
+  model.advance(100);
+  assert.ok(model.complete && !model.showFeeds);
+});
+
 test('Step scans the board, then picks, aligns and places a pair one action at a time', () => {
   const model = machine();
   at(model, start);

@@ -134,6 +134,9 @@ export class LumenPnP {
     this.spec = spec;
     this.timeScale = 1;
     this.cameraZoom = 2;
+    this.downZoom = 1;
+    /** @type {boolean | undefined} */
+    this.feedPreference = undefined;
     this.running = this.locked = false;
     this.elapsed = this.until = 0;
     this.inspectFrom = Infinity;
@@ -145,6 +148,9 @@ export class LumenPnP {
     this.pose = this.job.initial;
   }
   get board() { return boards[this.boardId]; }
+  // Show both lenses during a job unless the operator overrides it.
+  get showFeeds() { return this.feedPreference ?? this.locked; }
+  set showFeeds(value) { this.feedPreference = value; }
   get history() { return this.materials[this.boardId].history; }
   // Both boards stay mounted. Only the selected job can have parts in flight.
   /** @param {string} id */
@@ -220,6 +226,8 @@ export class LumenPnP {
     return true;
   }
   step() { return this.runTo(); }
+  get canLocate() { return !!this.nextMove('locate'); }
+  nextFiducial() { return this.runTo('locate'); }
   get canPick() { return !!this.nextMove('pick'); }
   nextPick() { return this.runTo('pick'); }
   get canAlign() { return !!this.nextMove('align'); }
@@ -274,6 +282,8 @@ export class LumenPnP {
     this.endJob();
     this.timeScale = 1;
     this.cameraZoom = 2;
+    this.downZoom = 1;
+    this.feedPreference = undefined;
     this.prepare(start, this.placed);
   }
   resetMaterial() {
