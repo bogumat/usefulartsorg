@@ -110,7 +110,7 @@ const { metafile, outputFiles } = await build({
   entryPoints: browserEntries,
   bundle: true, minify: true, jsx: 'automatic', splitting: true, metafile: true, write: false,
   format: 'esm', outdir: dist + 'assets', chunkNames: 'shared-[name]-[hash]',
-  plugins: [sharedModules({ vendor, entries, revisions })],
+  plugins: [sharedModules({ vendor, entries })],
 });
 checkMachineImports(metafile);
 // A second copy can break instanceof checks across GLB and workshop meshes.
@@ -127,7 +127,7 @@ const { code } = await transform(css, { loader: 'css', minify: true });
 await writeFile(dist + 'assets/eva.css', code);
 const pages = [html, renderToStaticMarkup(createElement(Page, { workshop: true }))];
 for (const asset of ['favicon.ico', 'favicon.svg', 'assets/eva.css', 'site.css', 'workshop.css',
-  'music.js', 'assets/cruel-angels-thesis.mp3', 'navigation.js', 'vendor/three.js',
+  'music.js', 'assets/cruel-angels-thesis.mp3', 'navigation.js',
   ...Object.keys(browserEntries).map(name => 'assets/' + name + '.js')]) {
   const version = await hash(asset);
   for (const [i, page] of pages.entries()) {

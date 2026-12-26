@@ -40,14 +40,33 @@ reduced.addEventListener('change', schedule);
 document.addEventListener('visibilitychange', schedule);
 const resize = new ResizeObserver(schedule);
 
-// Keep even the posters out of the full-height intro. Native image lazy loading
-// can start several screens early, and a large margin can fetch every GLB.
+// Start the stills as visitors head for the gallery. Native lazy loading
+// handles the later rows, but would fetch the first rows on the intro.
+function showPosters() {
+  for (const [element, { machine }] of cards) {
+    const image = element.querySelector('img');
+    if (element === grid.firstElementChild) image.loading = 'eager';
+    image.src = posterUrl(machine.id);
+  }
+  approach.disconnect();
+  down.removeEventListener('pointerenter', showPosters);
+  down.removeEventListener('focus', showPosters);
+}
+const down = document.querySelector('.down');
+down.addEventListener('pointerenter', showPosters);
+down.addEventListener('focus', showPosters);
+// Exclude the shared edge when the full-height intro just touches the gallery.
+const approach = new IntersectionObserver(entries => {
+  if (entries.some(entry => entry.isIntersecting)) showPosters();
+}, { rootMargin: '0px 0px -1px' });
+approach.observe(document.querySelector('#machines'));
+
+// Reserve the much larger models for cards that are about to enter view.
 const preload = new IntersectionObserver(entries => {
   for (const entry of entries) {
     if (!entry.isIntersecting) continue;
     preload.unobserve(entry.target);
     const card = cards.get(entry.target);
-    entry.target.querySelector('img').src = posterUrl(card.machine.id);
     observeTerrain(entry.target.querySelector('.terrain'), card.machine.id);
     if (navigator.connection?.saveData || !window.WebGL2RenderingContext) continue;
     import('./turntable.js')

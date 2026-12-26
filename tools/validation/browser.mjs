@@ -37,6 +37,10 @@ export async function gallery(origin = 'http://127.0.0.1:8000/', output) {
     await page.setViewportSize(desktop);
     await fieldReady();
     const button = name => page.getByRole('button', { name, exact: true });
+    await page.locator('.down').focus();
+    await page.locator('.stage img').first().evaluate(image => image.decode());
+    assert.equal(requests.some(path => path.endsWith('.glb')), false,
+      'the first still should be available before navigating or fetching 3D models');
     await page.locator('.down').click();
     await button('Mute music').waitFor();
     const links = await cards.evaluateAll(nodes => nodes.map(n => n.href));
@@ -129,6 +133,12 @@ export async function gallery(origin = 'http://127.0.0.1:8000/', output) {
     await page.reload({ waitUntil: 'networkidle' });
     await button('Unmute music').waitFor();
     assert.equal(musicRequests(), 1, 'a saved mute must skip the download');
+    await page.goto(links[0], { waitUntil: 'networkidle' });
+    assert.equal(musicRequests(), 1, 'a muted direct visit must skip the preload too');
+    await button('Unmute music').click();
+    await button('Mute music').waitFor();
+    await page.reload({ waitUntil: 'networkidle' });
+    assert.equal(musicRequests(), 3, 'unmute and direct reload should each request the track once');
     page.off('request', record);
     for (const [id, fixture] of fixtures) {
       if (!fixture.restored) continue;

@@ -48,7 +48,7 @@ function MachineCard() {
         <span className="number eu-mono-num" aria-hidden="true" />
         <EvaStatusPlate className="mode" label="STILL" tone="neutral" live={false} />
         <div className="stage">
-          <img alt="" decoding="async" width="1200" height="900"/>
+          <img alt="" loading="lazy" decoding="async" width="1200" height="900"/>
           <canvas aria-hidden="true" />
         </div>
       </div>
@@ -82,17 +82,31 @@ export function Page({ workshop = false }) {
       <meta name="viewport" content="width=device-width, initial-scale=1"/>
       <meta name="theme-color" content="#060405"/>
       <title>{workshop ? 'Workshop · Useful Arts' : 'Useful Arts'}</title>
+      <script type="module" src="./music.js" data-loop="./assets/cruel-angels-thesis.mp3"
+        data-preference="usefularts:music-muted"/>
+      {/* On a cold workshop visit start the track before the heavy modules.
+          A static preload would download it even for visitors who muted it. */}
+      {workshop && <script>{`
+        try {
+          const { loop, preference } = document.querySelector('script[data-loop]').dataset;
+          if (window.AudioContext && !document.hidden && localStorage.getItem(preference) !== 'true') {
+            const link = document.createElement('link');
+            link.rel = 'preload';
+            link.as = 'fetch';
+            link.crossOrigin = 'anonymous';
+            link.fetchPriority = 'high';
+            link.href = loop;
+            document.head.append(link);
+          }
+        } catch {}
+      `}</script>}
       <link rel="icon" href="./favicon.ico" sizes="16x16 32x32 48x48 64x64"/>
       <link rel="icon" href="./favicon.svg" type="image/svg+xml" sizes="any"/>
       <meta name="description" content="Useful arts: the skills and methods of practical subjects such as manufacture and craftsmanship."/>
       <link rel="stylesheet" href="./assets/eva.css"/>
       <link rel="stylesheet" id="site-style" href="./site.css" media={workshop ? 'not all' : 'all'}/>
       <link rel="stylesheet" id="shop-style" href="./workshop.css" media={workshop ? 'all' : 'not all'}/>
-      {workshop ? <>
-        <link rel="modulepreload" href="./assets/registry.js"/>
-        <link rel="modulepreload" href="./assets/workshop.js"/>
-        <link rel="modulepreload" href="./vendor/three.js"/>
-      </> : <>
+      {workshop ? <link rel="modulepreload" href="./assets/workshop.js"/> : <>
         <link rel="preload" href="./assets/fonts/newsreader-latin-700-normal.woff2" as="font" type="font/woff2" crossOrigin="anonymous"/>
         <link rel="modulepreload" href="./assets/field.js"/>
         <link rel="modulepreload" href="./assets/gallery.js"/>
@@ -103,7 +117,8 @@ export function Page({ workshop = false }) {
       <div id="landing" hidden={workshop}>
         <EvaShell theme="original" postProcessing={false} className="catalogue">
           <div id="field" aria-hidden="true">
-            <EvaHexField mode="operation" label={false} bands={false} frame={false} />
+            {/* The canvas and the static shell share fieldDefaults in field-canvas.ts. */}
+            <EvaHexField label={false} bands={false} frame={false} />
           </div>
           <main>
             <Definition />
@@ -127,9 +142,8 @@ export function Page({ workshop = false }) {
           <noscript>Enable JavaScript to operate the machines.</noscript>
         </main>
       </div>
-      <script type="module" src="./music.js" data-loop="./assets/cruel-angels-thesis.mp3" />
       <script type="module" src="./navigation.js" data-gallery="./assets/gallery.js"
-        data-field="./assets/field.js" data-workshop="./assets/workshop.js" data-registry="./assets/registry.js" />
+        data-field="./assets/field.js" data-workshop="./assets/workshop.js" />
     </body>
   </html>;
 }

@@ -44,8 +44,11 @@ test('every operable machine and its local styles load on demand', async () => {
   for (const id of rigs) {
     const [path] = Object.entries(metafile.outputs).find(([, file]) => file.entryPoint === 'rig:' + id) ?? [];
     assert.ok(path, 'missing lazy module for ' + id);
-    const inputs = dependencies(metafile.outputs, path);
-    for (const file of cutting) assert.equal(inputs.has(file), !definitions[id].Model, id + ' dependency on ' + file);
+    // Check what the build injects. A machine can still opt into shared helpers.
+    const injected = metafile.inputs['rig:' + id].imports.map(i => i.path);
+    const custom = !!definitions[id].Model;
+    assert.ok(injected.includes('website/workshop/' + (custom ? 'model-session' : 'session') + '.js'));
+    assert.equal(injected.includes('website/workshop/cutting.jsx'), !custom, id + ' blank editor');
     const styles = 'machines/' + id + '/ui/styles.css';
     if (existsSync(styles) && readFileSync(styles, 'utf8').replace(/\/\*[^]*?\*\//g, '').trim()) {
       const file = outputFiles.find(f => basename(f.path) === basename(path));

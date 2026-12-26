@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client';
 import { useEffect, useRef, useState } from 'react';
 import { observeTerrain } from '../topography.js';
 import { machines } from 'machine-catalogue';
+import { workshops } from 'machine-registry';
 import { AxisColumn } from '../components/axis.jsx';
 import { Modal } from '../components/modal.jsx';
 import { clearSession, loadSnapshot } from './session-store.js';
@@ -383,19 +384,23 @@ function WorkshopHost(props) {
   return <Workshop key={generation} {...props} saved={saved} restart={restart}/>;
 }
 
-// Navigation has resolved the selected rig and checked that the visit is current.
-export function mountWorkshop(id, workshop) {
+// Resolve the requested machine before touching the DOM. Navigation may have
+// changed while that module was in flight, so the caller owns the mount.
+export async function prepareWorkshop(id) {
   const entry = machines.find(machine => machine.id === id);
-  const host = document.getElementById('workshop');
-  if (entry) host.dataset.machine = id;
-  const root = createRoot(host);
-  root.render(!entry ? <div className="topbar">{back}Machine unavailable</div>
-    : workshop ? <>
-        {workshop.styles && <style>{workshop.styles}</style>}
-        <WorkshopHost entry={entry} workshop={workshop}/>
-      </> : <Inspection entry={entry}/>);
+  const workshop = entry && await workshops.get(id)?.();
   return () => {
-    root.unmount();
-    delete host.dataset.machine;
+    const host = document.getElementById('workshop');
+    if (entry) host.dataset.machine = id;
+    const root = createRoot(host);
+    root.render(!entry ? <div className="topbar">{back}Machine unavailable</div>
+      : workshop ? <>
+          {workshop.styles && <style>{workshop.styles}</style>}
+          <WorkshopHost entry={entry} workshop={workshop}/>
+        </> : <Inspection entry={entry}/>);
+    return () => {
+      root.unmount();
+      delete host.dataset.machine;
+    };
   };
 }

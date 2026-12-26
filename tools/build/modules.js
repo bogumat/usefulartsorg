@@ -2,27 +2,19 @@ import { build, transform } from 'esbuild';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { relative, resolve, sep } from 'node:path';
-import { machines } from './catalogue.js';
+import { rigs } from './catalogue.js';
 import { definitions } from './definitions.js';
-import { modelUrl } from '../../engine/rendering/model-assets.js';
 
 export const browserEntries = {
   field: 'website/components/field.jsx',
   workshop: 'website/workshop/app.jsx',
   gallery: 'website/gallery/gallery.js',
-  registry: 'machine-registry',
 };
 
 // A literal import per rig lets esbuild split shared dependencies without
 // importing the rest of the fleet when a visitor opens one workshop.
-function registry(revisions) {
-  const loaders = machines.map(({ id }) => {
-    const spec = definitions[id];
-    // A workshop can use a different GLB from its preview, e.g. the Unimat cabinet.
-    const model = modelUrl(spec?.asset ?? id, revisions);
-    const load = spec ? `, load: () => import('rig:${id}')` : '';
-    return `['${id}', { model: '${model}'${load} }]`;
-  });
+function registry() {
+  const loaders = rigs.map(id => `['${id}', () => import('rig:${id}')]`);
   return 'export const workshops = new Map([' + loaders.join(',\n') + ']);';
 }
 
@@ -62,7 +54,7 @@ export function checkMachineImports({ inputs }) {
   }
 }
 
-export function sharedModules({ vendor, entries, revisions }) {
+export function sharedModules({ vendor, entries }) {
   return { name: 'shared-modules', setup(builder) {
     const three = resolve('engine/rendering/three.js');
     builder.onResolve({ filter: /\/three\.js$/ }, args => {
@@ -71,7 +63,7 @@ export function sharedModules({ vendor, entries, revisions }) {
     builder.onResolve({ filter: /^machine-catalogue$/ }, () => ({ path: entries, external: true }));
     builder.onResolve({ filter: /^machine-registry$/ }, () => ({ path: 'registry', namespace: 'machines' }));
     builder.onLoad({ filter: /.*/, namespace: 'machines' }, () => ({
-      contents: registry(revisions), resolveDir: process.cwd(),
+      contents: registry(), resolveDir: process.cwd(),
     }));
     builder.onResolve({ filter: /^rig:/, namespace: 'machines' }, args => ({
       path: args.path.slice(4), namespace: 'rig',

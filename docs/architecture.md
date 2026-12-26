@@ -12,8 +12,8 @@ bounds and versions the assets. It renders two HTML entry points with React
 and bundles the browser modules with esbuild. The machine registry provides
 a [lazy module](machine-assets.md) for each directory with a definition and a UI.
 Navigation waits for the selected module before mounting it and discards
-stale requests when you leave. Only cutting rigs load the shared machining
-simulation, blank editor and stock session code.
+stale requests when you leave. The build includes the shared machining
+simulation, blank editor and stock session code with cutting rigs.
 
 The opening page uses the pre-rendered hex field and its canvas renderer.
 React runs in the browser only when a workshop opens. The Japanese headings
@@ -36,8 +36,12 @@ check must pass before deployment.
   75-second Web Audio loop alive across navigation and stores the mute preference.
   Visible, unmuted pages fetch and decode the loop immediately. If autoplay is
   blocked, the player holds the decoded audio until the browser permits playback.
-- The [gallery](../website/gallery/) loads posters and 3D previews as cards
-  approach the viewport. Browsers reporting Data Saver keep the posters.
+  On direct workshop visits the HTML preloads the track using the same URL
+  and mute preference as the player. The viewer requests the model when ready.
+- The [gallery](../website/gallery/) starts the first poster on hover or focus
+  of the down arrow, or as the section enters view. The browser lazy-loads
+  subsequent posters. The larger 3D previews wait until each card approaches
+  the viewport. Browsers reporting Data Saver keep the posters.
   The previews share a WebGL renderer and use batched geometry. The [workshop](../website/workshop/)
   loads the articulated model. Both use the same Three.js module and terrain.
 - The [workshop toolbar](../website/workshop/toolbar.jsx) reads each

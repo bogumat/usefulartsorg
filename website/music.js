@@ -1,8 +1,7 @@
 // A single audio clock for the lifetime of the tab, independent of either view.
 const control = document.querySelector('.music');
 const button = control.querySelector('button');
-const url = document.querySelector('script[data-loop]').dataset.loop;
-const preference = 'usefularts:music-muted';
+const { loop: url, preference } = document.querySelector('script[data-loop]').dataset;
 const level = .06;
 let context, gain, source, buffer, loading;
 let muted = false;

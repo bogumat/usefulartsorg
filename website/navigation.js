@@ -29,24 +29,6 @@ function workshopMessage(failed = false) {
   document.getElementById('workshop').replaceChildren(bar);
 }
 
-// Start the selected rig alongside the shared workshop. On a direct visit
-// there is no gallery preview that might already be loading this model.
-async function loadRig(id, request, initial) {
-  const { workshops } = await import(modules.registry);
-  const entry = workshops.get(id);
-  if (!entry || current !== request) return;
-  if (initial) {
-    const link = document.createElement('link');
-    link.rel = 'preload';
-    link.as = 'fetch';
-    link.crossOrigin = 'anonymous'; // Match GLTFLoader's same-origin credentials.
-    link.fetchPriority = 'low';
-    link.href = entry.model;
-    document.head.append(link);
-  }
-  return entry.load?.();
-}
-
 async function showView() {
   const machine = /\/machine(?:\.html)?$/.test(location.pathname);
   const view = machine ? location.pathname + location.search : 'catalogue';
@@ -71,9 +53,10 @@ async function showView() {
   if (machine) {
     workshopMessage();
     try {
-      const id = new URLSearchParams(location.search).get('id');
-      const [{ mountWorkshop }, rig] = await Promise.all([import(modules.workshop), loadRig(id, request, initial)]);
-      if (current === request) unmount = mountWorkshop(id, rig);
+      const { prepareWorkshop } = await import(modules.workshop);
+      if (current !== request) return;
+      const mount = await prepareWorkshop(new URLSearchParams(location.search).get('id'));
+      if (current === request) unmount = mount();
     } catch (error) {
       if (current !== request) return;
       console.error(error);
