@@ -84,10 +84,7 @@ function contours(a, b, c, paths) {
   }
 }
 
-function draw(canvas, seed) {
-  const w = canvas.clientWidth, h = canvas.clientHeight;
-  if (!w || !h) return;
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+function draw(canvas, seed, w, h, dpr) {
   canvas.width = Math.round(w * dpr);
   canvas.height = Math.round(h * dpr);
   const ctx = canvas.getContext('2d');
@@ -146,7 +143,17 @@ function draw(canvas, seed) {
 export function observeTerrain(canvas, id) {
   let seed = 0;
   for (const char of id) seed = Math.imul(31, seed) + char.charCodeAt(0);
-  const observer = new ResizeObserver(() => draw(canvas, seed));
+  // Hiding the gallery leaves its canvas pixels intact for the return trip.
+  let width, height, density;
+  const observer = new ResizeObserver(() => {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (!w || !h || (width === w && height === h && density === dpr)) return;
+    draw(canvas, seed, w, h, dpr);
+    width = w;
+    height = h;
+    density = dpr;
+  });
   observer.observe(canvas);
   return () => observer.disconnect();
 }

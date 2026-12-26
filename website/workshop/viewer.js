@@ -116,9 +116,11 @@ export async function createViewer(container, machine, actions, bind) {
 
   let resizePending = false;
   function resize() {
-    width = Math.max(1, container.clientWidth);
-    height = Math.max(1, container.clientHeight);
-    resizePending = true;
+    const w = Math.max(1, container.clientWidth), h = Math.max(1, container.clientHeight);
+    // A new preset needs a fresh projection even if the drawing buffer still fits.
+    resizePending ||= width !== w || height !== h;
+    width = w;
+    height = h;
     presets.resize(width / height);
     repaint();
   }
