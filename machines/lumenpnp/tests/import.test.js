@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { zipSync } from 'three/addons/libs/fflate.module.js';
+import { readBoardFile } from '../simulation/board-file.js';
 import { readFile } from 'node:fs/promises';
 import {
   assignFeeder, autoAssign, feederGroups, importJob, importRows, parsePlacements, validateImport,
@@ -126,4 +128,24 @@ test('The downloadable KiCad job lands all 42 parts in the built-in board’s no
     assert.ok(Math.hypot(p.x - target.x, p.y - target.y) < .000002, target.ref);
     assert.equal(p.angle, target.angle, target.ref);
   }
+});
+
+test('The project ZIP imports its placement CSV beside the BOM and keeps the plot origin on remap', async () => {
+  const read = name => readFile(new URL('../hardware/pulse-12/' + name, import.meta.url));
+  const names = JSON.parse(await read('archive.json'));
+  const files = {};
+  for (const name of names) files['pulse-12/' + name] = await read(name);
+  const { name, rows, artwork } = readBoardFile(zipSync(files), 'pulse-12.zip');
+  const job = importJob(rows, {}, name, artwork);
+  assert.equal(job.placements.length, 42);
+  assert.equal(job.artwork.holes.length, 26);
+  const [one] = importRows(job);
+  const sparse = importJob([one], {}, name, artwork);
+  assert.deepEqual(sparse.placements[0], job.placements[0], 'a single part stays on its pads');
+  assert.deepEqual(validateImport(JSON.parse(JSON.stringify(sparse))), sparse);
+  const positions = files['pulse-12/pulse-12-top.csv'];
+  assert.throws(() => readBoardFile(zipSync({ 'x.csv': positions }), name), /Edge.Cuts/);
+  assert.throws(() => readBoardFile(zipSync({ 'x.csv': positions, 'y.csv': positions }), name), /one top-side/);
+  assert.throws(() => readBoardFile(zipSync({ 'x.csv': new Uint8Array(65537) }), name), /64 KiB/);
+  assert.throws(() => readBoardFile(positions, name), /ZIP/);
 });

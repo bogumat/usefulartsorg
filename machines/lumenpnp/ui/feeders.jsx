@@ -10,7 +10,9 @@ export function FeederControls({ model, view, select, redraw }) {
   const index = model.pickIndex;
   const { type, ref } = placements[index];
   const { slot, pitch } = lanes.find(lane => lane.type === type);
-  const travel = model.feedDistance(type) - pockets[index].offset - model.reels[type].skipped * pitch;
+  const t = model.teaching;
+  const travel = t ? Math.max(0, pitch + t.travel)
+    : model.feedDistance(type) - pockets[index].offset - model.reels[type].skipped * pitch;
   const disabled = model.registering || (pulse ? !model.canPick : model.locked);
   const inspect = () => {
     if (pulse) model.nextPick();
@@ -28,11 +30,11 @@ export function FeederControls({ model, view, select, redraw }) {
         {Object.entries(views).map(([name, label]) => <button key={name} aria-pressed={view === name}
           onClick={() => select(name)}>{label}</button>)}
       </div>
-      <button className="primary" disabled={disabled} onClick={inspect}
+      {!t && <button className="primary" disabled={disabled} onClick={inspect}
         title={!pulse ? model.locked ? 'Stop Practice first' : 'Use the eight powered feeders'
           : model.running ? 'Pause the job first' : 'Watch one pick and tape advance at 1×, then pause'}>
-        {pulse ? 'Next pick' : model.mounted === 'custom' ? 'Select CSV' : 'Select Pulse 12'}
-      </button>
+        {pulse ? 'Next pick' : model.mounted === 'custom' ? 'Select import' : 'Select Pulse 12'}
+      </button>}
     </div>
   </div>;
 }

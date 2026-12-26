@@ -283,7 +283,8 @@ When leaving a machine, the tab retains supported setup and workpiece data
 if session storage is available. The mill and lathe also retain the latest
 stock undo. The LumenPnP keeps a history for each built-in board and the
 current imported job, including its package and slot assignments. Remapping
-an unstarted job preserves registration and resets the feeder faults.
-Applying a registration clears the selected board's
-history. An interrupted job reopens paused with any held parts on the nozzles.
+an unstarted job preserves registration and resets pickup calibration and
+feeder faults. The tab also stores artwork, pickup variation and saved
+pickup points. Unfinished teaching and inspection exercises are temporary.
+Applying a registration clears the selected board's history. An interrupted job reopens paused with any held parts on the nozzles.
 D1 and P1P undo histories last only while the workshop is open.

@@ -8,6 +8,7 @@ import { driveRadius, peelRadius, reelRadius, lanes, pulsePlacements } from './p
 import { feederVisuals } from './feeder-visuals.js';
 import { customBoard } from './custom-board.js';
 import { transform } from './registration.js';
+import { observedSite } from './inspection.js';
 import { cameras } from './vision.js';
 
 const radians = degrees => degrees * Math.PI / 180;
@@ -101,23 +102,28 @@ export function bind(scene, model) {
       const held = model.boardId === id ? model.held.indexOf(index) : -1;
       const placed = index < count;
       const lane = lanes.find(l => l.type === site.type);
+      const error = model.pickupError(index, id);
       if (held !== -1) {
         const { shaft } = tips[held];
         if (part.parent !== shaft) shaft.add(part);
-        part.position.set(0, -lane.height * mm, 0);
-        part.rotation.y = 0;
+        const offset = model.teaching?.offset ?? model.board.pockets[index].calibrated;
+        part.position.set((error.x - (offset?.x ?? 0)) * mm, -lane.height * mm, ((offset?.y ?? 0) - error.y) * mm);
+        part.rotation.y = radians(error.angle);
       } else if (id !== 'practice' && !placed) {
         const { tape } = feeds.find(f => f.type === site.type);
         const reel = model.reels[site.type];
         const gap = reel.fault === 'empty' ? lane.pitch : 0;
         if (part.parent !== tape) tape.add(part);
-        part.position.set(.5 * mm, 0, (pocket.offset + gap) * mm);
-        part.rotation.y = 0;
+        part.position.set((.5 + error.x) * mm, 0, (pocket.offset + gap - error.y) * mm);
+        part.rotation.y = radians(error.angle);
       } else {
         if (part.parent !== base) base.add(part);
-        const p = placed ? transform(site, board, correction) : pocket;
-        part.position.set(worldX(p.x) * mm, height(placed ? boardZ : stripZ) * mm, worldZ(p.y) * mm);
-        part.rotation.y = placed ? radians(p.angle) : 0;
+        const scan = model.boardId === id && model.inspection;
+        const p = scan ? observedSite(scan, index) : placed ? transform(site, board, correction)
+          : { x: pocket.x + error.x, y: pocket.y + error.y, angle: error.angle };
+        if (!p) { part.visible = false; return; }
+        part.position.set(worldX(p.x) * mm, height(placed ? boardZ + (p.lift ?? 0) : stripZ) * mm, worldZ(p.y) * mm);
+        part.rotation.y = radians(p.angle);
       }
     });
   }
@@ -164,18 +170,18 @@ export function bind(scene, model) {
     }
     pickWindow.position.x = worldX(model.bank.pockets[model.pickIndex].x) * mm;
     feeds.forEach(({ type, pitch, tape, drive, reel, supply, upper, lower }, i) => {
-      showReel(i, pulse.visible ? undefined : model.bank.lanes[i], model.reels[type].loaded !== type);
-      const distance = model.feedDistance(type);
+      const distance = model.feedDistance(type) + (model.teaching?.type === type ? model.teaching.travel : 0);
       tape.position.z = -(distance - model.reels[type].skipped * pitch) * mm;
       supply.position.z = -(distance % pitch) * mm;
       drive.rotation.x = -distance / driveRadius;
       reel.rotation.x = -distance / reelRadius;
+      showReel(i, pulse.visible ? undefined : model.bank.lanes[i], model.reels[type].loaded !== type, model.teaching);
       upper.rotation.x = -distance / peelRadius;
       lower.rotation.x = distance / peelRadius;
       const bad = model.fault?.type === type;
       leds['Feed ' + i + ' LEDs'].emissive.setHex(bad ? 0xff3820 : model.feeding === type ? 0x32ffb1 : 0);
     });
-    leds['Top LEDs'].emissive.setHex(model.registering || model.action === 'locate' ? 0xfff4cf : 0);
+    leds['Top LEDs'].emissive.setHex(model.manual || model.action === 'locate' ? 0xfff4cf : 0);
     leds['Bottom LEDs'].emissive.setHex(model.action === 'align' ? 0xfff4cf : 0);
     scene.updateMatrixWorld(true);
   }

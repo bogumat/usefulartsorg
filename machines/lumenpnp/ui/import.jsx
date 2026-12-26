@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react';
-import { importRows, maxFileSize, parsePlacements } from '../simulation/import.js';
+import { importRows } from '../simulation/import.js';
+import { checkFile, readBoardFile } from '../simulation/board-file.js';
+import pulseProject from '../hardware/pulse-12/archive.json?zip';
 import { FeederMap } from './feeder-map.jsx';
 
 // Two resistor values and two ceramic capacitor values use separate reels.
@@ -32,8 +34,8 @@ export function ImportJob({ model, redraw, select }) {
     setError('');
     setBusy(true);
     try {
-      if (file.size > maxFileSize) throw Error('Choose a CSV up to 64 KiB.');
-      setDraft({ name: file.name, rows: parsePlacements(await file.text()) });
+      checkFile(file.name, file.size);
+      setDraft(readBoardFile(new Uint8Array(await file.arrayBuffer()), file.name));
     } catch (e) {
       setError(e.message);
     } finally {
@@ -42,7 +44,7 @@ export function ImportJob({ model, redraw, select }) {
   }
   function edit() {
     setError('');
-    setDraft({ name: model.imported.name, rows: importRows(model.imported), editing: true });
+    setDraft({ name: model.imported.name, rows: importRows(model.imported), artwork: model.imported.artwork, editing: true });
   }
   function load(job) {
     if (draft.editing) model.remapImport(job);
@@ -53,13 +55,18 @@ export function ImportJob({ model, redraw, select }) {
   }
 
   return <div className="pnp-import">
-    <input hidden ref={picker} type="file" accept=".csv,text/csv" aria-label="Placement CSV"
+    <input hidden ref={picker} type="file" accept=".csv,.zip,text/csv,application/zip" aria-label="Placement CSV or board ZIP"
       disabled={disabled} onChange={read}/>
     <div className="row">
       <button disabled={disabled} onClick={() => picker.current.click()}
-        title="KiCad placement CSV · top side · millimetres">Upload CSV</button>
-      <a href={'data:text/csv;charset=utf-8,' + encodeURIComponent(example)} download="lumenpnp-sample.csv">Example CSV ↓</a>
-      <small>Top · mm</small>
+        title="Top-side placements in mm, alone or zipped with Gerber artwork">Upload CSV or ZIP</button>
+      <span className="pnp-examples">
+        Examples
+        <a aria-label="Example CSV" href={'data:text/csv;charset=utf-8,' + encodeURIComponent(example)}
+          download="lumenpnp-sample.csv" title="12 example placements">CSV ↓</a>
+        <a aria-label="Example ZIP" href={new URL(pulseProject, import.meta.url).href} download="pulse-12.zip"
+          title="Pulse 12 with placements, Gerbers and drill file">ZIP ↓</a>
+      </span>
     </div>
     {model.boardId === 'custom' && <button disabled={disabled} onClick={edit}>
       {model.canRemap ? 'Edit feeder assignments' : 'View feeder assignments'}

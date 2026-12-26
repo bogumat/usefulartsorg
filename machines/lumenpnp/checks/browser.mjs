@@ -216,7 +216,7 @@ export async function files({ page, button, state, speed }) {
   const [example] = await Promise.all([
     page.waitForEvent('download'), page.getByRole('link', { name: /Example CSV/ }).click(),
   ]);
-  const [picker] = await Promise.all([page.waitForEvent('filechooser'), button('Upload CSV').click()]);
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'), button('Upload CSV or ZIP').click()]);
   await picker.setFiles({
     name: example.suggestedFilename(), mimeType: 'text/csv', buffer: await readFile(await example.path()),
   });
@@ -251,6 +251,7 @@ export async function files({ page, button, state, speed }) {
   assert.equal(await feeder('C2').inputValue(), 'r1m');
   assert.equal(await feeder('R4').inputValue(), 'r680k');
   await button('Save assignments').click();
+  await button('Pickup variation').click();
   await speed.press('End');
   await page.locator('.pnp-reels summary').click();
   await page.getByLabel('Feeder slot', { exact: true }).selectOption('ic');
@@ -264,6 +265,10 @@ export async function files({ page, button, state, speed }) {
   await button('Resume').waitFor();
   assert.equal(await page.getByLabel('N1 part').innerText(), 'U1');
   assert.equal(await stock.textContent(), '11 left');
+  await button('Up camera').click();
+  await button('Next alignment').click();
+  await page.locator('.pnp-alignment').filter({ hasText: 'Aligned' }).waitFor();
+  assert.match(await page.getByLabel('Pickup alignment').textContent(), /Correction/);
   await button('Resume').click();
   await state('complete');
   assert.equal(await page.locator('[data-part="placed"]').count(), 12);
@@ -272,16 +277,43 @@ export async function files({ page, button, state, speed }) {
   assert.ok(await feeder('C2').isDisabled());
   await button('Done').click();
 
+  await button('Inspect board').click();
+  await button('Practice defects').click();
+  await button('Rework U1').click();
+  await page.getByLabel('Inspection result').filter({ hasText: 'Reworked · Pass' }).waitFor();
+  await button('Finish').click();
+  assert.equal(await stock.textContent(), '0 left', 'practice repairs leave the assembly intact');
+
   await button('Pulse 12').click();
   const [project] = await Promise.all([
     page.waitForEvent('download'), page.getByRole('link', { name: /Download KiCad ZIP/ }).click(),
   ]);
   assert.equal(project.suggestedFilename(), 'pulse-12.zip');
-  const files = unzipSync(await readFile(await project.path()));
+  const bytes = await readFile(await project.path());
+  const files = unzipSync(bytes);
   for (const name of ['pulse-12.kicad_pro', 'pulse-12.kicad_sch', 'pulse-12.kicad_pcb', 'pulse-12-top.csv', 'BOM.csv']) {
     const source = await readFile(new URL('../hardware/pulse-12/' + name, import.meta.url));
     assert.deepEqual(Buffer.from(files['pulse-12/' + name]), source);
   }
+
+  // Round-trip the actual project, including plots and a separate BOM.
+  await page.getByLabel('Placement CSV or board ZIP').setInputFiles({
+    name: project.suggestedFilename(), mimeType: 'application/zip', buffer: bytes,
+  });
+  await page.locator('.pnp-layers').filter({ hasText: '26 drills' }).waitFor();
+  await button('Load board').click();
+  assert.equal(await stock.textContent(), '42 left');
+  await button('Teach feeder').click();
+  await page.getByLabel('Reel to mount').selectOption('ic');
+  for (const step of ['Mount reel', 'Thread tape', 'Advance to pocket', 'Teach pickup']) await button(step).click();
+  const aim = page.locator('.pnp-teach-target');
+  const { width, height } = await aim.boundingBox();
+  // U1 is 1.75 mm tall on the 20 mm tape plane. The lens is 32.25 mm above it.
+  const scale = Math.min(width, height) / (32.25 * .9 / 2);
+  await aim.click({ position: { x: width / 2 + 1.15 * scale, y: height / 2 + .7 * scale } });
+  for (const step of ['Test pick', 'Return part', 'Save pickup']) await button(step).click();
+  await page.getByText('1 taught', { exact: true }).waitFor();
+  assert.equal(await stock.textContent(), '42 left', 'test pick returned U1 to the tape');
 }
 
 export async function firefox(ctx) {

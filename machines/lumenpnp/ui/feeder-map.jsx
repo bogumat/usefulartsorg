@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { drawArtwork } from '../simulation/artwork-render.js';
 import { Modal } from '../../../website/components/modal.jsx';
 import { assignFeeder, autoAssign, compatibleLanes, feederGroups, feederLimit, importJob } from '../simulation/import.js';
 import { lanes, nozzleAngle, packages, pulseBoard, pulseFiducials } from '../simulation/pulse.js';
@@ -8,23 +9,35 @@ const slotFor = type => lanes.find(l => l.type === type);
 
 // Keep showing the board while the user resolves an unknown package or
 // a missing feeder. A cross marks a placement without a package yet.
-function Preview({ rows, mapping, selected, focus }) {
+function Preview({ rows, mapping, selected, focus, artwork }) {
+  const image = useMemo(() => {
+    if (!artwork) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.ceil(artwork.width * 10);
+    canvas.height = Math.ceil(artwork.height * 10);
+    drawArtwork(artwork, canvas);
+    return canvas.toDataURL();
+  }, [artwork]);
   const middle = key => {
     const coords = rows.map(p => p[key]);
     return (Math.min(...coords) + Math.max(...coords)) / 2;
   };
-  const x = middle('x'), y = middle('y');
-  return <svg viewBox="-45 -37 90 74" role="img" aria-label="Placement preview · top side">
-    <rect x="-44.8" y="-36.8" width="89.6" height="73.6" rx="2" className="pnp-mask"/>
-    {pulseFiducials.map((p, i) => <circle key={i} cx={p.x - pulseBoard.x} cy={pulseBoard.y - p.y} r="1.15"/>)}
+  const x = artwork ? pulseBoard.x - artwork.offsetX : middle('x');
+  const y = artwork ? pulseBoard.y - artwork.offsetY : middle('y');
+  const { width, height } = artwork ?? { width: pulseBoard.width, height: pulseBoard.depth };
+  return <svg viewBox={[-width / 2, -height / 2, width, height].join(' ')} role="img" aria-label="Placement preview · top side">
+    {image ? <image href={image} x={-width / 2} y={-height / 2} width={width} height={height}/> : <>
+      <rect x="-44.8" y="-36.8" width="89.6" height="73.6" rx="2" className="pnp-mask"/>
+      {pulseFiducials.map((p, i) => <circle key={i} cx={p.x - pulseBoard.x} cy={pulseBoard.y - p.y} r="1.15"/>)}
+    </>}
     {rows.map(p => {
       const { type, kind } = mapping[p.group];
       const part = slotFor(kind);
       const slot = slotFor(type)?.slot;
       // Leave dense rows visible when there is no room for a reference.
-      const showRef = p.ref.length <= 4 && Math.abs(p.x - x) < 39 && y - p.y < 29 &&
+      const showRef = !artwork && p.ref.length <= 4 && Math.abs(p.x - x) < 39 && y - p.y < 29 &&
         !rows.some(q => q !== p && Math.abs(p.x - q.x) < 10 && Math.abs(p.y - 6 - q.y) < 6);
-      return <g key={p.ref} data-selected={selected === p.group} data-ready={!!type}
+      return <g key={p.ref} opacity={artwork && type && selected !== p.group ? .35 : 1} data-selected={selected === p.group} data-ready={!!type}
         onClick={() => focus(p.group)} transform={'translate(' + (p.x - x) + ' ' + (y - p.y) + ')'}>
         <title>{p.ref} · {nameOf(p)} · {slot ? 'Slot ' + slot : 'Unassigned'}</title>
         {part ? <rect x={-part.length / 2} y={-part.depth / 2} width={part.length} height={part.depth}
@@ -67,7 +80,7 @@ function Assignment({ item, mapping, occupants, active, focus, change, readOnly 
   </div>;
 }
 
-export function FeederMap({ name, rows, editing, replacing, readOnly, load, close }) {
+export function FeederMap({ name, rows, artwork, editing, replacing, readOnly, load, close }) {
   const groups = feederGroups(rows);
   const [mapping, setMapping] = useState(() => editing
     ? Object.fromEntries(rows.map(p => [p.group, { type: p.type, kind: p.kind }])) : autoAssign(groups));
@@ -92,7 +105,7 @@ export function FeederMap({ name, rows, editing, replacing, readOnly, load, clos
     problem = free ? 'Choose slot ' + free.slot + ' for ' + part.ref + ' or use Auto-assign.'
       : 'No free ' + choices[0].width + ' mm slot for ' + part.ref + '. Split the CSV into smaller jobs.';
   } else {
-    try { job = importJob(rows, mapping, name); }
+    try { job = importJob(rows, mapping, name, artwork); }
     catch (e) { problem = e.message; }
   }
 
@@ -122,14 +135,17 @@ export function FeederMap({ name, rows, editing, replacing, readOnly, load, clos
         </div>
         <div className="pnp-layout-detail">
           <div className="pnp-diagram">
-            <Preview {...{ rows, mapping, selected, focus }}/>
-            <small>90 × 74 mm · Top</small>
+            <Preview {...{ rows, mapping, selected, focus, artwork }}/>
+            <small>{artwork ? 'Gerbers · ' + +artwork.width.toFixed(2) + ' × ' + +artwork.height.toFixed(2) + ' mm'
+              : '90 × 74 mm · Top'}</small>
           </div>
           <div className="pnp-selected">
             <strong>{nameOf(current)} · {current.refs.join(', ')}</strong>
             <span>{current.footprint}</span>
             {lane ? <span>Slot {lane.slot} · {lane.width} mm tape · {lane.pitch} mm pitch</span>
               : <span>Unassigned</span>}
+            {artwork && <span className="pnp-layers">{artwork.layers.join(' · ')}
+              {artwork.fallback && ' · Fixture fiducials'}</span>}
           </div>
         </div>
       </div>
@@ -154,7 +170,7 @@ export function FeederMap({ name, rows, editing, replacing, readOnly, load, clos
       {problem || error ? <span role="alert">{problem || error}</span>
         : <span>{readOnly ? 'Assignments are fixed once assembly starts.'
           : editing ? 'Saving keeps registration and clears simulated faults.'
-          : replacing ? 'Loading replaces the previous CSV job and its history.' : 'All parts assigned'}</span>}
+          : replacing ? 'Loading replaces the previous import and its history.' : 'All parts assigned'}</span>}
       <button onClick={close}>{readOnly ? 'Done' : 'Cancel'}</button>
       {!readOnly && <button className="primary" disabled={!job} onClick={apply}>
         {editing ? 'Save assignments' : 'Load board'}

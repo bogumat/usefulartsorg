@@ -3,6 +3,7 @@ import {
   BoxGeometry, CanvasTexture, CylinderGeometry, Group, Mesh, MeshStandardMaterial,
   PlaneGeometry, SRGBColorSpace, mergeGeometries,
 } from '../../../engine/rendering/three.js';
+import { artworkGeometry, drawArtwork } from './artwork-render.js';
 import { lanes, pulseBoard, pulseFiducials, pulsePlacements } from './pulse.js';
 
 const { width, depth } = pulseBoard;
@@ -30,9 +31,9 @@ function footprint(p) {
   return { ...p, x, z, angle, w, d, rx: w * c + d * s, rz: w * s + d * c };
 }
 
-function discs(radius) {
-  return marks.map(({ x, z }) =>
-    new CylinderGeometry(radius, radius, .07, 32).translate(x, -.035, z));
+function discs(radius, points = marks, thickness = .07) {
+  return points.map(({ x, z }) =>
+    new CylinderGeometry(radius, radius, thickness, 32).translate(x, -thickness / 2, z));
 }
 
 function combine(pieces) {
@@ -58,14 +59,23 @@ function plating(sites) {
   return combine(pieces);
 }
 
-function silkscreen(name, sites) {
+function surface(job, sites) {
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
   const resolution = 22;
-  canvas.width = width * resolution;
-  canvas.height = depth * resolution;
+  canvas.width = Math.round((job.artwork?.width ?? width) * resolution);
+  canvas.height = Math.round((job.artwork?.height ?? depth) * resolution);
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
+  if (job.artwork) drawArtwork(job.artwork, canvas);
+  else silkscreen(ctx, resolution, job.name, sites);
+  const map = new CanvasTexture(canvas);
+  map.colorSpace = SRGBColorSpace;
+  map.anisotropy = 4;
+  return map;
+}
+
+function silkscreen(ctx, resolution, name, sites) {
   ctx.scale(resolution, resolution);
   ctx.translate(width / 2, depth / 2);
   ctx.fillStyle = mask;
@@ -112,10 +122,6 @@ function silkscreen(name, sites) {
   ctx.fillStyle = '#9af6e5';
   label(name.replace(/\.csv$/i, ''), 2.6, 0, -32.5);
   label('USEFUL ARTS', 1.7, 0, 33);
-  const map = new CanvasTexture(canvas);
-  map.colorSpace = SRGBColorSpace;
-  map.anisotropy = 4;
-  return map;
 }
 
 export function customBoard(node, job) {
@@ -138,21 +144,32 @@ export function customBoard(node, job) {
   }
 
   const sites = job.placements.map(footprint);
-  const map = silkscreen(job.name, sites);
+  const { artwork } = job;
+  const map = surface(job, sites);
   const layers = [];
-  function layer(geometry, name, color, metalness, roughness, y, map = null) {
+  function layer(geometry, name, color, metalness, roughness, y, map = null, side = null) {
     const material = new MeshStandardMaterial({ name, color, metalness, roughness, map });
-    const mesh = new Mesh(geometry, material);
+    const mesh = new Mesh(geometry, side ? [material, side] : material);
     mesh.position.y = y * mm;
     mesh.receiveShadow = mesh.castShadow = true;
     board.add(mesh);
     layers.push(mesh);
   }
-  layer(new BoxGeometry(width * mm, 1.6 * mm, depth * mm), 'Laminate', 0xbd9e69, .08, .55, -.88);
-  layer(new PlaneGeometry(width * mm, depth * mm).rotateX(-Math.PI / 2),
-    'Violet solder mask', map ? 0xffffff : mask, .19, .36, -.06, map);
-  layer(combine(discs(1.68)), 'Fiducial surrounds', 0x101116, .04, .68, -.03);
-  layer(plating(sites), 'ENIG pads', 0xf6ba43, .55, .34, 0);
+  if (artwork) {
+    const side = new MeshStandardMaterial({ name: 'Laminate', color: 0xbd9e69, metalness: .08, roughness: .55 });
+    layer(artworkGeometry(artwork), 'Gerber artwork', map ? 0xffffff : 0x085443, .19, .36, 0, map, side);
+    if (artwork.fallback) {
+      const tabs = artwork.fiducials.map(local);
+      layer(combine(discs(2.35, tabs, 1.55)), 'Fixture markers', 0x14151a, .04, .68, -.03);
+      layer(combine(discs(.58, tabs)), 'Marker centres', 0xf6ba43, .55, .34, 0);
+    }
+  } else {
+    layer(new BoxGeometry(width * mm, 1.6 * mm, depth * mm), 'Laminate', 0xbd9e69, .08, .55, -.88);
+    layer(new PlaneGeometry(width * mm, depth * mm).rotateX(-Math.PI / 2),
+      'Violet solder mask', map ? 0xffffff : mask, .19, .36, -.06, map);
+    layer(combine(discs(1.68)), 'Fiducial surrounds', 0x101116, .04, .68, -.03);
+    layer(plating(sites), 'ENIG pads', 0xf6ba43, .55, .34, 0);
+  }
 
   const parts = job.placements.map(({ kind, ref }) => {
     const source = pulsePlacements.find(p => p.type === kind);
@@ -174,7 +191,7 @@ export function customBoard(node, job) {
     map?.dispose();
     for (const mesh of layers) {
       mesh.geometry.dispose();
-      mesh.material.dispose();
+      for (const material of [mesh.material].flat()) material.dispose();
     }
   }
   return { board, parts, dispose };

@@ -1,6 +1,9 @@
 import { useLayoutEffect, useRef } from 'react';
 import { centredFiducial, centredPart, downHeight, fieldAt, lensHeight } from '../simulation/vision.js';
 import { RegistrationTarget } from './registration.jsx';
+import { AlignmentOverlay, AlignmentReadout, AlignmentSetup } from './alignment.jsx';
+import { InspectionTarget } from './inspection.jsx';
+import { TeachingTarget } from './teaching.jsx';
 import { Insets } from './insets.jsx';
 import { boardZ, height, travelZ } from '../simulation/layout.js';
 import { FeederControls, isFeederView } from './feeders.jsx';
@@ -14,10 +17,7 @@ function Reticle({ down, part, fiducial, zoom, small }) {
   return <svg viewBox="-50 -50 100 100" aria-hidden="true" fill="none">
     <path d="M-49 0h12 M49 0h-12 M0 -49v12 M0 49v-12 M-1.5 0h3 M0 -1.5v3" stroke="currentColor" strokeWidth={small ? .8 : .21}/>
     {down && !!fiducial && <circle r={2.4 * scale} stroke="currentColor" strokeWidth={small ? .8 : .32}/>}
-    {!down && part && <rect transform={'rotate(' + part.angle + ')'}
-      x={-part.lane.length * scale / 2} width={part.lane.length * scale}
-      y={-part.lane.depth * scale / 2} height={part.lane.depth * scale}
-      stroke="#ff5147" strokeWidth={small ? .9 : .36}/>}
+    {!down && part && <AlignmentOverlay {...{ part, scale, small }}/>}
   </svg>;
 }
 
@@ -26,6 +26,7 @@ function Feed({ down, model, part, fiducial }) {
   const target = down ? (fiducial ? 'F' + fiducial : '') : part?.part.ref;
   return <>
     <Reticle {...{ down, part, fiducial, zoom }} small/>
+    {!down && part?.alignment && <AlignmentReadout alignment={part.alignment} small/>}
     <span className="pnp-caption">
       <b>{down ? 'Down' : 'Up'}</b>
       {down && <span className="pnp-location">X{model.x.toFixed(1)} Y{model.y.toFixed(1)}</span>}
@@ -45,7 +46,9 @@ function Lens({ down, model, part, fiducial, redraw, back }) {
   let target, detail;
   if (down) {
     target = 'X ' + model.x.toFixed(2) + ' · Y ' + model.y.toFixed(2);
-    detail = fiducial ? model.board.label + ' · Fiducial ' + fiducial + ' of ' + model.board.fiducials.length
+    if (model.teaching?.stage === 'teach') {
+      detail = 'Slot ' + model.teaching.lane.slot + ' · Tap the centre of ' + model.teaching.ref;
+    } else if (!model.manual) detail = fiducial ? model.board.label + ' · Fiducial ' + fiducial + ' of ' + model.board.fiducials.length
       : canStep && 'Next fiducial centres a board marker';
   } else {
     target = part ? 'N' + (part.tip + 1) + ' · ' + part.part.ref + ' · ' + Math.round(part.angle) + '°'
@@ -68,16 +71,20 @@ function Lens({ down, model, part, fiducial, redraw, back }) {
       <Reticle {...{ down, part, fiducial, zoom }}/>
       <div className="pnp-feed-title">{name} <span>· Live</span></div>
       <output aria-label="Camera target">{target}</output>
-      {detail && <div className="pnp-footprint">{detail}</div>}
+      {!down && part?.alignment ? <AlignmentReadout alignment={part.alignment}/>
+        : detail && <div className="pnp-footprint">{detail}</div>}
     </div>
     {down && model.registering && <RegistrationTarget {...{ model, redraw }}/>}
+    {down && model.teaching?.stage === 'teach' && <TeachingTarget {...{ model, redraw }}/>}
+    {down && model.inspection && <InspectionTarget model={model}/>}
     <div className="row pnp-below pnp-lens-controls">
       <button onClick={back}>Back</button>
       <div className="rocker" role="group" aria-label="Lens magnification">
         {[1, 2, 4].map(value => <button key={value} aria-pressed={zoom === value}
           onClick={() => magnify(value)}>{value}×</button>)}
       </div>
-      {!model.registering && <button className="primary" disabled={!canStep} title={model.running ? 'Pause the job first' : undefined}
+      {!down && <AlignmentSetup {...{ model, redraw }} lens/>}
+      {!model.manual && <button className="primary" disabled={!canStep} title={model.running ? 'Pause the job first' : undefined}
         onClick={advance}>{down ? 'Next fiducial' : 'Next alignment'}</button>}
     </div>
   </>;

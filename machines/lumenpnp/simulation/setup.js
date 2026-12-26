@@ -1,6 +1,7 @@
 import { boards } from './boards.js';
 import { lanes, nozzleAngle, packages, pickY } from './pulse.js';
 import { defaultRegistration, transform, validRegistration } from './registration.js';
+import { validPickup } from './teaching.js';
 import { validateImport } from './import.js';
 
 /** @typedef {ReturnType<typeof emptySetup>['reels']} Reels */
@@ -28,7 +29,8 @@ export function importedBoard(job) {
     return { ...profile, type: lane.type, slot: lane.slot, x: lane.x,
       kind, value, code, label: code + ' · ' + packages[kind] };
   });
-  return { ...boards.pulse, id: 'custom', label: job.name, placements: job.placements, pockets, lanes: assigned };
+  return { ...boards.pulse, id: 'custom', label: job.name, placements: job.placements, pockets, lanes: assigned,
+    fiducials: job.artwork?.fiducials ?? boards.pulse.fiducials };
 }
 
 // A change of substitute can change the nozzle angle. Compare both layouts
@@ -48,12 +50,19 @@ function newReels() {
 }
 
 export function emptySetup() {
-  return { registration: defaultRegistration(), reels: newReels() };
+  return { registration: defaultRegistration(), reels: newReels(), pickups: {} };
 }
 
 // Use a rigid transform for placement coordinates. A registration never
 // changes the locations of the camera, feeder pockets or gantry limits.
-export function correctedBoard(board, { correction }) {
+export function correctedBoard(board, { correction }, pickups = {}) {
+  if (Object.keys(pickups).length) {
+    const pockets = board.pockets.map((pocket, i) => {
+      const calibrated = pickups[board.placements[i].type];
+      return calibrated ? { ...pocket, x: pocket.x + calibrated.x, y: pocket.y + calibrated.y, calibrated } : pocket;
+    });
+    board = { ...board, pockets };
+  }
   if (!correction.x && !correction.y && !correction.angle) return board;
   const correct = p => transform(p, board.board, correction);
   return { ...board, fiducials: board.fiducials.map(correct), placements: board.placements.map(correct) };
@@ -77,7 +86,12 @@ function readReels(saved, available) {
 
 function readSetup(saved, available) {
   if (!validRegistration(saved?.registration)) throw Error('Invalid LumenPnP registration');
-  return { registration: structuredClone(saved.registration), reels: readReels(saved.reels, available) };
+  const pickups = {};
+  for (const [type, offset] of Object.entries(saved.pickups ?? {})) {
+    if (!available.some(l => l.type === type) || !validPickup(offset)) throw Error('Invalid LumenPnP pickup position');
+    pickups[type] = { x: offset.x, y: offset.y };
+  }
+  return { registration: structuredClone(saved.registration), reels: readReels(saved.reels, available), pickups };
 }
 
 // Both earlier boards parked after R12. The illustrative one also had

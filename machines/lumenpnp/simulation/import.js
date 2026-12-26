@@ -1,4 +1,5 @@
 import { lanes, nozzleAngle, packages, packageType, pulseBoard, pulseFiducials, pulsePlacements } from './pulse.js';
+import { artworkContains, validateArtwork } from './artwork.js';
 import { autoAssign, compatibleLanes, feederGroups, feederLimit, groupKey } from './assignments.js';
 
 export { assignFeeder, autoAssign, compatibleLanes, feederGroups, feederLimit, groupKey } from './assignments.js';
@@ -99,21 +100,22 @@ export function parsePlacements(text) {
 export function importRows(job) {
   return job.placements.map(p => ({
     ...p, group: groupKey(p), suggested: suggest(p),
+    x: p.x - (job.artwork?.offsetX ?? 0), y: p.y - (job.artwork?.offsetY ?? 0),
     angle: (p.angle - nozzleAngle(p.kind, 0)) % 360,
   }));
 }
 
 // A placement file has no board outline. Preserve the original spacing and
 // centre the placement origins on the fixture, without scaling or mirroring.
-export function importJob(rows, mapping = {}, name = 'Placements.csv') {
+export function importJob(rows, mapping = {}, name = 'Placements.csv', artwork = undefined) {
   checkCount(rows);
   function offset(key) {
     const values = rows.map(p => p[key]);
     return pulseBoard[key] - (Math.min(...values) + Math.max(...values)) / 2;
   }
-  const dx = offset('x'), dy = offset('y');
+  const dx = artwork?.offsetX ?? offset('x'), dy = artwork?.offsetY ?? offset('y');
   const automatic = autoAssign(feederGroups(rows));
-  return validateImport({ name, placements: rows.map(p => {
+  return validateImport({ name, artwork, placements: rows.map(p => {
     const choice = mapping[p.group] ?? automatic[p.group];
     const { type, kind } = typeof choice === 'string'
       ? { type: choice, kind: p.suggested || packageType(choice) } : choice;
@@ -123,7 +125,7 @@ export function importJob(rows, mapping = {}, name = 'Placements.csv') {
 
 // Project both package rectangles onto the axes of each one. Testing all
 // four directions allows close neighbours at arbitrary rotations.
-function checkFit(part, lane, others) {
+function checkFit(part, lane, others, artwork) {
   const a = part.angle * Math.PI / 180;
   const u = [Math.cos(a), Math.sin(a)], v = [-u[1], u[0]];
   const dot = ([x, y], [dx, dy]) => x * dx + y * dy;
@@ -133,7 +135,18 @@ function checkFit(part, lane, others) {
     throw Error(part.ref + ' extends beyond the 90 × 74 mm fixture. Check the export units.');
   }
   const delta = p => [p.x - part.x, p.y - part.y];
-  for (const point of pulseFiducials) {
+  if (artwork) {
+    // Keep the plot origin. Recentering a sparse set of placements would
+    // move every part away from the pads on the actual board.
+    const inside = (x, y) => artworkContains(artwork, {
+      x: part.x + u[0] * x + v[0] * y, y: part.y + u[1] * x + v[1] * y,
+    });
+    const w = lane.length / 2, h = lane.depth / 2;
+    if (![0, w, -w].every(x => [0, h, -h].every(y => inside(x, y)))) {
+      throw Error(part.ref + ' crosses the board edge or a cutout. Export the CSV and plots with the same origin.');
+    }
+  }
+  for (const point of artwork?.fiducials ?? pulseFiducials) {
     const gap = axis => Math.max(0, Math.abs(dot(delta(point), axis)) - radius(axis));
     if (Math.hypot(gap(u), gap(v)) < 1.7) throw Error(part.ref + ' covers a fiducial.');
   }
@@ -149,7 +162,8 @@ function checkFit(part, lane, others) {
 // Apply exactly the same checks when restoring a saved job as when importing.
 export function validateImport(job) {
   checkCount(job?.placements);
-  if (!validText(job.name) || !job.name.trim()) throw Error('Check the CSV file name.');
+  if (!validText(job.name) || !job.name.trim()) throw Error('Check the board file name.');
+  const artwork = job.artwork == null ? undefined : validateArtwork(job.artwork);
   const refs = new Set(), slots = new Map(), groups = new Map(), others = [];
   const placements = job.placements.map(p => {
     checkPart(p, refs);
@@ -177,8 +191,8 @@ export function validateImport(job) {
     if (count > limit) throw Error('Slot ' + lane.slot + ' holds up to ' + limit + ' parts per job.');
     slots.set(type, { group, kind, count });
     groups.set(group, type);
-    checkFit(p, profile, others);
+    checkFit(p, profile, others, artwork);
     return { ref, value, footprint, x, y, angle, type, kind };
   });
-  return { name: job.name, placements };
+  return artwork ? { name: job.name, placements, artwork } : { name: job.name, placements };
 }

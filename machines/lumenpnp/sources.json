@@ -61,7 +61,7 @@
     {
       "title": "Opulo feeder pick position",
       "url": "https://docs.opulo.io/feeders/7-setting-pick-position/setting-pick-position/",
-      "basis": "Each feeder has a fixed pickup point. The model assumes pre-aligned windows with common pocket floor height and ideal post-pick indexing."
+      "basis": "The camera locates the pickup point in each feeder. The simulator uses a 0.15 mm teaching tolerance, common pocket floor height, ideal indexing and a reversible test pickup."
     },
     {
       "title": "Opulo reel holder",
@@ -85,11 +85,16 @@
     {
       "title": "KiCad CLI position file export",
       "url": "https://docs.kicad.org/master/en/cli/cli.html",
-      "basis": "Front-side SMT positions in millimetres for the OpenPnP placement file and matching Pulse 12 CSV. The 12-part sample in ui/import.jsx is an original workshop exercise."
+      "basis": "Front-side SMT positions, Gerbers and Excellon drill hits exported from the Pulse 12 KiCad 10.0.8 project using the same auxiliary origin. The 12-part sample in ui/import.jsx is an original workshop exercise."
     },
     {
       "title": "Imported board and setup exercises",
-      "basis": "User-supplied placement coordinates and angles are centred on the Pulse fixture. simulation/custom-board.js generates a violet mask, silkscreen, pads and fiducials using the workshop's own package geometry. The outline, feeder limits, registration tolerances and fault scenarios are simulation choices."
+      "basis": "CSV-only imports use generated violet boards. The optional Gerber and drill reader uses the supplied outline and front artwork with an illustrative green finish. Surrogate fiducial tabs, reel limits, teaching movements, registration and inspection thresholds, defect poses and rework are simulation choices."
+    },
+    {
+      "title": "Opulo part identification pipeline",
+      "url": "https://docs.opulo.io/openpnp/v4/vision-pipeline-adjustment/5-part-identification-pipeline/",
+      "basis": "Bottom vision measures the position and rotation of a picked part. Carrier offsets are repeatable simulation inputs. Pickup and correction boxes and inspection use known part geometry."
     },
     {
       "title": "Opulo job validation",

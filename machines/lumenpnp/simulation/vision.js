@@ -14,10 +14,12 @@ export function centredPart(model) {
     if (index === null) continue;
     const dx = model.x + nozzles[tip].x - camera.x;
     const dy = model.y + nozzles[tip].y - camera.y;
-    if (Math.hypot(dx, dy) > .001) continue;
+    // While centring a part, its shaft intentionally leaves the optical axis.
+    const alignment = model.active === tip ? model.current?.alignment : undefined;
+    if (!alignment && Math.hypot(dx, dy) > .001) continue;
     const part = model.board.placements[index];
     const lane = model.board.lanes.find(l => l.type === part.type);
-    return { tip, part, lane, angle: model.angles[tip] };
+    return { tip, part, lane, angle: model.angles[tip] + (alignment?.measured.angle ?? 0), alignment };
   }
 }
 

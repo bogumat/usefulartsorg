@@ -41,7 +41,7 @@ const spec = {
     },
   },
   capabilities: {
-    sound: 'pnp', fileFormats: ['CSV'],
+    sound: 'pnp', fileFormats: ['CSV', 'ZIP'],
     workView: 'Work view', views: ['Nozzles', 'PCB', { name: 'Strip', when: m => m.boardId === 'practice' },
       'Feeders', 'Vision', 'Down camera', 'Up camera', 'Top'],
     configuration: {
@@ -53,7 +53,8 @@ const spec = {
     resetHint: 'Stop, return held parts to the tapes and reset the head. Keep both boards.',
     material: {
       hint: 'Replace the selected PCB and refill its feeders. Keep the other board.',
-      reason: m => m.locked ? 'Stop the job first' : m.placed ? '' : 'The board is already empty',
+      reason: m => m.manual ? 'Finish setup or inspection first' : m.locked ? 'Stop the job first'
+        : m.placed ? '' : 'The board is already empty',
       reset: m => m.resetMaterial(),
     },
   },

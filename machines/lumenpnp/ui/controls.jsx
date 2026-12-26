@@ -1,6 +1,10 @@
 import { ControlSection } from '../../../engine/ui/control-section.jsx';
 import { RunProgress } from '../../../engine/ui/time-lapse.jsx';
 import { NumberField } from '../../../website/components/axis.jsx';
+import { AlignmentSetup } from './alignment.jsx';
+import { Teaching, TeachingRun } from './teaching.jsx';
+import { Inspection, InspectionRun } from './inspection.jsx';
+import { beginInspection } from '../simulation/inspection.js';
 import { ImportJob } from './import.jsx';
 import { Registration } from './registration.jsx';
 import { Recovery } from './feeders.jsx';
@@ -56,11 +60,17 @@ function Tool({ model }) {
 }
 
 export function Controls(props) {
+  if (props.model.teaching) return <Teaching {...props}/>;
+  if (props.model.inspection) return <Inspection {...props}/>;
   return <>
     <Job {...props}/>
     <ControlSection title="Setup">
       <Registration key={props.model.boardId + props.model.nominal.label} {...props}/>
-      {!props.model.registering && <ImportJob {...props}/>}
+      {!props.model.registering && <>
+        <ImportJob {...props}/>
+        <Teaching {...props}/>
+        <AlignmentSetup {...props}/>
+      </>}
     </ControlSection>
     <Material {...props}/>
     <Tool {...props}/>
@@ -68,7 +78,9 @@ export function Controls(props) {
   </>;
 }
 
-export function Run({ model, redraw, select }) {
+export function Run({ model, redraw, select, view }) {
+  if (model.teaching) return <TeachingRun {...{ model, redraw, select, view }}/>;
+  if (model.inspection) return <InspectionRun {...{ model, redraw, select }}/>;
   if (model.fault?.progress === null) return <Recovery {...{ model, select, redraw }}/>;
   if (model.registering) return <div className="row">
     <button className="primary" onClick={() => select('Down camera')}>View marker</button>
@@ -84,6 +96,10 @@ export function Run({ model, redraw, select }) {
         model.toggleTest();
         if (model.testing) select('PCB');
       })}>{model.testing ? 'Stop test' : 'Run LED test'}</button>}
+      {model.complete && !model.testing && <button onClick={act(() => {
+        beginInspection(model);
+        select('Down camera');
+      })}>Inspect board</button>}
       {model.complete
         ? <button className="primary" onClick={act(() => model.resetMaterial())}>New board</button>
         : <>
@@ -104,16 +120,18 @@ export function Guide() {
     <p>To build Pulse 12, select it and choose Download KiCad ZIP below the board map. The project includes a schematic, PCB, parts list and placement files. After reflow, solder the power header or leads at J1. Two timers flash groups of six amber LEDs at different rates. This 5 V prototype has not been tested on hardware.</p>
     <p>After all 42 placements, choose Run LED test to connect J1 and watch the board blink at 1×. The LEDs follow the two nominal timer periods. Space pauses the preview. Stop test leaves the placements intact.</p>
     <p>Enable Machine sound in the top bar to hear travel, vacuum and feed strokes. Try Next pick at 1× to hear the sprocket clicks.</p>
-    <p>Use Setup to load a KiCad placement CSV from this device. Export top-side parts in millimetres. Select a value to highlight its placements. Choose a compatible slot on the rail to move or swap reels. Load board mounts the job on the left fixture. You can edit assignments before assembly.</p>
+    <p>Upload a top-side KiCad placement CSV in millimetres. For routed artwork, try the example ZIP or include the CSV, Edge.Cuts, front copper, mask, silkscreen and drills in a ZIP with a shared origin. Select a value to highlight its placements. Choose a compatible slot on the rail to move or swap reels. Load board mounts the job on the left fixture. You can edit assignments before assembly.</p>
+    <p>Teach feeder on an empty board lets you mount a reel, thread the tape and advance to the first pocket. Use the down camera to centre the pickup, test it and return the part before saving.</p>
     <p>Register board lets you shift or rotate an empty board. Mount it, centre the gold marker under the down camera by clicking it or nudging the axes, then record each point. F1 and F2 determine the correction. Check it at F3 before applying.</p>
     <p>In Material → Simulate a feeder fault, choose a slot, load a different reel or simulate a gap or missed pickup. The job pauses before a failed transfer. Inspect the pocket, then load the correct reel, advance the tape or retry the pick.</p>
     <p>Step runs one action and waits. The first three steps locate the board fiducials with the downward camera. The next two pick parts. Follow red N1 and blue N2 in Nozzles. Lowering one tip raises the other.</p>
     <p>PiP toggles both cameras. They start open on desktop and closed on phones. Drag a feed to move it or drag any corner to resize it. Double-click a corner to reset that feed.</p>
     <p>Select a feed to enlarge it, adjust its zoom, then choose Back to return to the machine. Each lens remembers its own zoom.</p>
     <p>Down camera travels with the head. Next fiducial stops over each board marker during the initial scan. X and Y measure the position of the lens in mm. The tips sit about 65 mm in front of it.</p>
-    <p>Up camera looks through the fixed lens on the left. Next alignment pauses with a part centred. The red rectangle shows its expected outline. Vision shows the same operation from the side.</p>
+    <p>Up camera looks through the fixed lens on the left. Next alignment pauses with a part centred. Enable Pickup variation before starting to see the original pickup in coral, the target in mint and the measured XY and angle corrections. Vision shows the operation from the side.</p>
     <p>For Pulse 12 choose Feeders, then Pick window. Next pick shows the descent, lift and tape advance at 1× and pauses. Watch the next pocket slide between the red pointers. Reels shows the same feed from the supply side. Bank shows all eight lanes.</p>
     <p>Choose PCB or select the diagram to inspect placements. Strip shows the stationary Practice tape. The material list counts down the parts for this board.</p>
+    <p>After assembly, Inspect board opens the down camera. Scan all checks every placement. Practice defects introduces missing, displaced, rotated or reversed parts. Choose Next issue and Rework to correct the selected part. Finish leaves the original job intact.</p>
     <p>Pause holds the job. Use Step to finish an action or Resume for continuous operation. Stop returns held parts to their pockets and keeps placements. Stop or finish the job before changing boards.</p>
     <p>When idle, drag the head, adjust the camera coordinates or jog in 10 mm steps. X increases to the right and Y towards the rear. Park moves the head clear of the boards.</p>
     <p>New board or Reset material replaces only the selected PCB and refills its feeders. Undo reverses the last run or material reset on that board. Returning to a saved job leaves it paused.</p>

@@ -62,6 +62,17 @@ the red box follows the centred package's nominal outline. The simulated
 perspective lens has a field of 18 mm across the shorter image dimension
 at 20 mm distance and 1×. Magnification and lighting are illustrative.
 
+### Watch a pickup correction
+
+Before starting, turn on **Setup → Pickup variation** or **Vary pickups**
+in the up camera. Choose **Next alignment**. Each part sits at a small,
+repeatable XY offset and angle in its pocket. The camera shows the original
+pickup in dashed coral and the target in mint. The shaft rotates the part
+and the head shifts by the negative of the rotated offset, first over the
+lens and then over the pad. The readings also appear in the up-camera inset.
+This exercise uses the simulated geometry for measurements. It illustrates
+[Opulo's bottom vision step](https://docs.opulo.io/openpnp/v4/vision-pipeline-adjustment/5-part-identification-pipeline/).
+
 ## Pulse 12
 
 The blue 90 × 74 mm board uses eight powered feeders on the front rail.
@@ -121,8 +132,8 @@ to advance one action at a time. At 1× the default run takes about 56 seconds.
 
 ## Import KiCad placements
 
-With the job stopped, download **Setup → Example CSV**, then choose
-**Upload CSV** and select the file. The example has 12 placements on a
+With the job stopped, download **Setup → Examples → CSV**, then choose
+**Upload CSV or ZIP** and select the file. The example has 12 placements on a
 violet board. Its two capacitor values and two resistor values each need
 separate reels.
 
@@ -133,7 +144,8 @@ separate reels.
    swaps. **Auto-assign** returns the reels to the suggested slots.
 3. Choose **Load board**, then **Feeders** to inspect the tape and reel
    labels. **Setup → Edit feeder assignments** lets you change slots before
-   assembly. Saving keeps the board registration and clears simulated faults.
+   assembly. Saving keeps registration and resets pickup calibration and
+   simulated faults for the new reel layout.
 4. Choose **Start**. After assembly, **View feeder assignments** shows
    which reel supplied each part. Select **Pulse 12** to bring back the blue
    board with its previous progress.
@@ -159,8 +171,56 @@ kicad-cli pcb export pos --side front --format csv --units mm --smd-only --exclu
   fiducials and avoid each other. The workshop generates pads and labels.
   The CSV supplies no board outline, traces or custom package geometry.
 
-The tab saves the loaded filename, placements and assignments locally.
-Loading another CSV replaces the previous imported job and its history.
+The tab saves the loaded filename, placements, artwork and assignments
+locally. Loading a new file replaces the previous imported job and its history.
+
+### Include Gerber artwork
+
+Download **Setup → Examples → ZIP** and choose **Upload CSV or ZIP**.
+The same archive is available under Pulse 12 as **Download KiCad ZIP**.
+The preview shows the real Pulse 12 front artwork in green. **Load board**
+mounts the routed board as an independent 42-part import. The LED circuit
+test belongs to the built-in blue board only.
+
+To try another KiCad project, put one top-side placement CSV, the **Edge.Cuts**
+and **F.Cu** plots in a ZIP. Include **F.Mask**, **F.Silkscreen** and decimal
+Excellon drill files to show openings, lettering and holes. Use one origin
+for every export. For example, run these commands in the board directory
+and zip the resulting `job` folder.
+
+```sh
+mkdir -p job
+kicad-cli pcb export pos --side front --format csv --units mm --smd-only --exclude-dnp --use-drill-file-origin -o job/top.csv board.kicad_pcb
+kicad-cli pcb export gerbers --use-drill-file-origin -l F.Cu,F.Mask,F.Silkscreen,Edge.Cuts -o job/ board.kicad_pcb
+kicad-cli pcb export drill --drill-origin plot -o job/ board.kicad_pcb
+```
+
+- The outline determines the centre. The importer keeps the original spacing,
+  orientation, routed cutouts and front-side coordinates. When three usable
+  fiducials are missing, the simulator adds separate registration tabs.
+- Use one closed board outline up to 90 × 74 mm, up to 512 round drill hits,
+  1 MiB of selected plots and an 8 MiB ZIP. The CSV and feeder limits above
+  still apply. The loader reads common absolute KiCad Gerbers, including
+  rounded rectangles. For unsupported aperture macros try exporting with
+  `--disable-aperture-macros`. Without a mask plot, flashed pads are exposed.
+- Only front artwork is rendered. Mask colour and finish are illustrative.
+  Check pad alignment in the preview before starting, especially if your
+  export combines files from different tools.
+
+## Load and teach a powered feeder
+
+1. Choose an empty Pulse 12 or imported board, then **Setup → Teach feeder**.
+   Choose a reel. **Mount reel** seats it on the stand and **Thread tape**
+   draws the leader into the feeder.
+2. Choose **Advance to pocket** to move one pitch, then **Teach pickup**.
+   Tap the part centre in the live down camera or jog in 0.05 mm steps.
+3. Within 0.15 mm, choose **Test pick**. The assigned nozzle lifts the
+   first part. Choose **Return part → Save pickup** to keep the full
+   inventory and reuse that point on every pick from this slot.
+
+Untaught slots use the normal preset. Pickup variation is suspended while
+teaching. A saved offset contributes to the error seen by the up camera.
+**Cancel** restores the reel and starting pose without changing the job.
 
 ## Register an empty board
 
@@ -194,6 +254,21 @@ retries the same pocket. To simulate a wrong reel, choose a different
 **Loaded reel** before starting. **Load correct reel** resolves the mismatch
 before pickup. **Restore slot** clears a flagged slot while stopped. These
 exercises also work with the powered feeders used by an imported board.
+
+## Inspect a completed board
+
+Choose **Inspect board** after the last placement. Stop the LED test first
+if it is active. **Scan all** moves the down camera to each component at
+1×. Select any reference in **Results** to revisit it. The dashed outline
+shows the expected package. On LEDs, the triangle points at the stripe.
+
+Turn on **Practice defects** to introduce a missing, displaced or rotated
+part and a reversed LED where the layout permits. Use **Next issue** and
+**Rework** to replace or reposition a flagged part and check it again.
+The simulated check compares the visible part with its mounted pad and
+flags centre errors over 0.30 mm or rotation errors over 5°. These values
+are illustrative. **Finish** discards the exercise. Inventory, placement
+history and the completed assembly remain intact.
 
 ## Running and resetting a job
 
@@ -304,10 +379,13 @@ The underside ground fill is covered by the simulated mask.
 drive the geometry and [job.js](simulation/job.js). The optical projection
 is in [vision.js](simulation/vision.js). [import.js](simulation/import.js)
 validates placements and [custom-board.js](simulation/custom-board.js)
-renders the imported layout. [registration.js](simulation/registration.js)
+renders the imported layout. [artwork.js](simulation/artwork.js) reads
+the plot layers. [teaching.js](simulation/teaching.js), [alignment.js](simulation/alignment.js)
+and [inspection.js](simulation/inspection.js) model pickup calibration,
+correction and final checks. [registration.js](simulation/registration.js)
 fits measured marks and [recovery.js](simulation/recovery.js) handles
 interrupted picks.
-Re-export the placement files, update the built-in pick sequence and
+Re-export the placement files and [front plots](hardware/pulse-12/README.md#artwork-for-the-simulator), update the built-in pick sequence and
 rebuild the assets after layout changes. Keep the PCB linked to its
 schematic and rerun the [board checks](hardware/pulse-12/README.md#regenerate-the-outputs). [Browser checks](checks/browser.mjs)
 are discovered by `npm run validate`.
