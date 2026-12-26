@@ -2,10 +2,15 @@
 // music even with the drive, tool and a few short impacts sounding together.
 const level = .00265;
 
-function whiteNoise(ctx) {
+// One immutable noise bed for all workshops on the same device.
+const beds = new WeakMap();
+export function whiteNoise(ctx) {
+  const existing = beds.get(ctx);
+  if (existing) return existing;
   const buffer = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate);
   const data = buffer.getChannelData(0);
   for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+  beds.set(ctx, buffer);
   return buffer;
 }
 
@@ -19,7 +24,7 @@ function voice(ctx, output, noise, now) {
     const source = ctx.createOscillator();
     source.connect(amp);
     source.start();
-    return { pitch: source.frequency, amp };
+    return { source, pitch: source.frequency, amp };
   }
   const source = ctx.createBufferSource();
   source.buffer = noise;
@@ -28,7 +33,7 @@ function voice(ctx, output, noise, now) {
   band.type = 'bandpass';
   source.connect(band).connect(amp);
   source.start(0, Math.random() * noise.duration);
-  return { pitch: band.frequency, q: band.Q, amp };
+  return { source, pitch: band.frequency, q: band.Q, amp };
 }
 
 function pulsate(ctx, amp, output, hz, now) {
@@ -41,7 +46,7 @@ function pulsate(ctx, amp, output, hz, now) {
   // Modulate the existing gain proportionally, including its release.
   amp.disconnect();
   amp.connect(mod).connect(output);
-  return { pulse: pulse.frequency, depth: depth.gain };
+  return { modulator: pulse, pulse: pulse.frequency, depth: depth.gain };
 }
 
 // One persistent voice per named component. A profile only needs to
@@ -81,7 +86,9 @@ export class Mixer {
     }
     v.used = this.active = true;
     v.release = release;
-    if (hz !== v.hz) {
+    const pitchChanged = hz !== v.hz;
+    const normalise = !v.scale || (noise && (pitchChanged || q !== v.quality)) || depth !== v.amount;
+    if (pitchChanged) {
       if (v.hz === undefined) v.pitch.setValueAtTime(hz, now);
       else v.pitch.setTargetAtTime(hz, now, glide);
       v.hz = hz;
@@ -97,25 +104,51 @@ export class Mixer {
       if (pulse && v.rate !== pulse) v.pulse.setTargetAtTime(pulse, now, glide);
       if (v.amount !== depth) v.depth.setTargetAtTime(depth, now, attack);
       v.rate = pulse;
-      v.amount = depth;
     }
+    v.amount = depth;
     // Unity-peak bandpass energy is alpha / (1 + alpha) for unit
     // variance white noise. Uniform [-1,1] noise has variance 1/3.
-    const alpha = Math.sin(2 * Math.PI * hz / ctx.sampleRate) / (2 * q);
-    const power = noise ? alpha / (1 + alpha) / 3 : .5;
-    const gain = rms / Math.sqrt(power * (1 + depth * depth / 2));
-    if (v.gain !== gain) v.amp.gain.setTargetAtTime(gain, now, attack);
-    v.gain = gain;
+    if (normalise) {
+      const alpha = noise ? Math.sin(2 * Math.PI * hz / ctx.sampleRate) / (2 * q) : 0;
+      const power = noise ? alpha / (1 + alpha) / 3 : .5;
+      v.scale = 1 / Math.sqrt(power * (1 + depth * depth / 2));
+    }
+    // Compare with the last scheduled value so small changes accumulate.
+    // Ignore under 0.05 dB of jitter from discrete stock samples.
+    const gain = rms * v.scale;
+    if (!v.gain || Math.abs(gain - v.gain) > .005 * v.gain) {
+      v.amp.gain.setTargetAtTime(gain, now, attack);
+      v.gain = gain;
+    }
   }
   hit(name, hz, strength, seconds, ring = .25) {
     const { now, ctx } = this;
     // A short, damped resonance over a dry contact. Vary the pitch
     // slightly so successive clicks don't sound like a repeated sample.
-    if (now < this.hits.get(name)) return;
-    this.hits.set(name, now + Math.max(.045, seconds * .65));
+    let hit = this.hits.get(name);
+    if (hit && now < hit.next) return;
+    // Retain just the latest shape per control. A handwheel drag can fire
+    // twenty times a second. Only the short-lived playback node must be new.
+    if (!hit || hit.hz !== hz || hit.strength !== strength || hit.seconds !== seconds || hit.ring !== ring) {
+      const buffer = this.impact(hz, strength, seconds, ring);
+      hit = { hz, strength, seconds, ring, buffer };
+      this.hits.set(name, hit);
+    }
+    hit.next = now + Math.max(.045, seconds * .65);
+    const source = ctx.createBufferSource();
+    source.buffer = hit.buffer;
+    const rate = .97 + .06 * Math.random();
+    source.playbackRate.value = rate;
+    source.connect(this.output);
+    source.start(now);
+    this.struck = true;
+    this.until = Math.max(this.until, now + seconds / rate);
+  }
+  impact(hz, strength, seconds, ring) {
+    const { ctx } = this;
     const buffer = ctx.createBuffer(1, Math.ceil(seconds * ctx.sampleRate), ctx.sampleRate);
     const samples = buffer.getChannelData(0);
-    const omega = 2 * Math.PI * hz * (.97 + .06 * Math.random()) / ctx.sampleRate;
+    const omega = 2 * Math.PI * hz / ctx.sampleRate;
     const damping = Math.min(1, 2 * omega);
     let tap = 0;
     for (let i = 0; i < samples.length; i++) {
@@ -124,12 +157,17 @@ export class Mixer {
       const envelope = Math.min(1, i / (.001 * ctx.sampleRate)) * Math.exp(-6 * t);
       samples[i] = strength * 6 * envelope * (ring * Math.sin(omega * i) + (1 - ring) * tap);
     }
-    const source = ctx.createBufferSource();
-    source.buffer = buffer;
-    source.connect(this.output);
-    source.start(now);
-    this.struck = true;
-    this.until = Math.max(this.until, now + seconds);
+    return buffer;
+  }
+  // A shared context may still be playing music. Explicitly stop all looped
+  // sources, including the oscillators driving gain parameters.
+  stop() {
+    for (const v of this.voices.values()) {
+      v.source.stop();
+      v.modulator?.stop();
+    }
+    this.voices.clear();
+    this.until = 0;
   }
   end() {
     for (const v of this.voices.values()) {

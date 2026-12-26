@@ -3,8 +3,8 @@
 ## Workshop controls
 
 On all four machines, **Work** frames the operation and **Bench** frames
-the loose parts. **Highlights** starts on. Machine sounds start with the
-first interaction. The speaker remembers your mute setting across machines,
+the loose parts. **Highlights** starts on. Machine sounds start when you
+operate the machine. The speaker remembers your mute setting across machines,
 independently of the music. The [sound study](sound-study/) maps recorded
 actions to the live synthesis and explains how to check the mix.
 

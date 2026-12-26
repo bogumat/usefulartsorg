@@ -25,7 +25,7 @@ for (const [source, file] of [
   ['website/assets/cruel-angels-thesis.mp3', 'assets/cruel-angels-thesis.mp3'],
   ...['favicon.ico','favicon.svg'].map(name => ['website/assets/' + name, name]),
   ...['site.css','workshop.css'].map(name => ['website/styles/' + name, name]),
-  ...['music.js','navigation.js'].map(name => ['website/' + name, name]),
+  ['website/navigation.js', 'navigation.js'],
 ]) await copyFile(source, dist + file);
 await writeFile(dist + '.nojekyll', '');
 await writeFile(dist + 'machines/catalogue.js', 'export const machines = ' + JSON.stringify(machines) + ';\n');
@@ -98,7 +98,8 @@ const { metafile, outputFiles } = await build({
     MACHINE_REVISIONS: JSON.stringify(JSON.stringify(revisions)),
     PREVIEW_FITS: JSON.stringify(JSON.stringify(fits)),
   },
-  entryPoints: { field: 'website/components/field.jsx', workshop: 'website/workshop/app.jsx', gallery: 'website/gallery/gallery.js' },
+  entryPoints: { field: 'website/components/field.jsx', workshop: 'website/workshop/app.jsx',
+    gallery: 'website/gallery/gallery.js', music: 'website/music.js' },
   bundle: true, minify: true, jsx: 'automatic', splitting: true, metafile: true, write: false,
   format: 'esm', outdir: dist + 'assets', chunkNames: 'shared-[name]-[hash]',
   plugins: [sharedModules({ vendor, entries })],
@@ -125,7 +126,7 @@ if (runtime) {
   }
 }
 for (const asset of ['favicon.ico', 'favicon.svg', 'assets/eva.css', 'site.css', 'workshop.css',
-  'music.js', 'assets/cruel-angels-thesis.mp3', 'navigation.js', 'assets/gallery.js', 'assets/field.js', 'assets/workshop.js']) {
+  'assets/music.js', 'assets/cruel-angels-thesis.mp3', 'navigation.js', 'assets/gallery.js', 'assets/field.js', 'assets/workshop.js']) {
   const version = await hash(asset);
   for (const [i, page] of pages.entries()) {
     pages[i] = page.replace('./' + asset + '"', './' + asset + '?v=' + version + '"');

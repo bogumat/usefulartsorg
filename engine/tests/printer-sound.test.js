@@ -138,6 +138,18 @@ test('P1P · one-shot handling cues survive short jogs and ignore stationary con
   assert.deepEqual(listen(), {});
 });
 
+test('P1P · restarting a straight move from idle excites the frame again', () => {
+  const { p, listen } = workshop('G1 Z0.2 F600\nG1 X100 E4 F6000');
+  p.advance(p.remaining - .5);
+  const steady = listen();
+  p.stop();
+  assert.equal(listen().frame, undefined);
+  p.toggle();
+  const restart = listen();
+  assert.equal(restart['motor-a'].hz, steady['motor-a'].hz);
+  assert.ok(restart.frame.level > steady.frame.level);
+});
+
 test('P1P · sliced retraction, dwell, tool changes, and release stay distinct', () => {
   const { p, listen } = workshop('G1 X10 Y10 Z.2 F6000\nG1 X20 E1\nG1 E-1 F240\nG4 P500\nT1\nG1 X30 E1 F600');
   p.advance(p.remaining - 1.6);

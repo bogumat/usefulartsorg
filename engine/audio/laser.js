@@ -4,12 +4,11 @@ const fan = { attack: .085, release: .12 };
 const fanPeak = { ...fan, q: 4 };
 const pump = { attack: .045, release: .07 };
 
-function gantry(l, mix) {
+function gantry(l, mix, line) {
   // Use simulated mm/s even during time-lapse. Parking after a through-cut
   // uses the rapid setting on each stepper, independently of the jog dial.
   let x, y;
-  if (l.running) {
-    const line = l.current;
+  if (line) {
     const duration = line.until - line.time;
     x = Math.abs(line.u - line.x) / duration;
     y = Math.abs(line.v - line.y) / duration;
@@ -38,15 +37,16 @@ export function laser(l, mix, state, dt) {
   state.arm = l.arm;
   state.card = l.cardPosition;
 
-  gantry(l, mix);
-  if (!l.running || l.program.frame) {
+  const line = l.running ? l.current : null;
+  gantry(l, mix, line);
+  if (!line || l.program.frame) {
     state.fanHold = 0;
     return;
   }
 
   // The fans follow commanded power even when stock slides away. Neither
   // the optical beam nor the alignment light has a separate audible tone.
-  const { op, profile } = l.current;
+  const { op, profile } = line;
   const powered = (op === 'mark' || op === 'cut') && (profile ?? l.settings[op]).power > 0;
   state.fanHold = powered ? .25 : Math.max(0, (state.fanHold ?? 0) - dt);
   if (state.fanHold > 0) {

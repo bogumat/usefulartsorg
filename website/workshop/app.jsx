@@ -11,6 +11,7 @@ import { createViewer } from './viewer.js';
 import { Camera, RunPanel, Utilities, ResetOptions, Shortcuts } from './toolbar.jsx';
 import { SimulationClock } from '../../engine/simulation/clock.js';
 import { MachineSound } from '../../engine/audio/audio.js';
+import { audioDevice } from '../audio-device.js';
 import { filamentLabel } from '../../engine/processes/printing/filament.js';
 
 const preference = 'usefularts:machine-muted';
@@ -19,7 +20,7 @@ function useMachineSound(profile, clock) {
     if (!profile) return null;
     let muted = false;
     try { muted = localStorage.getItem(preference) === 'true'; } catch {}
-    return new MachineSound(profile, !muted);
+    return new MachineSound(profile, !muted, audioDevice);
   });
   useEffect(() => {
     if (!audio) return;
@@ -29,6 +30,7 @@ function useMachineSound(profile, clock) {
     // shortcuts. Touch browsers grant playback on pointer-up.
     function unlock(event) {
       if (event.type === 'pointerdown' && event.pointerType !== 'mouse') return;
+      if (event.target.closest('a, .music, .utilities, .controls-tab, .display-group, .preset-group, dialog')) return;
       if (event.type === 'keydown' && (event.key === 'Escape' || event.metaKey || event.ctrlKey)) return;
       audio.unlock();
       audio.update(clock.model, clock.paused);
@@ -243,6 +245,8 @@ function Workshop({ entry, workshop, restart, saved }) {
       console.error(reason);
       setError('3D view unavailable. Check WebGL and reload.');
     });
+    // Start the model download before initialising the shared audio device.
+    audio?.prepare();
     function visibility() { hold('visibility', document.hidden); }
     function leave() {
       clearTimeout(saveTimer);
@@ -359,7 +363,8 @@ function Workshop({ entry, workshop, restart, saved }) {
     <header className="topbar" onClickCapture={focusStage}>
       {back}
       <div className="identity"><h1>{entry.model}</h1><span>{entry.kind}</span></div>
-      <Utilities {...{ audio, clock, ready, part, status, paused, togglePause, openDialog, redraw }}/>
+      <Utilities {...{ audio, clock, ready, part, status, paused, togglePause, openDialog }}
+        refresh={() => render(n => n + 1)}/>
     </header>
     <div className="workspace" data-controls-open={controlsOpen} onClickCapture={focusStage}>
       <div className="scene">

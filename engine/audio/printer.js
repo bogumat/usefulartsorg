@@ -6,6 +6,9 @@ import { purge } from '../processes/printing/purge.js';
 // handling sounds are estimates. All velocities below are in simulated mm/s.
 const fan = { attack: .11, release: .14, glide: .12 };
 const drive = { attack: .008, release: .035, glide: .012 };
+const frame = { q: 9, ...drive };
+const calibration = { pulse: 16, depth: .85 };
+const rattle = { pulse: 16, depth: .8, q: 3 };
 const { transfer } = purge; // XY moves in the first half, Z throughout.
 const wipeEnd = purge.duration + purge.wipe;
 const wipeSpeed = 31 * Math.PI / purge.wipe;
@@ -80,7 +83,7 @@ function motion(p, mix, s, dt) {
     motor(mix, 'motor-a', a, a === b ? 2 : 1);
     if (a !== b) motor(mix, 'motor-b', b);
     const level = Math.min(1, Math.sqrt(speed / 135));
-    mix.noise('frame', 500, level * (.30 + .14 * s.kick), { q: 9, ...drive });
+    mix.noise('frame', 500, level * (.30 + .14 * s.kick), frame);
     mix.noise('belts', 780 + Math.min(1100, speed * 3), level * (.27 + .12 * s.kick), drive);
   }
   if (Math.abs(z) > .1) {
@@ -96,23 +99,22 @@ function motion(p, mix, s, dt) {
     if (p.ams) mix.noise('ams-feed', 680, .095 * level, drive);
   }
   if (p.calibration) {
-    mix.tone('calibration', 476, .32, { pulse: 16, depth: .85 });
-    mix.noise('rattle', 1380, .21, { pulse: 16, depth: .8, q: 3 });
+    mix.tone('calibration', 476, .32, calibration);
+    mix.noise('rattle', 1380, .21, rattle);
   }
   if (p.printing && p.prime >= purge.duration && p.prime < wipeEnd && Math.abs(x) > .1)
     mix.noise('wiper', 1860, .32 * Math.abs(x) / wipeSpeed, drive);
 }
 
-function hardware(p, mix, s) {
-  const { X, Y, Z } = p.axes;
+function hardware(p, mix, s, manual) {
+  const x = p.axes.X.position, y = p.axes.Y.position, z = p.axes.Z.position;
   const waste = p.waste.at(-1)?.id ?? 0;
   const tool = p.banks ? p.run?.tool : p.feed;
-  const manual = !p.printing && !p.calibration && !p.travel.size;
   if (s.x !== undefined) {
     // Empty-bed jogs can complete synchronously, with no running motor to sample.
-    if (s.manual && manual && s.started === p.started) {
-      const xy = Math.hypot(X.position - s.x, Y.position - s.y), z = Math.abs(Z.position - s.z);
-      if (xy || z) mix.hit('jog', xy ? 500 : 450, .32, Math.min(.14, .035 + (xy + z) * .006), .8);
+    if (s.manual && manual && s.started === p.started && (x !== s.x || y !== s.y || z !== s.z)) {
+      const xy = Math.hypot(x - s.x, y - s.y), dz = Math.abs(z - s.z);
+      mix.hit('jog', xy ? 500 : 450, .32, Math.min(.14, .035 + (xy + dz) * .006), .8);
     }
     if ((p.coverOff && !s.coverOff) || (!p.coverTravel && s.coverTravel)) mix.hit('cover', 1710, .42, .054);
     if ((p.sheetOff && !s.sheetOff) || (!p.sheetTravel && s.sheetTravel)) mix.hit('sheet', 820, .5, .095);
@@ -126,18 +128,33 @@ function hardware(p, mix, s) {
       mix.hit('feed-change', p.loaded ? 780 : 1040, .37, .15, .55);
     if (waste > s.waste && (p.printing || s.printing)) mix.hit('purge', 1120, .48, .065);
   }
-  Object.assign(s, {
-    x: X.position, y: Y.position, z: Z.position, manual, elapsed: p.elapsed,
-    coverOff: p.coverOff, coverTravel: p.coverTravel, sheetOff: p.sheetOff, sheetTravel: p.sheetTravel,
-    lift: p.plateLift, started: p.started, nextId: p.parts.nextId, card: p.panel.inserted,
-    ams: p.ams, lid: p.lid.value, loaded: p.loaded, printing: p.printing, tool, waste,
-  });
+  s.x = x;
+  s.y = y;
+  s.z = z;
+  s.manual = manual;
+  s.elapsed = p.elapsed;
+  s.coverOff = p.coverOff;
+  s.coverTravel = p.coverTravel;
+  s.sheetOff = p.sheetOff;
+  s.sheetTravel = p.sheetTravel;
+  s.lift = p.plateLift;
+  s.started = p.started;
+  s.nextId = p.parts.nextId;
+  s.card = p.panel.inserted;
+  s.ams = p.ams;
+  s.lid = p.lid.value;
+  s.loaded = p.loaded;
+  s.printing = p.printing;
+  s.tool = tool;
+  s.waste = waste;
 }
 
 export function printer(p, mix, state, dt = 0) {
   const previous = state.printer ??= {};
-  motion(p, mix, previous, dt);
-  hardware(p, mix, previous);
+  const manual = !p.printing && !p.calibration && !p.travel.size;
+  if (manual && !p.feeding) previous.vx = previous.vy = previous.kick = 0;
+  else motion(p, mix, previous, dt);
+  hardware(p, mix, previous, manual);
   if (p.nozzle > 50) {
     mix.noise('hotend-air', 1920, .23, fan);
     mix.tone('hotend-spin', 1240, .045, fan);

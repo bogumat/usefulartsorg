@@ -5,6 +5,7 @@ import { Mixer } from '../audio/mixer.js';
 import { hardware, impacts } from '../audio/handling.js';
 import { Machine } from '../mechanics/machine.js';
 import { definitions } from '../../tools/build/definitions.js';
+import { audioDevice } from '../../website/audio-device.js';
 
 // Check the audio graph without an output device. tools/audio/levels.mjs
 // also renders representative poses through a real OfflineAudioContext.
@@ -18,22 +19,26 @@ class Parameter {
     this.setValueAtTime(value, time);
   }
 }
-const node = () => ({ connect(next) { return next; }, disconnect() {}, start() {}, frequency: new Parameter() });
+const node = () => ({ connect(next) { return next; }, disconnect() {}, start() {}, stop() {}, frequency: new Parameter(), playbackRate: new Parameter() });
 class FakeContext {
   state = 'suspended';
   sampleRate = 48000;
   currentTime = 0;
   sources = 0;
+  stopped = 0;
   createGain() { return { ...node(), gain: new Parameter() }; }
-  createOscillator() { this.sources++; return node(); }
+  createOscillator() {
+    this.sources++;
+    return { ...node(), stop: () => this.stopped++ };
+  }
   createBuffer(_, length) {
     const data = new Float32Array(length);
     return { getChannelData: () => data, duration: length / this.sampleRate };
   }
-  createBufferSource() { this.sources++; return node(); }
+  createBufferSource() { return this.createOscillator(); }
   createBiquadFilter() { return { ...node(), Q: new Parameter() }; }
-  resume() { this.state = 'running'; }
-  suspend() { this.state = 'suspended'; }
+  async resume() { this.state = 'running'; }
+  async suspend() { this.state = 'suspended'; }
   close() { this.state = 'closed'; }
 }
 
@@ -75,6 +80,47 @@ test('workshop sound waits for a gesture, fades on pause, sleeps, resumes and re
   assert.equal(sound.gain.gain.value, 0);
   sound.dispose();
   assert.equal(ctx.state, 'closed');
+});
+
+test('a tab shares a device, releases machine voices independently, and can unmute mid-job', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const previous = globalThis.AudioContext;
+  const mill = new MachineSound('mill', false, audioDevice);
+  globalThis.AudioContext = FakeContext;
+  try {
+    mill.prepare();
+  } finally {
+    if (previous) globalThis.AudioContext = previous;
+    else delete globalThis.AudioContext;
+  }
+  // The first unmute must not construct a new device on the input path.
+  const ctx = audioDevice.open(), music = {};
+  assert.equal(ctx.state, 'suspended');
+  assert.equal(ctx.sources, 0);
+  audioDevice.wake(music);
+  const model = { drive: { rpm: 1000 } };
+  mill.toggle();
+  mill.update(model);
+  assert.equal(mill.context, ctx);
+  const count = ctx.sources;
+  assert.ok(count > 0);
+  mill.update(model, true);
+  t.mock.timers.tick(200);
+  assert.equal(ctx.stopped, count, 'including the belt modulator');
+  assert.equal(ctx.state, 'running', 'music is still playing');
+  mill.update(model);
+  assert.equal(ctx.sources, 2 * count);
+  audioDevice.sleep(music);
+  assert.equal(ctx.state, 'running', 'the mill is still turning');
+  mill.dispose();
+  assert.equal(ctx.stopped, ctx.sources);
+  assert.equal(ctx.state, 'suspended');
+
+  const lathe = new MachineSound('lathe', true, audioDevice);
+  lathe.unlock();
+  assert.equal(lathe.context, ctx);
+  lathe.dispose();
+  assert.equal(ctx.state, 'suspended');
 });
 
 test('legacy RPM input stays opt-in and voices release independently without per-frame allocation', t => {
@@ -137,6 +183,8 @@ test('one-shots are debounced per contact and do not require a follow-up frame',
   m.changeTool(m.process.tools[1]);
   sound.update(m);
   assert.equal(ctx.sources, 1);
+  t.mock.timers.tick(300);
+  assert.equal(ctx.state, 'running');
   t.mock.timers.tick(300);
   assert.equal(ctx.state, 'suspended');
 });

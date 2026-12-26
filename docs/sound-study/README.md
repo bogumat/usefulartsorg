@@ -198,11 +198,21 @@ explanation. We did not isolate each rotor.
 ## How the workshop uses the measurements
 
 [MachineSound](../../engine/audio/audio.js) reads the same model as the 3D
-view. The site enables it on the first pointer or keyboard gesture. The
-speaker remembers its setting independently of music. Global pause, help,
-a hidden tab or power-off fade the graph and discard the previous frame.
-A printer job pause can leave cooling audible. At idle the context suspends
-once the last release or impact finishes. Leaving the workshop closes it.
+view. The speaker remembers its setting independently of music. Global pause,
+help, a hidden tab or power-off fade machine audio and discard the previous
+frame. A printer job pause can leave cooling audible.
+
+The [shared device](../../website/audio-device.js) opens once per tab, with
+music or while the model loads. Even a muted workshop prepares the device so
+turning sound on during a job does not have to open it. The machine creates
+its audio graph on the first operator gesture. When enabled, it prepares
+the shared noise buffer during idle time where supported. Repeated handwheel
+clicks reuse a waveform with slight changes in playback speed.
+
+After the last sound dies away, the workshop stops its looping sources and
+modulators. Leaving the workshop also disconnects its output. Music can
+continue across both events. When neither channel needs the device, the
+browser suspends the audio clock.
 
 - [Mill and lathe](../../engine/audio/spindle.js) use spindle RPM, tool
   geometry, feed and the increase in removed volume on the same blank.
@@ -233,6 +243,18 @@ and rolls off omitted layers. The master scale is 0.00265 per unit RMS.
 The mix is deliberately subordinate to the existing music. Nothing reads the
 CSV or listening page at runtime. Those files are the editable study and
 its listening aid, separate from the real-time synthesis.
+
+### Checking playback performance
+
+Run `npm run build`, then `node tools/audio/playback.mjs` in Chrome or add
+`--firefox` for Playwright Firefox. The check times device creation during
+loading and event handling for the first CNC input, mute and unmute.
+These measure main-thread work. Speaker latency depends on the audio device.
+The check compares three two-second windows of the same straight Sherline
+cut with music off. It samples the signal at the machine output,
+checks that the cut advances even when muted, and verifies that pausing
+and leaving the workshop suspend the device. Frame times depend on the
+display and renderer. Compare the three windows on the same system.
 
 ### Checking the balance
 

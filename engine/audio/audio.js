@@ -1,13 +1,14 @@
-import { Mixer } from './mixer.js';
+import { Mixer, whiteNoise } from './mixer.js';
 import { spindle } from './spindle.js';
 import { printer } from './printer.js';
 import { laser } from './laser.js';
 import { hardware, impacts } from './handling.js';
 
 export class MachineSound {
-  constructor(profile, enabled = false) {
+  constructor(profile, enabled = false, device = null) {
     this.profile = profile;
     this.enabled = enabled;
+    this.device = device;
     this.state = {};
   }
   toggle() {
@@ -15,11 +16,25 @@ export class MachineSound {
     if (this.enabled) this.unlock();
     else this.quiet();
   }
-  // Called from a pointer or keyboard gesture. No audio graph on page load.
+  // Open the device during model loading, even for a remembered mute.
+  // Otherwise the first unmute can block a running job on device setup.
+  // No machine graph or voices until an operator gesture.
+  prepare() {
+    if (!this.device || this.context) return;
+    let ctx;
+    try { ctx = this.device.open(); } catch { return; }
+    this.device.sleep(this);
+    if (this.enabled && globalThis.requestIdleCallback) {
+      this.idle = requestIdleCallback(() => {
+        if (this.enabled) whiteNoise(ctx);
+        this.idle = null;
+      });
+    }
+  }
   unlock() {
     if (!this.enabled) return;
     if (!this.context) {
-      try { this.context = new AudioContext(); }
+      try { this.context = this.device ? this.device.open() : new AudioContext(); }
       catch {
         this.enabled = false;
         return;
@@ -35,22 +50,27 @@ export class MachineSound {
   wake() {
     clearTimeout(this.sleepTimer);
     this.sleepTimer = null;
-    if (this.sleeping || this.context.state === 'suspended') this.context.resume();
+    if (this.device) this.device.wake(this);
+    else if (this.sleeping || this.context.state === 'suspended') this.context.resume();
     this.sleeping = false;
   }
   sleepSoon() {
     if (this.sleeping || this.sleepTimer) return;
     // Keep the context warm between moves and let the last impact ring
     // out even if the simulation no longer requests animation frames.
-    const delay = Math.max(160, (this.mix.until - this.context.currentTime) * 1000 + 30);
+    const tail = (this.mix.until - this.context.currentTime) * 1000 + 30;
+    const delay = this.audible ? Math.max(550, tail) : 160;
     this.sleepTimer = setTimeout(() => {
       this.sleepTimer = null;
       this.sleeping = true;
-      if (this.context.state !== 'closed') this.context.suspend();
+      if (this.device) {
+        this.mix.stop();
+        this.device.sleep(this);
+      } else if (this.context.state !== 'closed') this.context.suspend();
     }, delay);
   }
   quiet() {
-    if (!this.context) return;
+    if (!this.context || this.last === undefined) return;
     this.state = {};
     this.last = undefined;
     this.mix.begin();
@@ -58,6 +78,10 @@ export class MachineSound {
     if (this.audible) {
       this.gain.gain.setTargetAtTime(0, this.context.currentTime, .009);
       this.audible = false;
+      // A master fade is much shorter than the natural release of a
+      // fan. Don't keep a silent graph alive for the whole release.
+      clearTimeout(this.sleepTimer);
+      this.sleepTimer = null;
     }
     this.sleepSoon();
   }
@@ -87,7 +111,12 @@ export class MachineSound {
   }
   dispose() {
     clearTimeout(this.sleepTimer);
-    this.context?.close();
+    if (this.idle != null) cancelIdleCallback(this.idle);
+    if (this.device) {
+      this.mix?.stop();
+      this.gain?.disconnect();
+      this.device.sleep(this);
+    } else this.context?.close();
     this.enabled = this.audible = this.sleeping = false;
     this.sleepTimer = this.context = this.gain = this.mix = null;
     this.state = {};
