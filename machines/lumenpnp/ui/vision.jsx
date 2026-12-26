@@ -37,7 +37,17 @@ function Feed({ down, model, part, fiducial }) {
   </>;
 }
 
-function Lens({ down, model, part, fiducial, redraw, back }) {
+function CameraViews({ view, select, back }) {
+  return <>
+    <button onClick={back}>Back</button>
+    <div className="rocker" role="group" aria-label="Camera views">
+      {[['Down camera', 'Down'], ['Up camera', 'Up'], ['Cameras', 'Side']].map(([name, label]) =>
+        <button key={name} aria-pressed={view === name} onClick={() => select(name)}>{label}</button>)}
+    </div>
+  </>;
+}
+
+function Lens({ down, model, part, fiducial, redraw, children }) {
   const zoom = down ? model.downZoom : model.cameraZoom;
   const name = down ? 'Down camera' : 'Up camera';
   const canStep = down ? model.canLocate : model.canAlign;
@@ -70,7 +80,7 @@ function Lens({ down, model, part, fiducial, redraw, back }) {
       {detail && <div className="pnp-footprint">{detail}</div>}
     </div>
     <div className="row pnp-below pnp-lens-controls">
-      <button onClick={back}>Back</button>
+      {children}
       <div className="rocker" role="group" aria-label="Lens magnification">
         {[1, 2, 4].map(value => <button key={value} aria-pressed={zoom === value}
           onClick={() => magnify(value)}>{value}×</button>)}
@@ -83,28 +93,24 @@ function Lens({ down, model, part, fiducial, redraw, back }) {
 
 export function Hardware({ model, view, select, redraw, status, children }) {
   const previous = useRef('Fit');
-  useLayoutEffect(() => {
-    // Match the workshop's stacked layout, including short landscape phones.
-    const phone = window.matchMedia('(max-width: 740px), (pointer: coarse) and (max-height: 540px)');
-    function updateDefault() {
-      model.feedsByDefault = !phone.matches;
-      redraw();
-    }
-    updateDefault();
-    phone.addEventListener('change', updateDefault);
-    return () => phone.removeEventListener('change', updateDefault);
-  }, [model]);
   const down = view === 'Down camera', full = down || view === 'Up camera';
-  useLayoutEffect(() => { if (!full) previous.current = view; }, [full, view]);
+  useLayoutEffect(() => {
+    if (!full && view !== 'Cameras') previous.current = view;
+  }, [full, view]);
+  function back() {
+    const last = previous.current;
+    if (isFeederView(last) && model.boardId === 'practice') select('Strip');
+    else if (['Strip', 'Practice strip'].includes(last) && model.boardId === 'pulse') select('Feeders');
+    else select(last);
+  }
+  const views = <CameraViews {...{ view, select, back }}/>;
   const part = centredPart(model), fiducial = centredFiducial(model);
-  if (full) return <Lens {...{ down, model, part, fiducial, redraw }} back={() => select(previous.current)}/>;
+  if (full) return <Lens {...{ down, model, part, fiducial, redraw }}>{views}</Lens>;
   return <>
     {status.state !== 'loading' && model.showFeeds && <Insets layout={model.insets} redraw={redraw} select={select}>
       {down => <Feed {...{ down, model, part, fiducial }}/>}
     </Insets>}
     {isFeederView(view) ? <FeederControls {...{ model, view, select, redraw }}/>
-      : view === 'Vision' ? <div className="row pnp-below">
-        <button onClick={() => select('Up camera')}>Look through lens</button>
-      </div> : children}
+      : view === 'Cameras' ? <div className="row pnp-below">{views}</div> : children}
   </>;
 }

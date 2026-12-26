@@ -57,9 +57,10 @@ test('The completed Pulse board previews two independent timers at 1× and respe
   assert.ok(model.undo() && !model.testing && !model.placed);
 });
 
-test('Desktop feeds start visible and remain independent of playback', () => {
+test('PiP starts off and follows the operator’s choice during playback', () => {
   const model = machine();
-  assert.equal(model.showFeeds, true);
+  assert.equal(model.showFeeds, false);
+  spec.capabilities.configuration.toggle(model);
   for (const point of fiducials) {
     assert.ok(model.canLocate && model.nextFiducial());
     assert.ok(model.showFeeds && !model.canLocate);
@@ -76,25 +77,20 @@ test('Desktop feeds start visible and remain independent of playback', () => {
   assert.ok(!model.showFeeds);
   model.reset();
   assert.equal(model.downZoom, 1);
-  assert.ok(model.showFeeds);
+  assert.ok(!model.showFeeds);
   model.toggle();
-  assert.ok(model.showFeeds);
+  assert.ok(!model.showFeeds);
   model.advance(100);
-  assert.ok(model.complete && model.showFeeds);
+  assert.ok(model.complete && !model.showFeeds);
 });
 
-test('A PiP choice overrides screen changes until reset, which uses the current screen default', () => {
+test('Reset restores the default jog increment and hides both insets', () => {
   const model = machine();
-  model.feedsByDefault = false;
-  assert.ok(!model.showFeeds);
+  model.jogSize = .1;
   model.showFeeds = true;
-  model.feedsByDefault = true;
-  model.feedsByDefault = false;
-  assert.ok(model.showFeeds);
   model.reset();
+  assert.equal(model.jogSize, 10);
   assert.ok(!model.showFeeds);
-  model.feedsByDefault = true;
-  assert.ok(model.showFeeds);
 });
 
 test('Each camera corner resizes around its opposite corner and the layout survives a narrow view', () => {
