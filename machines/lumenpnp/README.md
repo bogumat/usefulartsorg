@@ -114,8 +114,8 @@ the workshop in the same tab restores a job paused, including the parts
 on the nozzles. Older single-board saves reopen on Practice with an
 empty Pulse 12. Older Pulse jobs resume at the equivalent stage on the
 new feeders. **Stop** rewinds the feed for any held parts and returns
-them to their pockets. Starting
-again checks the fiducials and skips populated sites. **Reset machine**
+them to their pockets. Starting again checks the fiducials and skips
+populated sites. **Reset machine**
 also restores the starting pose and speed. **New board** or **Reset
 material** exchanges the selected board and refills its feeders. Finish or
 stop a job to switch boards. Each keeps its own progress and **Undo**

@@ -47,6 +47,20 @@ test('Desktop feeds start visible and remain independent of playback', () => {
   assert.ok(model.complete && model.showFeeds);
 });
 
+test('A PiP choice overrides screen changes until reset, which uses the current screen default', () => {
+  const model = machine();
+  model.feedsByDefault = false;
+  assert.ok(!model.showFeeds);
+  model.showFeeds = true;
+  model.feedsByDefault = true;
+  model.feedsByDefault = false;
+  assert.ok(model.showFeeds);
+  model.reset();
+  assert.ok(!model.showFeeds);
+  model.feedsByDefault = true;
+  assert.ok(model.showFeeds);
+});
+
 test('Each camera corner resizes around its opposite corner and the layout survives a narrow view', () => {
   const model = machine();
   const { insets } = model;

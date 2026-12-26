@@ -1,8 +1,5 @@
 import { clamp } from '../../../engine/mechanics/mechanics.js';
 
-// Match the workshop's stacked layout, including short landscape phones.
-export const phoneScreen = globalThis.matchMedia?.('(max-width: 740px), (pointer: coarse) and (max-height: 540px)');
-
 const aspect = 3 / 2;
 function limits(width, height) {
   const gap = width < 600 ? 6 : 14;

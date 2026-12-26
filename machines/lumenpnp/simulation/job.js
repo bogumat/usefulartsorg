@@ -1,7 +1,7 @@
 // @ts-check
 import { clamp } from '../../../engine/mechanics/mechanics.js';
 import { boards } from './boards.js';
-import { InsetLayout, phoneScreen } from './insets.js';
+import { InsetLayout } from './insets.js';
 import {
   boardZ, camera, maxX, maxY, nozzles, park, start, stripZ, travelZ,
 } from './layout.js';
@@ -137,6 +137,7 @@ export class LumenPnP {
     this.cameraZoom = 2;
     this.downZoom = 1;
     this.insets = new InsetLayout();
+    this.feedsByDefault = true;
     /** @type {boolean | undefined} */
     this.feedPreference = undefined;
     this.running = this.locked = false;
@@ -150,7 +151,7 @@ export class LumenPnP {
     this.pose = this.job.initial;
   }
   get board() { return boards[this.boardId]; }
-  get showFeeds() { return this.feedPreference ?? !phoneScreen?.matches; }
+  get showFeeds() { return this.feedPreference ?? this.feedsByDefault; }
   set showFeeds(value) { this.feedPreference = value; }
   get history() { return this.materials[this.boardId].history; }
   // Both boards stay mounted. Only the selected job can have parts in flight.

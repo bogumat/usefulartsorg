@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
 import { centredFiducial, centredPart, downHeight, fieldAt, lensHeight } from '../simulation/vision.js';
-import { phoneScreen } from '../simulation/insets.js';
 import { Insets } from './insets.jsx';
 import { boardZ, height, travelZ } from '../simulation/layout.js';
 import { FeederControls, isFeederView } from './feeders.jsx';
@@ -82,18 +81,25 @@ function Lens({ down, model, part, fiducial, redraw, back }) {
   </>;
 }
 
-export function Hardware({ model, view, select, redraw, children }) {
+export function Hardware({ model, view, select, redraw, status, children }) {
   const previous = useRef('Fit');
   useLayoutEffect(() => {
-    phoneScreen.addEventListener('change', redraw);
-    return () => phoneScreen.removeEventListener('change', redraw);
-  }, []);
+    // Match the workshop's stacked layout, including short landscape phones.
+    const phone = window.matchMedia('(max-width: 740px), (pointer: coarse) and (max-height: 540px)');
+    function updateDefault() {
+      model.feedsByDefault = !phone.matches;
+      redraw();
+    }
+    updateDefault();
+    phone.addEventListener('change', updateDefault);
+    return () => phone.removeEventListener('change', updateDefault);
+  }, [model]);
   const down = view === 'Down camera', full = down || view === 'Up camera';
   useLayoutEffect(() => { if (!full) previous.current = view; }, [full, view]);
   const part = centredPart(model), fiducial = centredFiducial(model);
   if (full) return <Lens {...{ down, model, part, fiducial, redraw }} back={() => select(previous.current)}/>;
   return <>
-    {model.showFeeds && <Insets layout={model.insets} redraw={redraw} select={select}>
+    {status.state !== 'loading' && model.showFeeds && <Insets layout={model.insets} redraw={redraw} select={select}>
       {down => <Feed {...{ down, model, part, fiducial }}/>}
     </Insets>}
     {isFeederView(view) ? <FeederControls {...{ model, view, select, redraw }}/>

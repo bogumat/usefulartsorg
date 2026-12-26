@@ -281,4 +281,6 @@ cutting forces are modelled. These are illustrative models.
 
 When leaving a machine, the tab retains supported setup and workpiece data
 if session storage is available. The mill and lathe also retain the latest
-stock undo. D1 and P1P undo histories last only while the workshop is open.
+stock undo. The LumenPnP keeps separate histories for both boards and
+reopens an interrupted job paused with any held parts on the nozzles.
+D1 and P1P undo histories last only while the workshop is open.

@@ -1,4 +1,5 @@
 // @ts-check
+import { travel } from '../../../engine/mechanics/mechanics.js';
 import { LumenPnP } from './job.js';
 import { start, maxX, maxY, worldX } from './layout.js';
 import { lanes, reelCentre } from './pulse.js';
@@ -18,8 +19,8 @@ const spec = {
   asset: 'lumenpnp', base: 'LumenPnP', Model: LumenPnP, camera: [25, 34],
   shadows: true, interactions,
   axes: [
-    { id: 'X', name: 'Head', initial: start.x, limits: [0, maxX], slide: { node: 'Head', axis: 'x', sign: 1 } },
-    { id: 'Y', name: 'Gantry', initial: start.y, limits: [0, maxY], slide: { node: 'Gantry', axis: 'z', sign: -1 } },
+    { id: 'X', name: 'Head', initial: start.x, limits: [0, maxX], slide: travel('Head', 'x') },
+    { id: 'Y', name: 'Gantry', initial: start.y, limits: [0, maxY], slide: travel('Gantry', 'z', -1) },
   ],
   cameras: {
     margin: 1.12,
