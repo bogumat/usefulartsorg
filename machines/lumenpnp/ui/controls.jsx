@@ -61,11 +61,17 @@ export function Controls(props) {
   </>;
 }
 
-export function Run({ model, redraw }) {
+export function Run({ model, redraw, select }) {
   const act = command => () => { command(); redraw(); };
+  const pulseReady = model.complete && model.boardId === 'pulse';
   return <>
     <RunProgress label="Job progress" fraction={model.progress} remaining={model.remaining} speed={model.timeScale}/>
+    {pulseReady && <p className="pnp-test">{model.testing ? 'J1 connected · LEDs blinking at two rates' : 'The LED test connects the J1 power header.'}</p>}
     <div className="row">
+      {pulseReady && <button aria-pressed={model.testing} onClick={act(() => {
+        model.toggleTest();
+        if (model.testing) select('PCB');
+      })}>{model.testing ? 'Stop test' : 'Run LED test'}</button>}
       {model.complete
         ? <button className="primary" onClick={act(() => model.resetMaterial())}>New board</button>
         : <>
@@ -82,14 +88,16 @@ export function Run({ model, redraw }) {
 
 export function Guide() {
   return <>
-    <p>Choose Practice to place 14 identical resistors from a strip, or Pulse 12 to populate a blue LED ring board from six powered feeders. The head starts homed. Both boards stay mounted and keep their own progress. Choose Work to see the route, then Start.</p>
+    <p>Choose Practice to place 14 identical resistors from a strip, or Pulse 12 to populate a blue LED ring board from eight powered feeders. The head starts homed. Both boards stay mounted and keep their own progress. Choose Work to see the route, then Start.</p>
+    <p>To build Pulse 12, select it and choose Download KiCad ZIP below the board map. The project includes a schematic, PCB, parts list and placement files. After reflow, solder the power header or leads at J1. Two timers flash groups of six amber LEDs at different rates. This 5 V prototype has not been tested on hardware.</p>
+    <p>After all 42 placements, choose Run LED test to connect J1 and watch the board blink at 1×. The LEDs follow the two nominal timer periods. Space pauses the preview. Stop test leaves the placements intact.</p>
     <p>Enable Machine sound in the top bar to hear travel, vacuum and feed strokes. Try Next pick at 1× to hear the sprocket clicks.</p>
     <p>Step runs one action and waits. The first three steps locate the board fiducials with the downward camera. The next two pick parts. Follow red N1 and blue N2 in Nozzles. Lowering one tip raises the other.</p>
     <p>PiP toggles both cameras. They start open on desktop and closed on phones. Drag a feed to move it or drag any corner to resize it. Double-click a corner to reset that feed.</p>
     <p>Select a feed to enlarge it, adjust its zoom, then choose Back to return to the machine. Each lens remembers its own zoom.</p>
     <p>Down camera travels with the head. Next fiducial stops over each board marker during the initial scan. X and Y measure the position of the lens in mm. The tips sit about 65 mm in front of it.</p>
     <p>Up camera looks through the fixed lens on the left. Next alignment pauses with a part centred. The red rectangle shows its expected outline. Vision shows the same operation from the side.</p>
-    <p>For Pulse 12 choose Feeders, then Pick window. Next pick shows the descent, lift and tape advance at 1× and pauses. Watch the next pocket slide between the red pointers. Reels shows the same feed from the supply side. Bank shows all six lanes.</p>
+    <p>For Pulse 12 choose Feeders, then Pick window. Next pick shows the descent, lift and tape advance at 1× and pauses. Watch the next pocket slide between the red pointers. Reels shows the same feed from the supply side. Bank shows all eight lanes.</p>
     <p>Choose PCB or select the diagram to inspect placements. Strip shows the stationary Practice tape. The material list counts down the parts for this board.</p>
     <p>Pause holds the job. Use Step to finish an action or Resume for continuous operation. Stop returns held parts to their pockets and keeps placements. Stop or finish the job before changing boards.</p>
     <p>When idle, drag the head, adjust the camera coordinates or jog in 10 mm steps. X increases to the right and Y towards the rear. Park moves the head clear of the boards.</p>

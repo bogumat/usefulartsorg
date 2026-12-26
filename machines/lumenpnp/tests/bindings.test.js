@@ -67,6 +67,27 @@ test('LumenPnP · both tips carry parts from the strip to the PCB in world coord
   parts.forEach((node, i) => pose(node, pockets[i], stripZ));
 });
 
+test('Pulse 12 matches the KiCad top-side position file supplied to OpenPnP', async () => {
+  const model = new spec.Model(spec);
+  model.selectBoard('pulse');
+  const { board, placements } = model.board;
+  const file = new URL('../hardware/pulse-12/pulse-12-top.pos', import.meta.url);
+  const rows = (await readFile(file, 'utf8')).split(/\r?\n/).filter(line => line && !line.startsWith('#'));
+  const targets = new Map(placements.map(p => [p.ref, p]));
+  const left = board.x - board.width / 2, bottom = board.y - board.depth / 2;
+  assert.equal(rows.length, placements.length);
+  for (const row of rows) {
+    const [ref, , footprint, x, y, angle, side] = row.trim().split(/\s+/);
+    const site = targets.get(ref);
+    assert.ok(site && side === 'top', ref);
+    targets.delete(ref);
+    // KiCad gives four decimals in mm from the board's lower-left corner.
+    assert.ok(Math.hypot(site.x - left - Number(x), site.y - bottom - Number(y)) < .0001, ref);
+    const offset = /^(SOIC-8|SOT-23)/.test(footprint) ? 90 : 0;
+    assert.equal((site.angle + offset - Number(angle) + 360) % 360, 0, ref);
+  }
+});
+
 // Probe the solder faces of the two-pin packages, SOT-23 and SOIC-8 in local mm.
 function contacts({ type, length }) {
   if (type === 'ic') return [-1, 1].flatMap(side =>
@@ -86,10 +107,11 @@ test('LumenPnP · mixed packages ride at their own height and stay on the correc
 
   model.selectBoard('pulse');
   const pulse = model.board;
-  assert.equal(pulse.placements.length, 40);
+  assert.equal(pulse.placements.length, 42);
   const parts = pulse.placements.map(p => rig.node('Pulse' + p.ref));
   const packages = pulse.placements.map(p => pulse.lanes.find(lane => lane.type === p.type));
-  assert.equal(new Set(packages).size, 6);
+  assert.equal(new Set(packages).size, 8);
+  assert.deepEqual(packages.slice(-2).map(({ slot, code }) => [slot, code]), [[22, '680k'], [23, '1M']]);
   rig.update();
   pulse.pockets.forEach(({ x, y, offset }, i) => pose(parts[i], { x, y: y - offset }, stripZ));
 
@@ -110,7 +132,7 @@ test('LumenPnP · mixed packages ride at their own height and stay on the correc
   }
   assert.ok(model.complete);
   assert.equal(carried.size, parts.length);
-  // The two opening pairs carry a large driver on N1 and a small capacitor on N2.
+  // The two opening pairs carry a timer on N1 and a small capacitor on N2.
   assert.deepEqual([0, 1, 2, 3].map(i => [pulse.placements[i].type, carried.get(i)]),
     [['ic', 0], ['capacitor', 1], ['ic', 0], ['capacitor', 1]]);
 
@@ -127,9 +149,24 @@ test('LumenPnP · mixed packages ride at their own height and stay on the correc
       const at = y => node.localToWorld(new Vector3(x, y, z).multiplyScalar(.001));
       const [pad] = new Raycaster(at(1), new Vector3(0, -1, 0)).intersectObject(board);
       const [pin] = new Raycaster(at(-1), new Vector3(0, 1, 0)).intersectObject(node);
-      assert.ok(pad && pin && Math.abs(pad.point.y - pin.point.y) < .00003, node.name + ' pad at ' + [x, z]);
+      assert.ok(pad?.object.material.name === 'ENIG pads' && pin && Math.abs(pad.point.y - pin.point.y) < .00003, node.name + ' pad at ' + [x, z]);
     }
   });
+  assert.ok(!rig.node('PulseHandParts').visible);
+  model.selectBoard('pulse');
+  model.toggleTest();
+  model.advance(.5);
+  rig.update();
+  assert.ok(rig.node('PulseHandParts').visible);
+  const lit = [];
+  board.parent.traverse(node => {
+    if (node.material?.name === 'Amber lens' && node.material.emissive.getHex()) lit.push(node);
+  });
+  assert.equal(lit.length, 6, 'the two LED groups can light independently');
+  model.toggleTest();
+  rig.update();
+  assert.ok(!rig.node('PulseHandParts').visible);
+  assert.ok(lit.every(node => !node.material.emissive.getHex()));
 });
 
 test('LumenPnP · a powered pick indexes only its own reel, drive, tape and remaining parts', () => {

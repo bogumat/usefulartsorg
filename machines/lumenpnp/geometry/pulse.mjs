@@ -1,13 +1,11 @@
 // Pulse 12 is a second, independently populated practice board. Dimensions in mm.
 import * as T from 'three';
-import { box, cyl, finish, group, label, pi, put, tau } from '../../../tools/model-kit/model-kit.mjs';
+import { box, cyl, finish, group, label, pi, put } from '../../../tools/model-kit/model-kit.mjs';
 import { black, gold, red, rubber, silver, steel, white } from './materials.mjs';
 import { boardZ, height, stripZ, worldX, worldZ } from '../simulation/layout.js';
-import { pulseBoard, pulsePlacements, pulsePockets, pulseFiducials } from '../simulation/pulse.js';
+import { pulseBoard, pulsePlacements, pulsePockets, packageType } from '../simulation/pulse.js';
+import { circuitBoard } from './kicad.mjs';
 
-const mask = finish('Blue solder mask', 0x124895, .21, .31);
-const copper = finish('Blue masked copper', 0x226eb6, .29, .33);
-const substrate = finish('Laminate', 0xbfaa76, .08, .51);
 const amber = finish('Amber lens', 0xff9519, .04, .22);
 const ceramic = finish('Capacitor ceramic', 0xc49a66, .07, .45);
 const sides = [-1, 1];
@@ -25,7 +23,7 @@ function gullWing(g, x, side, bodyEdge, reach, halfHeight, width) {
 }
 
 function component(g, type) {
-  switch (type) {
+  switch (packageType(type)) {
     case 'resistor':
       box(g, white, 0,.225,0, 1.4,.37,.77);
       box(g, rubber, 0,.445,0, 1.13,.11,.78);
@@ -33,15 +31,15 @@ function component(g, type) {
       break;
     case 'led':
       box(g, white, 0,.29,0, 2,.42,1.25, .06);
-      box(g, amber, 0,.63,0, 1.38,.3,1.14, .12);
-      box(g, gold, 0,.78,0, .38,.04,.38);
+      box(g, amber, 0,.58,0, 1.38,.2,1.14, .12);
+      box(g, gold, 0,.68,0, .38,.04,.38);
       for (const s of sides) box(g, silver, s*.73,.065,0, .54,.13,1.2);
       box(g, black, -.81,.505,0, .12,.03,1);
       box(g, black, -.24,.07,0, .12,.03,.8);
       break;
     case 'capacitor':
-      box(g, ceramic, 0,.55,0, 1.62,1.05,1.22, .09);
-      for (const s of sides) box(g, silver, s*.835,.55,0, .33,1.1,1.25, .06);
+      box(g, ceramic, 0,.625,0, 1.62,1.2,1.22, .09);
+      for (const s of sides) box(g, silver, s*.835,.625,0, .33,1.25,1.25, .06);
       break;
     case 'diode':
       box(g, black, 0,.67,0, 2.7,1.12,1.8, .12);
@@ -64,140 +62,9 @@ function component(g, type) {
       }
       cyl(g, rubber, -1.74,1.73,1.22, .29,.04,'y',14);
       cyl(g, rubber, 0,.14,0, .56,.02,'y',16);
-      label(g, steel, 'P12', 0,1.75,0, 2.2,.86, -pi/2);
+      label(g, steel, '555', 0,1.75,0, 2.2,.86, -pi/2);
       break;
   }
-}
-
-// A footprint and its part use the same local X/Z axes. Positive machine
-// rotation turns local +X towards the back of the board (world -Z).
-function path(g, mat, points, width, y = -.05) {
-  for (let i = 1; i < points.length; i++) {
-    const [x,z] = points[i-1], [u,v] = points[i];
-    box(g, mat, (x+u)/2,y,(z+v)/2, Math.hypot(u-x,v-z)+width*.35,.03,width,
-      0, 0,Math.atan2(z-v,u-x));
-  }
-}
-
-function via(g, x,z) {
-  cyl(g, gold, x,-.036,z, .32,.05,'y',10);
-  cyl(g, rubber, x,-.01,z, .16,.022,'y',10);
-}
-
-function footprint(g, p) {
-  const x = p.x - pulseBoard.x, z = pulseBoard.y - p.y;
-  const a = p.angle*pi/180, c = Math.cos(a), s = Math.sin(a);
-  const at = (u,v) => [x+u*c+v*s, z-u*s+v*c];
-  function pad(u,v, width,depth, mat = gold) {
-    const [px,pz] = at(u,v);
-    box(g, mat, px,-.035,pz, width,.07,depth, 0, 0,a);
-  }
-  function pin(u,v, width,depth, dx,dz) {
-    pad(u,v, width,depth);
-    path(g, copper, [at(u,v),at(u+dx,v+dz)], .28);
-    via(g, ...at(u+dx,v+dz));
-  }
-  if (p.type === 'ic') {
-    for (const side of sides) for (let i = 0; i < 4; ++i) {
-      const u = (i-1.5)*1.27;
-      pin(u,side*2.63, .64,1.5, 0,side*1.65);
-    }
-    pad(-2.92,2.61, .52,.52, white);
-    for (const side of sides) pad(side*2.63,0, .17,3.5, white);
-  } else if (p.type === 'transistor') {
-    pin(0,-1.12, 1,1.1, 0,-2.3);
-    for (const side of sides) pin(.95*side,1.12, 1,1.1, 0,2.3);
-  } else if (p.type === 'led' || p.type === 'resistor') {
-    // Each pair lies on a common radius. The negative local Z direction
-    // points towards the outside of the dial for all twelve angles.
-    if (p.type === 'led') {
-      pin(-.98,0, 1,1.48, 0,-1.92);
-      pad(.98,0, 1,1.48);
-      pad(-1.93,0, .28,2.28, white);
-      path(g, copper, [at(.98,0),at(.98,2),at(-.78,3.76),at(-.78,6.5)], .32);
-    } else {
-      pin(.78,0, .83,.98, 0,2);
-      pad(-.78,0, .83,.98);
-    }
-  } else if (p.type === 'diode') {
-    for (const side of sides) pin(side*1.56,0, 1.16,1.25, side*2,0);
-    pad(-2.57,0, .28,2.1, white);
-  } else {
-    for (const side of sides) pin(side*.96,0, .98,1.48, side*1.5,0);
-  }
-  const name = p.ref;
-  const [tx,tz] = p.type === 'led' ? at(0,-4.22)
-    : p.type === 'resistor' ? at(2.9,-.65)
-    : p.type === 'diode' ? [x + 1.63*Math.sign(x), z-4.91]
-    : [x, z - (p.type === 'ic' ? 4.31 : 3.9)];
-  label(g, white, name, tx,-.009,tz, name.length*.78,1.03, -pi/2);
-}
-
-function disc(g, x,z, inner,outer, mat, y = -.014) {
-  put(g, mat, new T.RingGeometry(inner,outer,outer > 6 ? 96 : 16), x,y,z, -pi/2);
-}
-
-function circuitBoard(g) {
-  const w = pulseBoard.width/2, d = pulseBoard.depth/2;
-  const edge = inset => {
-    const u = w-inset, v = d-inset;
-    return [[-u+3,-v],[u-3,-v],[u,-v+3],[u,v-3],[u-3,v],[-u+3,v],[-u,v-3],[-u,-v+3],[-u+3,-v]];
-  };
-  const outline = new T.Shape(edge(0).map(([x,z]) => new T.Vector2(x,z)));
-  // Two 0.1-inch header rows with through-plated annuli.
-  for (const side of sides) for (let i = -7; i <= 7; i++) {
-    const x = side*40, z = 2.54*i;
-    const drill = new T.Path();
-    drill.absarc(x,z,.48,0,tau);
-    outline.holes.push(drill);
-    disc(g, x,z, .48,.94, gold);
-    put(g, gold, new T.RingGeometry(.48,.94,16), x,-1.68,z, pi/2);
-    const tx = side*37.6;
-    path(g, copper, [[x,z],[tx,z],[tx-side*1.1,z-Math.sign(i)*1.1]], .27);
-  }
-  put(g, substrate, new T.ExtrudeGeometry(outline, { bevelEnabled:false, depth:1.56, curveSegments:6 }),
-    0,-.08,0, pi/2);
-  put(g, mask, new T.ShapeGeometry(outline,6), 0,-.06,0, -pi/2);
-  put(g, mask, new T.ShapeGeometry(outline,6), 0,-1.66,0, pi/2);
-  path(g, white, edge(1.2), .17,-.023);
-
-  for (const fiducial of pulseFiducials) {
-    const x = fiducial.x - pulseBoard.x, z = pulseBoard.y - fiducial.y;
-    cyl(g, rubber, x,-.035,z, 1.68,.06,'y',24);
-    // Keep the plating above the dark mask after GLB position quantisation.
-    cyl(g, gold, x,0,z, .58,.04,'y',32);
-    disc(g, x,z, 1.93,2.12, white);
-  }
-  // Dial markings and the perimeter return trace.
-  disc(g, 0,0, 27.73,28.06, copper,-.034);
-  disc(g, 0,0, 15.6,15.77, white);
-  for (let i = 0; i < 60; i++) {
-    const a = tau*i/60;
-    const tick = r => [r*Math.sin(a),-r*Math.cos(a)];
-    const major = i%5 === 0;
-    path(g, major ? gold : white, [tick(major ? 24.4 : 24.45),tick(major ? 22.8 : 23.9)],
-      major ? .44 : .18,-.021);
-  }
-  for (const side of sides) {
-    for (let i = 0; i < 4; i++) {
-      const x = side*(24+i*2.54);
-      for (const back of sides) {
-        box(g, gold, x,-.03,back*26, 1.47,.06,3);
-        path(g, copper, [[x,back*26],[x,back*22],[x-side*2,back*20]], .27);
-      }
-    }
-    for (const end of sides) for (let i = 0; i < 3; i++) {
-      path(g, copper, [[side*(4.1+1.27*i),end*2],[side*(4.1+1.27*i),end*(5+.55*i)],
-        [side*(11.1+1.27*i),end*(12+.55*i)],[side*(11.1+1.27*i),end*(13+.55*i)]], .24);
-    }
-  }
-  label(g, white, 'PULSE', -2,-.012,-32.8, 12.7,2.9, -pi/2);
-  label(g, gold, '12', 8,-.012,-32.8, 4.4,2.9, -pi/2);
-  path(g, gold, [[-20,-32.7],[-17.4,-32.7],[-16.2,-34.7],[-14.9,-30.9],
-    [-13.9,-32.7],[-11,-32.7]], .45,-.022);
-  label(g, white, 'USEFUL ARTS', 0,-.012,32.9, 17,1.75, -pi/2);
-  label(g, white, 'REV 01', 38,-.012,-31, 8.5,1.5, -pi/2);
-  for (const p of pulsePlacements) footprint(g,p);
 }
 
 function screw(g, x,y,z) {

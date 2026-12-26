@@ -10,7 +10,7 @@ import {
 /** @typedef {{ placed: number, history: number[] }} Material */
 /** @typedef {{ x: number, y: number }} Point */
 /** @typedef {Point & { elapsed: number, locked: boolean, timeScale: number }} Session */
-/** @typedef {Session & { version: 2 | 3, boardId: BoardId, materials: Record<BoardId, Material> }} Save */
+/** @typedef {Session & { version: 2 | 3, pulseRevision?: 'B', boardId: BoardId, materials: Record<BoardId, Material> }} Save */
 /** @typedef {Point & { z: number, angles: number[], held: (number | null)[],
  *                     placed: number, indexed: number, pickIndex: number }} Pose */
 /** @typedef {{ from: Pose, to: Pose, time: number, end: number, action: string, stage: string,
@@ -22,6 +22,11 @@ const isBoard = id => typeof id === 'string' && Object.hasOwn(boards, id);
 /** @param {Point} point */
 const inTravel = ({ x, y }) => Number.isFinite(x) && x >= 0 && x <= maxX &&
   Number.isFinite(y) && y >= 0 && y <= maxY;
+
+// Nominal TLC555 half-periods are ln(2) × RC. Both timing caps are 1 µF.
+const halfPeriod = new Map();
+for (const n of [11, 12, 1, 5, 6, 7]) halfPeriod.set('LED' + n, Math.LN2 * .68);
+for (const n of [2, 3, 4, 8, 9, 10]) halfPeriod.set('LED' + n, Math.LN2);
 
 // Each lane advances only on its own picks in the ordered Pulse job.
 const feeds = boards.pulse.lanes.map(({ type, pitch }) => ({
@@ -35,11 +40,29 @@ function oldPocket(index) {
   return { x: [340, 352, 364, 376, 388, 403][i], y: 252 - boards.pulse.pockets[index].offset };
 }
 
+// Older Pulse saves used an illustrative 40-part board. Recover the
+// original travel times for moved targets before continuing on Rev B.
+function originalPulse() {
+  const { board, placements } = boards.pulse;
+  /** @type {Record<string, number[]>} */
+  const old = {
+    C1: [-12, 0], C2: [12, 0], C3: [-7, 9], C4: [-7, -9], C5: [7, 9], C6: [7, -9],
+    Q1: [-33, 17], Q2: [-33, -17], Q3: [33, 17], Q4: [33, -17],
+    D1: [-33, 6], D2: [-33, -6], D3: [33, 6], D4: [33, -6],
+  };
+  return placements.slice(0, 40).map(p => {
+    const pos = old[p.ref];
+    return pos ? { ...p, x: board.x + pos[0], y: board.y + pos[1] } : p;
+  });
+}
+
 // OpenPnP coordinates track the down-looking camera. Both nozzles use the
 // same Z belt, so for every mm N1 travels down, N2 travels up one mm.
 /** @param {Point} origin @param {number} placed @param {BoardId} boardId */
-function plan({ x, y }, placed, boardId, oldStrips = false) {
-  const { fiducials, placements, pockets, lanes } = boards[boardId];
+function plan({ x, y }, placed, boardId, priorVersion = 0) {
+  const { fiducials, pockets, lanes } = boards[boardId];
+  const placements = priorVersion ? originalPulse() : boards[boardId].placements;
+  const oldStrips = priorVersion === 2;
   /** @type {Pose} */
   const initial = { x, y, z: travelZ, angles: [0, 0], held: [null, null], placed, indexed: placed, pickIndex: placed };
   /** @type {Move[]} */
@@ -141,6 +164,8 @@ export class LumenPnP {
     /** @type {boolean | undefined} */
     this.feedPreference = undefined;
     this.running = this.locked = false;
+    /** @type {number | null} */
+    this.testTime = null;
     this.elapsed = this.until = 0;
     this.inspectFrom = Infinity;
     /** @type {BoardId} */
@@ -166,7 +191,16 @@ export class LumenPnP {
     if (id !== this.boardId) this.prepare(this.pose, this.materials[id].placed, id);
     return true;
   }
-  get busy() { return this.running; }
+  get busy() { return this.running || this.testing; }
+  get testing() { return this.testTime !== null; }
+  toggleTest() {
+    if (this.boardId === 'pulse' && this.complete) this.testTime = this.testing ? null : 0;
+  }
+  /** @param {string} ref */
+  lit(ref) {
+    const half = halfPeriod.get(ref);
+    return this.testTime !== null && half !== undefined && Math.floor(this.testTime / half) % 2 === 0;
+  }
   get x() { return this.pose.x; }
   get y() { return this.pose.y; }
   get z() { return this.pose.z; }
@@ -201,6 +235,7 @@ export class LumenPnP {
   get action() { return this.current?.action ?? null; }
   get active() { return this.current?.active ?? null; }
   get stage() {
+    if (this.testing) return 'LED test · 1×';
     const next = this.board.placements[this.placed];
     return this.current?.stage ?? (next ? `Ready to place ${next.ref}` : 'Board complete');
   }
@@ -236,7 +271,12 @@ export class LumenPnP {
   nextAlignment() { return this.runTo('align'); }
   /** @param {number} dt */
   advance(dt) {
-    if (!this.running || !(dt > 0)) return;
+    if (!(dt > 0)) return;
+    if (this.testTime !== null) {
+      this.testTime += dt; // Test the finished circuit at 1× regardless of placement time-lapse.
+      return;
+    }
+    if (!this.running) return;
     // Next pick uses time-lapse up to descent, then shows the contact and
     // feed at 1×. Split a frame crossing that boundary in real seconds.
     let delta = dt * this.timeScale;
@@ -255,6 +295,7 @@ export class LumenPnP {
   prepare(origin, placed, boardId = this.boardId, elapsed = 0, locked = false) {
     const job = plan(origin, placed, boardId);
     if (locked && !(elapsed >= 0 && elapsed < job.duration)) throw Error('Invalid LumenPnP run time');
+    this.testTime = null;
     this.boardId = boardId;
     this.materials[boardId].placed = placed;
     this.job = job;
@@ -272,7 +313,7 @@ export class LumenPnP {
   }
   // The workshop calls stop() on navigation before saving the tab.
   // Keep the exact in-flight pose until the operator explicitly ends a job.
-  stop() { this.running = false; }
+  stop() { this.running = false; this.testTime = null; }
   endJob() {
     if (!this.locked) return;
     // The populated prefix is the entire material state between runs.
@@ -308,7 +349,7 @@ export class LumenPnP {
   /** @returns {Save} */
   snapshot() {
     const { x, y } = this.job.initial;
-    return { version: 3, boardId: this.boardId, x, y, timeScale: this.timeScale, elapsed: this.elapsed,
+    return { version: 3, pulseRevision: 'B', boardId: this.boardId, x, y, timeScale: this.timeScale, elapsed: this.elapsed,
       locked: this.locked, materials: structuredClone(this.materials) };
   }
   /** @param {Save | (Session & Material & { version: 1 })} saved */
@@ -323,10 +364,13 @@ export class LumenPnP {
     if (!isBoard(boardId) || !inTravel(saved) || typeof locked !== 'boolean' ||
         !Number.isFinite(elapsed) || (!locked && elapsed !== 0) ||
         !(this.spec.capabilities.speeds ?? [1]).includes(timeScale)) throw Error('Invalid LumenPnP save');
+    const revision = saved.version === 1 ? undefined : saved.pulseRevision;
+    if (revision !== undefined && revision !== 'B') throw Error('Invalid LumenPnP revision');
     for (const id of /** @type {BoardId[]} */ (Object.keys(boards))) {
       const material = materials?.[id];
+      const limit = id === 'pulse' && !revision ? 40 : boards[id].placements.length;
       /** @param {number} count */
-      const valid = count => Number.isInteger(count) && count >= 0 && count <= boards[id].placements.length;
+      const valid = count => Number.isInteger(count) && count >= 0 && count <= limit;
       if (!material || !valid(material.placed) || !Array.isArray(material.history) ||
           !material.history.every(valid)) throw Error('Invalid LumenPnP inventory');
     }
@@ -334,14 +378,16 @@ export class LumenPnP {
     // reconstructs held parts and placements without consuming them twice.
     const placed = materials[boardId].placed;
     let time = elapsed;
-    if (saved.version === 2 && boardId === 'pulse' && locked) {
+    if (!revision && boardId === 'pulse' && locked) {
       // Preserve the exact move and its fractional progress. Zero-length feed
       // strokes in the old timeline keep all other move indices in sync.
-      const old = plan(saved, placed, boardId, true).moves;
+      const old = plan(saved, placed, boardId, saved.version).moves;
       const i = old.findIndex(m => elapsed < m.end);
       if (i < 0 || elapsed < 0) throw Error('Invalid LumenPnP run time');
       const move = plan(saved, placed, boardId).moves[i];
-      time = move.time + (move.end - move.time) * (elapsed - old[i].time) / (old[i].end - old[i].time);
+      // The old park stroke now approaches R13 with both nozzles clear.
+      if (move.time !== old[i].time || move.end !== old[i].end)
+        time = move.time + (move.end - move.time) * (elapsed - old[i].time) / (old[i].end - old[i].time);
     }
     this.prepare(saved, placed, boardId, time, locked);
     this.materials = structuredClone(materials);

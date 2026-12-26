@@ -1,4 +1,4 @@
-// Six 7-inch supply reels in a compact tabletop holder. Coordinates in mm.
+// Eight 7-inch supply reels in a compact tabletop holder. Coordinates in mm.
 import * as T from 'three';
 import { batches, box, cyl, finish, group, label, pi, put, tau } from '../../../tools/model-kit/model-kit.mjs';
 import { aluminium, black, red, rubber, silver, steel, white } from './materials.mjs';
@@ -83,7 +83,7 @@ function spool(rack, lane, i, profile) {
   const { width, x } = lane;
   const g = group(rack, 'Reel'+i, worldX(x),reelCentre.y,reelCentre.z);
   const plastic = i === 3 ? black : ivory;
-  const tape = i < 3 ? paper : dark;
+  const tape = lane.paper ? paper : dark;
   cyl(g, tape, 0,0,0, reelRadius,width,'x',96);
   cyl(g, liner, .5,0,0, reelRadius+.06,width-3,'x',96);
   const count = Math.round(tau*reelRadius/lane.pitch);
@@ -97,7 +97,7 @@ function spool(rack, lane, i, profile) {
     section(g, plastic, profile, s*(width/2+.9),0,0, 1);
     // Concentric winding seams, visible between the spokes.
     for (let r = 36; r < reelRadius; r += 6) {
-      put(g, i < 3 ? white : black, new T.RingGeometry(r,r+.65,48), s*(width/2+.04),0,0, 0,s*pi/2);
+      put(g, lane.paper ? white : black, new T.RingGeometry(r,r+.65,48), s*(width/2+.04),0,0, 0,s*pi/2);
     }
     put(g, steel, new T.RingGeometry(6.3,10,24), edge+s*.1,0,0, 0,s*pi/2);
     box(g, red, edge+s*.08,79,0, .2,19,11);
@@ -109,12 +109,12 @@ function spool(rack, lane, i, profile) {
   if (i === 0 || i === lanes.length-1) {
     const s = i === 0 ? -1 : 1, edge = s*(width/2+1.55);
     box(g, white, edge,19,0, .25,13,34);
-    label(g, black, i === 0 ? '0603' : 'SOIC 8', edge+s*.14,20,0, 25,5.8, 0,s*pi/2);
+    label(g, black, lane.code, edge+s*.14,20,0, 25,5.8, 0,s*pi/2);
     box(g, red, edge+s*.14,15,0, .1,1,25);
     for (let k = 0; k < 15; k++) box(g, black, edge,37+k*1.45,0, .22,k%3 ? .58 : 1,12);
   }
   // Bake the starting phase so every animated pivot starts at zero.
-  const phase = [.44,-.29,.68,.13,-.48,.26][i];
+  const phase = [.44,-.29,.68,.13,-.48,.26,-.17,.35][i];
   for (const pieces of batches.get(g).values()) for (const piece of pieces) piece.rotateX(phase);
 }
 
@@ -126,7 +126,7 @@ function supply(rack, lane, i) {
   const dy = y-reelCentre.y, dz = reelCentre.z-z;
   const angle = Math.asin((reelRadius+radius)/Math.hypot(dy,dz)) - Math.atan2(dy,dz);
   const length = dz*Math.cos(angle)-dy*Math.sin(angle);
-  const carrier = i < 3 ? white : dark;
+  const carrier = lane.paper ? white : dark;
   cyl(rack, steel, x,y,z, radius-.3,width+1,'x',24);
   for (const s of sides) cyl(rack, black, x+s*(width/2+1),y,z, radius+1,1,'x',24);
   box(rack, carrier, x,y-radius,305, width,.6,10);

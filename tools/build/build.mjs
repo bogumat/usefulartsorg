@@ -109,7 +109,7 @@ if (Object.keys(metafile.inputs).some(path => path.startsWith('node_modules/thre
   throw Error('Import Three.js through engine/rendering/three.js to share the gallery runtime');
 }
 for (const file of outputFiles) {
-  if (file.path.endsWith('.js')) await writeFile(file.path, file.contents);
+  if (/\.(js|zip)$/.test(file.path)) await writeFile(file.path, file.contents);
 }
 await copyFile('node_modules/react/LICENSE', dist + 'assets/react-LICENSE.txt');
 const css = fonts + await readFile(output + '/site.css', 'utf8') +

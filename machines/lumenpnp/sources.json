@@ -1,7 +1,7 @@
 {
   "authors": ["arnavgupta"],
-  "geometry": "generated",
-  "licence": "Original software under MIT. The generated model, poster and both boards are for Useful Arts under the asset terms in NOTICE.md. No third-party CAD, images, configuration files or sample jobs are bundled.",
+  "geometry": "hybrid",
+  "licence": "Original software under MIT. The generated model, poster and Practice board are for Useful Arts under the asset terms in NOTICE.md. See hardware/pulse-12/LICENSE.md for the original Pulse 12 build files and the KiCad library exception.",
   "sources": [
     {
       "title": "Opulo LumenPnP v4.2 datasheet, p. 4",
@@ -51,7 +51,7 @@
     {
       "title": "Opulo feeder overview",
       "url": "https://docs.opulo.io/feeders/1-overview/feeder-overview/",
-      "basis": "Powered feeder slot usage by tape width, drive and peel mechanisms. The six powered feeders in front slots 16 through 21 supply Pulse 12."
+      "basis": "Powered feeder slot usage by tape width, drive and peel mechanisms. The eight powered feeders in front slots 16 through 23 supply Pulse 12."
     },
     {
       "title": "Opulo loading instructions for 8 and 12 mm tape",
@@ -66,11 +66,26 @@
     {
       "title": "Opulo reel holder",
       "url": "https://www.opulo.io/products/reel-holder",
-      "basis": "7-inch reels. The separate six-reel tabletop stand, spoked flanges and illustrative winding radius are original to this simulation."
+      "basis": "7-inch reels. The separate eight-reel tabletop stand, spoked flanges and illustrative winding radius are original to this simulation."
     },
     {
-      "title": "Pulse 12 assembly exercise",
-      "basis": "Original 90 × 74 mm practice PCB, six tape lanes, package geometry and 40 placement points in simulation/pulse.js and geometry/pulse.mjs. Illustrative dimensions and traces."
+      "title": "Pulse 12 Rev B",
+      "basis": "Original 90 × 74 mm two-layer circuit in hardware/pulse-12. geometry/kicad.mjs reads its two copper layers, pads and vias at build time. Eight feeder lanes, 42 top-side placements and a hand-fitted power header. Component references and mechanical assumptions are recorded in BOM.csv and SOURCING.md."
+    },
+    {
+      "title": "KiCad standard symbol and footprint libraries",
+      "url": "https://www.kicad.org/libraries/license/",
+      "basis": "Embedded library items in the KiCad 10 schematic and layout. CC BY-SA 4.0 with the electronic design exception."
+    },
+    {
+      "title": "Texas Instruments TLC555 CMOS timer",
+      "url": "https://www.ti.com/lit/ds/symlink/tlc555.pdf",
+      "basis": "Supply range and timing thresholds. The preview uses ideal RC timing. The discrete models used for the separate ngspice checks are approximate and the prototype has not been built."
+    },
+    {
+      "title": "KiCad CLI position file export",
+      "url": "https://docs.kicad.org/master/en/cli/cli.html",
+      "basis": "Front-side SMT positions in millimetres for the OpenPnP placement file and matching Pulse 12 CSV."
     },
     {
       "title": "Opulo job validation",

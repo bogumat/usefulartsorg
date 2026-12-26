@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { SimulationClock } from '../../../engine/simulation/clock.js';
 import spec from '../simulation/definition.js';
 import { boards } from '../simulation/boards.js';
 import {
@@ -20,6 +21,41 @@ function step(model) {
   assert.ok(!model.busy);
   assert.equal(model.z, travelZ);
 }
+
+test('The completed Pulse board previews two independent timers at 1× and respects workshop pause', () => {
+  const model = machine(), clock = new SimulationClock(model);
+  const leds = () => Array.from({ length: 12 }, (_, i) => i + 1).filter(n => model.lit('LED' + n));
+  model.selectBoard('pulse');
+  model.toggleTest();
+  assert.ok(!model.testing && !model.busy);
+  clock.speed = 20;
+  model.toggle();
+  model.advance(100);
+  const complete = model.snapshot();
+  model.toggleTest();
+  assert.ok(model.busy && model.testing && !model.running);
+  assert.equal(leds().length, 12);
+  for (const t of [0, 250, 500]) clock.tick(t);
+  assert.deepEqual(leds(), [2, 3, 4, 8, 9, 10]);
+  clock.pause();
+  clock.tick(2000);
+  clock.resume();
+  clock.tick(2500);
+  assert.deepEqual(leds(), [2, 3, 4, 8, 9, 10]);
+  clock.tick(2750);
+  assert.deepEqual(leds(), []);
+  clock.tick(3000);
+  assert.deepEqual(leds(), [1, 5, 6, 7, 11, 12]);
+  assert.deepEqual(model.snapshot(), complete);
+  model.selectBoard('practice');
+  assert.ok(!model.testing && !model.busy);
+  model.selectBoard('pulse');
+  model.toggleTest();
+  model.reset();
+  assert.ok(model.complete && !model.testing);
+  model.toggleTest();
+  assert.ok(model.undo() && !model.testing && !model.placed);
+});
 
 test('Desktop feeds start visible and remain independent of playback', () => {
   const model = machine();
@@ -360,10 +396,10 @@ test('invalid saved travel, inventory and job times cannot start a run', () => {
   const snapshot = model.snapshot();
   const { practice, pulse } = snapshot.materials;
   for (const invalid of [
-    { x: -1 }, { y: '50' }, { timeScale: 0 }, { boardId: '__proto__' }, { boardId: ['pulse'] },
+    { pulseRevision: 'unknown' }, { x: -1 }, { y: '50' }, { timeScale: 0 }, { boardId: '__proto__' }, { boardId: ['pulse'] },
     { materials: { practice } }, { materials: { pulse, practice: { ...practice, placed: 15 } } },
     { materials: { practice, pulse: { ...pulse, history: [-1] } } },
-    { materials: { practice, pulse: { ...pulse, placed: 41 } } },
+    { materials: { practice, pulse: { ...pulse, placed: 43 } } },
     { locked: true, elapsed: model.remaining + 1 }, { locked: false, elapsed: .01 },
   ]) {
     assert.throws(() => model.restore({ ...snapshot, ...invalid }), /Invalid LumenPnP/);
@@ -404,6 +440,22 @@ test('A v2 Pulse save migrates the second driver pickup from the old strip to th
   assert.equal(model.feedDistance('capacitor'), 8);
 });
 
+test('A completed six-reel save finishes Pulse with just the two new timing resistors', () => {
+  const model = machine();
+  model.restore({ version: 3, boardId: 'pulse', ...park, timeScale: 1, locked: false, elapsed: 0,
+    materials: { practice: { placed: 0, history: [] }, pulse: { placed: 40, history: [0] } } });
+  assert.equal(model.placed, 40);
+  assert.ok(!model.complete);
+  assert.deepEqual(model.board.placements.slice(model.placed).map(p => p.ref), ['R13', 'R14']);
+  assert.equal(model.feedDistance('resistor'), 48);
+  model.toggle();
+  model.advance(100);
+  assert.equal(model.placed, 42);
+  for (const type of ['r680k', 'r1m']) assert.equal(model.feedDistance(type), 4);
+  assert.ok(model.undo() && model.placed === 40);
+  assert.ok(model.undo() && model.placed === 0);
+});
+
 test('board selection, material resets and Undo preserve the other mounted board', () => {
   const model = machine();
   model.toggle();
@@ -412,7 +464,7 @@ test('board selection, material resets and Undo preserve the other mounted board
   assert.equal(model.selectBoard('constructor'), false);
   assert.ok(model.selectBoard('pulse'));
   assert.equal(model.board, boards.pulse);
-  assert.equal(model.board.placements.length, 40);
+  assert.equal(model.board.placements.length, 42);
   assert.equal(model.progress, 0);
   assert.ok(!model.complete && !model.canUndo);
   at(model, park);
@@ -436,7 +488,7 @@ test('board selection, material resets and Undo preserve the other mounted board
   reopened.resetMaterial();
   assert.equal(reopened.placed, 0);
   reopened.selectBoard('pulse');
-  assert.equal(reopened.progress, 1 / 40);
+  assert.equal(reopened.progress, 1 / 42);
   reopened.nextAlignment();
   reopened.advance(100);
   assert.deepEqual(reopened.held, [null, 1]);

@@ -10,16 +10,15 @@ const carrier = finish('Embossed carrier', 0x414853, .12, .39);
 const film = finish('Peel film', 0xbdeaff, .23, .22, .16);
 const brass = finish('Peel gears', 0xeca83b, .59, .26);
 const sides = [-1, 1];
-const codes = ['330R', 'LED', '100n', 'FET', 'SOD', 'SOIC'];
 
 function rect(x, z, w, d) {
   const u = w/2, v = d/2;
   return new T.Shape([[-u,-v], [u,-v], [u,v], [-u,v]].map(([a,b]) => new T.Vector2(x+a, z+b)));
 }
 
-function carrierTape(g, { width, pitch, length, depth, height }, i) {
+function carrierTape(g, { width, pitch, length, depth, height, paper }, i) {
   const tape = group(g, 'Tape' + i);
-  const mat = i < 3 ? white : carrier;
+  const mat = paper ? white : carrier;
   // One continuous length. Its tail emerges from the nose. The supply end
   // overlaps the input guide beneath the opaque bridge even at full travel.
   const edge = -width/2, front = -11.75, back = 84;
@@ -35,7 +34,7 @@ function carrierTape(g, { width, pitch, length, depth, height }, i) {
     const w = length + .42, d = depth + .46;
     shape.holes.push(rect(.5,z,w,d));
     // Recessed pockets with a dark, flat seat under each actual package.
-    box(tape, i < 3 ? steel : rubber, .5,-.1,z, w+.12,.2,d+.12);
+    box(tape, paper ? steel : rubber, .5,-.1,z, w+.12,.2,d+.12);
   }
   put(tape, mat, new T.ExtrudeGeometry(shape, { bevelEnabled: false, depth: wall, curveSegments: 5 }),
     0,wall,0, pi/2);
@@ -43,7 +42,7 @@ function carrierTape(g, { width, pitch, length, depth, height }, i) {
 
 // A fixed metal guide clips the edges of the moving tape. Two red pointers
 // identify the pick line even when the head is at the other end of the bed.
-function window(g, { width, slot }, i) {
+function window(g, { width, slot, code }) {
   const span = width/2;
   box(g, black, 0,-4.4,4, 14.8,8,49, .8);
   box(g, silver, 0,-.32,4, 13.9,.18,48);
@@ -60,7 +59,7 @@ function window(g, { width, slot }, i) {
   box(g, red, 0,3.34,-22, 14.8,1.8,6, .55);
   box(g, black, 0,4.3,-22, 13.3,.55,4.7);
   label(g, white, String(slot), -4.25,4.62,-22, 3.5,2.36, -pi/2);
-  label(g, gold, codes[i], 2.27,4.62,-22, 6.2,1.83, -pi/2);
+  label(g, gold, code, 2.27,4.62,-22, 6.2,1.83, -pi/2);
   for (const s of sides) {
     cyl(g, steel, s*6,2.64,-17.4, .96,.38,'y',12);
     cyl(g, rubber, s*6,2.85,-17.4, .48,.12,'y',6);
@@ -112,7 +111,7 @@ function peeling(g, { width, height }, i) {
   }
 }
 
-function housing(g, { width }, i) {
+function housing(g, { width, paper }, i) {
   // The slot blade is just outside the 20 mm front extrusion. Hook over the
   // extrusion, then drop the latch and the board against its contacts.
   box(g, black, 0,-15,38, 14.5,26,82, 1.17);
@@ -126,7 +125,7 @@ function housing(g, { width }, i) {
   box(g, black, 0,-4.64,100, 14.6,8.4,12, .8);
   box(g, black, 0,-1.6,54, 14.7,2.6,91);
   box(g, steel, 0,-.2,90, width+.12,.36,32);
-  box(g, i < 3 ? white : carrier, 0,.08,90, width,.19,32);
+  box(g, paper ? white : carrier, 0,.08,90, width,.19,32);
   for (const s of sides) {
     // Screw bosses, vents and motor end plate.
     for (const z of [2,34,64,96]) {
@@ -159,7 +158,7 @@ export function feeders(base) {
   lanes.forEach((lane, i) => {
     const g = group(bank, 'Slot' + lane.slot, worldX(lane.x));
     housing(g,lane,i);
-    window(g,lane,i);
+    window(g,lane);
     carrierTape(g,lane,i);
     sprocket(g,lane,i);
     peeling(g,lane,i);

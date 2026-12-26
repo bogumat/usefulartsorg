@@ -32,6 +32,8 @@
 .pnp-map text { text-anchor: middle; font: 2.95px var(--eva-mono); letter-spacing: 0; }
 .pnp-map [data-part=held] rect { fill: #ffbf59; stroke: none; }
 .pnp-map [data-part=placed] rect { fill: var(--eu-mint); stroke: none; }
+.pnp-map [data-lit] rect { fill: #ffbf39; stroke: #fff2a4; stroke-width: 1.4px; }
+.pnp-test { margin: 0 0 7px; font-size: 14px; line-height: 1.3; }
 .pnp-key { justify-content: space-evenly; }
 .pnp-key span::before { content: ''; display: inline-block; width: 13px; height: 6px; border: 1px solid currentColor; margin-right: 5px; }
 .pnp-key span:nth-child(2)::before { background: #ffbf59; border-color: #ffbf59; }
@@ -40,6 +42,9 @@
 .pnp-boards button { flex-direction: column; padding: 7px 2px; gap: 5px; }
 .pnp-boards small { color: inherit; font-size: 12px; letter-spacing: 0; }
 .pnp-boards button[aria-pressed=true]:disabled { opacity: 1; }
+.pnp-project { display: flex; flex-wrap: wrap; gap: 5px 12px; align-items: center; justify-content: space-between; margin-top: 10px; }
+.pnp-project a { color: var(--eu-accent); font-size: 14px; }
+.pnp-project small { color: var(--eu-muted); font-size: 13px; }
 .pnp-inventory .row { gap: 10px; font-size: 14px; line-height: 1.6; }
 .pnp-inventory [data-active=true] { color: #ffbf59; }
 .pnp-inventory .row span { flex: 1; }
