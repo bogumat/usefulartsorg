@@ -83,6 +83,7 @@ export function Run({ model, redraw }) {
 export function Guide() {
   return <>
     <p>Choose Practice to place 14 identical resistors from a strip, or Pulse 12 to populate a blue LED ring board from six powered feeders. The head starts homed. Both boards stay mounted and keep their own progress. Choose Work to see the route, then Start.</p>
+    <p>Enable Machine sound in the top bar to hear travel, vacuum and feed strokes. Try Next pick at 1× to hear the sprocket clicks.</p>
     <p>Step runs one action and waits. The first three steps locate the board fiducials with the downward camera. The next two pick parts. Follow red N1 and blue N2 in Nozzles. Lowering one tip raises the other.</p>
     <p>PiP toggles both cameras. They start open on desktop and closed on phones. Drag a feed to move it or drag any corner to resize it. Double-click a corner to reset that feed.</p>
     <p>Select a feed to enlarge it, adjust its zoom, then choose Back to return to the machine. Each lens remembers its own zoom.</p>

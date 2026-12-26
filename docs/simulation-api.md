@@ -105,7 +105,7 @@ the [machining defaults](../engine/simulation/capabilities.js). See the
 | `workView`, `views`, `bench` | Map Work to a camera preset. Add preset names or objects with `name`, optional `when(model)`, `exit` and `movesHardware`. Enable Bench where applicable. |
 | `configuration` | Provide `label`, `active(model)` and `toggle(model, view)`. Return a preset when the assembly change needs a new view. |
 | `speeds`, `speedField` | Supply increasing multipliers from 1× and the model property holding the selected speed. The clock scales manual cutting. CNC and custom models apply their own multiplier. |
-| `sound`, `fileFormats` | Choose a synthesised profile (`lathe`, `mill`, `laser`, `printer`) and list supported file formats. Keep file handling with the machine. |
+| `sound`, `fileFormats` | Choose a synthesised profile (`lathe`, `mill`, `laser`, `printer`, `pnp`) and list supported file formats. Keep file handling with the machine. |
 | `keypad`, `extruder` | Enable the P1P display keys and manual extrusion shortcut where supported. |
 | `undo` | Expose `model.canUndo`, optional `model.undoReason` and `model.undo()`. The model owns the history and checks when restoration is safe. |
 | `resetHint`, `resetReason`, `material` | Describe `model.reset()` and any restrictions. A separate material reset provides `hint`, `reason(model)` and `reset(model)`. A reason is empty when the command can run. |

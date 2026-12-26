@@ -157,6 +157,9 @@ async function inspectPulse({ page, button, state, speed, progress, advancePast 
 export async function operation(ctx) {
   const { page, primary, state, advancePast, button, speed, checkFrozen, reset } = ctx;
   await cameraDefaults(ctx);
+  const sound = button('Machine sound');
+  await sound.click();
+  await page.getByRole('button', { name: 'Machine sound', pressed: true }).waitFor();
   await primary.click();
   await state('running');
   await advancePast(0);

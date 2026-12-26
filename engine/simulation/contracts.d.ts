@@ -71,7 +71,7 @@ export interface Capabilities<M extends MachineModel = MachineModel> {
   undo?: boolean
   keypad?: boolean
   extruder?: boolean
-  sound?: 'lathe' | 'mill' | 'laser' | 'printer'
+  sound?: 'lathe' | 'mill' | 'laser' | 'printer' | 'pnp'
   fileFormats?: string[]
   configuration?: {
     label: string

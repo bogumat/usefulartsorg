@@ -41,6 +41,7 @@ const spec = {
     },
   },
   capabilities: {
+    sound: 'pnp',
     workView: 'Work view', views: ['Nozzles', 'PCB', { name: 'Strip', when: m => m.boardId === 'practice' },
       'Feeders', 'Vision', 'Down camera', 'Up camera', 'Top'],
     configuration: {

@@ -140,3 +140,35 @@ test('D1 projection is silent, gantry motors and air assist follow a simulated j
   sound.update(laser);
   assert.equal(ctx.levels[0].value, 0);
 });
+
+test('LumenPnP sound follows gantry travel, vacuum and tape advance, and stops on a job pause', t => {
+  const spec = definitions.lumenpnp, p = new spec.Model(spec);
+  const sound = new MachineSound('pnp');
+  const ctx = enable(t, sound);
+  p.selectBoard('pulse');
+  p.toggle();
+  function sample(move, fraction = .5) {
+    p.advance(move.time + fraction * (move.end - move.time) - p.elapsed);
+    sound.update(p);
+  }
+  const { moves } = p.job;
+  sample(moves[0]);
+  assert.ok(ctx.levels[1].value > 0 && ctx.levels[2].value > 0);
+  const pitch = ctx.tones[0].value;
+  p.timeScale = 20;
+  sound.update(p);
+  assert.equal(ctx.tones[0].value, pitch);
+  p.timeScale = 1;
+  sample(moves.find(m => m.from.held[0] === null && m.to.held[0] === 0));
+  const valve = ctx.levels[4].value;
+  const feed = moves.find(m => m.to.indexed > m.from.indexed);
+  sample(feed, .25);
+  assert.ok(ctx.levels[3].value > 0, 'vacuum pump holds the first component');
+  const tape = ctx.levels[4].value;
+  assert.ok(tape > 0 && valve > tape);
+  sample(feed, .51);
+  assert.ok(ctx.levels[4].value > tape, 'the second sprocket hole passes during an 8 mm feed');
+  p.toggle();
+  sound.update(p);
+  assert.equal(ctx.levels[0].value, 0);
+});

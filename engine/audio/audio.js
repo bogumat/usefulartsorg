@@ -73,6 +73,33 @@ function laser(l) {
   ];
 }
 
+function pickAndPlace(p) {
+  const move = p.running && p.current;
+  if (!move || move.end <= move.time) return;
+  const { from, to, time, end } = move;
+  // Derivative of the head's eased stroke in job seconds, independent of
+  // playback speed. The two gantry motors follow X and Y separately.
+  const t = (p.elapsed - time) / (end - time);
+  const rate = 6 * t * (1 - t) / (end - time);
+  const motor = distance => {
+    const speed = Math.abs(distance) * rate;
+    return [85 + 2.3 * speed, Math.min(.016, speed * .0006)];
+  };
+  const vacuum = p.held.some(part => part !== null);
+  const valve = from.held.some((part, i) => part !== to.held[i]);
+  const turning = from.angles.some((angle, i) => angle !== to.angles[i]);
+  const stroke = to.z - from.z;
+  const lane = p.feeding;
+  // A short ratchet sound as each 4 mm sprocket hole passes the drive.
+  const click = lane ? Math.exp(-12 * (p.feedDistance(lane) / 4 % 1)) : 0;
+  if (!vacuum && !valve && !lane && !turning && !stroke && from.x === to.x && from.y === to.y) return;
+  return [
+    motor(to.x - from.x), motor(to.y - from.y),
+    stroke ? motor(stroke) : turning ? [340, .009] : [105, vacuum ? .01 : 0],
+    valve ? [2600, .085] : lane ? [1900, .025 + .105 * click] : [1100, vacuum ? .028 : 0],
+  ];
+}
+
 function voice(ctx, output, type) {
   const level = ctx.createGain();
   level.gain.value = 0;
@@ -152,6 +179,7 @@ export class MachineSound {
     if (!paused && model && model.powered !== false) {
       if (this.profile === 'printer') mix = printer(model);
       else if (this.profile === 'laser') mix = laser(model);
+      else if (this.profile === 'pnp') mix = pickAndPlace(model);
       else {
         const volume = model.stock?.volume;
         mix = spindle(model, this.profile === 'lathe', this.stock === model.stock && volume > this.volume);
