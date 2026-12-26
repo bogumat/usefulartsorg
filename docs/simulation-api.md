@@ -2,8 +2,8 @@
 
 ## Workshop controls
 
-On all four machines, **Work** frames the operation and **Bench** frames
-the loose parts. **Highlights** starts on. Machine sounds start when you
+**Work** frames the operation. On machines with loose parts, **Bench**
+frames those pieces. **Highlights** starts on. Machine sounds start when you
 operate the machine. The speaker remembers your mute setting across machines,
 independently of the music. The [sound study](sound-study/) maps recorded
 actions to the live synthesis and explains how to check the mix.
@@ -34,9 +34,11 @@ speed. The remaining time reflects the current setting.
 | [Sherline](../machines/sherline-5400/) | 1–20× | A pass, CNC program, flip or stock reset. Finish or stop a program first. |
 | [D1](../machines/xtool-d1/) | 1–100× | One change to sheets, marks or released pieces at a time, up to eight steps. Finish or stop a job first. |
 | [P1P](../machines/bambu-p1p/) | 1–600× | The last eligible feed, retraction, waste clear, plate clear or print release |
+| [LumenPnP](../machines/lumenpnp/) | 1–20× | A placement run, feeder recovery or board replacement. Finish or stop the job first. |
 
 **Reset machine** resets controls and keeps the work. **Reset material**
-replaces the mounted blank or selected sheet, or clears the build plate.
+replaces the mounted blank or selected sheet, clears the build plate,
+or fits a new LumenPnP board and refills its strip or powered feeders.
 Move prints you want to keep to the bench first. **Reset everything**
 asks for confirmation before discarding this machine's setup, work,
 files and undo history.
@@ -56,6 +58,7 @@ For an operable machine, add both of these files under its directory.
 
 - `simulation/definition.js` exports a default specification with an asset ID, base node, camera angles and axes. Use the shared cutting model with a milling or turning process, or supply a `Model` constructor for another process. Each instance receives its specification. A custom model supplies `spec`, `advance(dt)`, `busy`, `stop()`, `reset()`, `snapshot()` and `restore(saved)`. Time steps are seconds. See the P1P and D1 for existing interfaces.
 - `ui/controls.jsx` exports `Controls`, `Run`, `Guide`, `machineStatus` and `bind`. An optional `Hardware` panel can accompany a close-up. Return its `children` to display the standard camera hints. `bind(scene, model)` returns the base object, a map of interactive targets and an update function. See the [Sherline](../machines/sherline-5400/ui/controls.jsx) for reuse of the shared cutting UI.
+- An optional `ViewControls` wrapper provides camera navigation during workshop pause. Its `children` contain the hardware panel with the workshop interlock. Keep motion commands inside that panel.
 
 The catalogue builder discovers this pair. The gallery only needs the metadata
 and preview assets. An inspection-only model can omit both files.
@@ -105,7 +108,7 @@ the [machining defaults](../engine/simulation/capabilities.js). See the
 | `workView`, `views`, `bench` | Map Work to a camera preset. Add preset names or objects with `name`, optional `when(model)`, `exit` and `movesHardware`. Enable Bench where applicable. |
 | `configuration` | Provide `label`, `active(model)` and `toggle(model, view)`. Return a preset when the assembly change needs a new view. |
 | `speeds`, `speedField` | Supply increasing multipliers from 1× and the model property holding the selected speed. The clock scales manual cutting. CNC and custom models apply their own multiplier. |
-| `sound`, `fileFormats` | Choose a synthesised profile (`lathe`, `mill`, `laser`, `printer`) and list supported file formats. Keep file handling with the machine. |
+| `sound`, `fileFormats` | Choose a synthesised profile (`lathe`, `mill`, `laser`, `printer`, `pnp`) and list supported file formats. Keep file handling with the machine. |
 | `keypad`, `extruder` | Enable the P1P display keys and manual extrusion shortcut where supported. |
 | `undo` | Expose `model.canUndo`, optional `model.undoReason` and `model.undo()`. The model owns the history and checks when restoration is safe. |
 | `resetHint`, `resetReason`, `material` | Describe `model.reset()` and any restrictions. A separate material reset provides `hint`, `reason(model)` and `reset(model)`. A reason is empty when the command can run. |
@@ -281,4 +284,10 @@ cutting forces are modelled. These are illustrative models.
 
 When leaving a machine, the tab retains supported setup and workpiece data
 if session storage is available. The mill and lathe also retain the latest
-stock undo. D1 and P1P undo histories last only while the workshop is open.
+stock undo. The LumenPnP keeps a history for each built-in board and the
+current imported job, including its package and slot assignments. Remapping
+an unstarted job preserves registration and resets pickup calibration and
+feeder faults. The tab also stores artwork, pickup variation and saved
+pickup points. Unfinished teaching and inspection exercises are temporary.
+Applying a registration clears the selected board's history. An interrupted job reopens paused with any held parts on the nozzles.
+D1 and P1P undo histories last only while the workshop is open.

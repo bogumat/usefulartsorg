@@ -1,0 +1,10 @@
+References,Quantity,Value,Footprint,Manufacturer,MPN,Specification,Assembly,Slot,TapeWidth_mm,Pitch_mm,Datasheet
+R1 R2 R3 R4 R5 R6 R7 R8 R9 R10 R11 R12,12,330R,Resistor_SMD:R_0603_1608Metric,Panasonic,ERJ3EKF3300V,330 ohm 1% 100 mW thick film,Top SMT,16,8,4,https://industrial.panasonic.com/ww/products/pt/general-purpose-chip-resistors/models/ERJ3EKF3300V
+LED1 LED2 LED3 LED4 LED5 LED6 LED7 LED8 LED9 LED10 LED11 LED12,12,Amber,LED_SMD:LED_0805_2012Metric,Würth Elektronik,150080AS75000,605 nm amber 2 V typical at 20 mA 30 mA continuous max at 25 C,Top SMT,17,8,4,https://www.we-online.com/components/products/datasheet/150080AS75000.pdf
+C1 C2 C3 C4 C5 C6,6,1uF,Capacitor_SMD:C_0805_2012Metric,Würth Elektronik,885012207078,1 uF 10% 25 V X7R ceramic,Top SMT,18,8,4,https://www.we-online.com/components/products/datasheet/885012207078.pdf
+Q1 Q2 Q3 Q4,4,AO3400A,Package_TO_SOT_SMD:SOT-23,Alpha & Omega Semiconductor,AO3400A,30 V N-channel MOSFET 48 milliohm max at Vgs 2.5 V,Top SMT,19,8,4,https://www.aosmd.com/sites/default/files/res/datasheets/AO3400A.pdf
+D1 D2 D3 D4,4,B5819W,Diode_SMD:D_SOD-123,SMC Diode Solutions,B5819W,40 V 1 A Schottky rectifier,Top SMT,20,8,4,https://www.smc-diodes.com/propdf/B5817W-B5819W%20N1752%20REV.A.pdf
+U1 U2,2,TLC555CDR,Package_SO:SOIC-8_3.9x4.9mm_P1.27mm,Texas Instruments,TLC555CDR,CMOS timer 2 to 15 V SOIC-8 D 1.27 mm pitch,Top SMT,21,12,8,https://www.ti.com/lit/ds/symlink/tlc555.pdf
+R13,1,680k,Resistor_SMD:R_0603_1608Metric,Panasonic,ERJ3EKF6803V,680 kohm 1% 100 mW thick film,Top SMT,22,8,4,https://industrial.panasonic.com/ww/products/pt/general-purpose-chip-resistors/models/ERJ3EKF6803V
+R14,1,1M,Resistor_SMD:R_0603_1608Metric,Panasonic,ERJ3EKF1004V,1 Mohm 1% 100 mW thick film,Top SMT,23,8,4,https://industrial.panasonic.com/ww/products/pt/general-purpose-chip-resistors/models/ERJ3EKF1004V
+J1,1,5V DC,Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical,Würth Elektronik,61300211121,2 pins 2.54 mm pitch vertical male header,Hand THT,,,,https://www.we-online.com/components/products/datasheet/61300211121.pdf

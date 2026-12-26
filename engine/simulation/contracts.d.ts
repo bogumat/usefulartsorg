@@ -71,7 +71,7 @@ export interface Capabilities<M extends MachineModel = MachineModel> {
   undo?: boolean
   keypad?: boolean
   extruder?: boolean
-  sound?: 'lathe' | 'mill' | 'laser' | 'printer'
+  sound?: 'lathe' | 'mill' | 'laser' | 'printer' | 'pnp'
   fileFormats?: string[]
   configuration?: {
     label: string
@@ -141,6 +141,7 @@ export interface MachineUI<M extends MachineModel> {
   Run(props: ControlProps<M>): unknown
   Guide(props: { model: M }): unknown
   Hardware?(props: ControlProps<M> & { children: unknown }): unknown
+  ViewControls?(props: ControlProps<M> & { children: unknown }): unknown
   machineStatus(model: M): MachineStatus
   bind(scene: unknown, model: M): { base: object, targets: Map<object, InteractiveTarget<M>>, update(): void }
 }
