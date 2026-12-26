@@ -257,3 +257,41 @@ test('drops track downward speed, ignore held parts and reject resting jitter', 
   assert.equal(hits[1][0], 'drop');
   assert.ok(hits[1][2] > hits[0][2]);
 });
+
+test('LumenPnP sound follows the stroke, pickup, tape and alignment until paused', t => {
+  const spec = definitions.lumenpnp, p = new spec.Model(spec);
+  const sound = new MachineSound('pnp');
+  enable(t, sound);
+  const voice = name => sound.mix.voices.get(name);
+  p.selectBoard('pulse');
+  p.toggle();
+  function sample(move, fraction = .5) {
+    p.advance(move.time + fraction * (move.end - move.time) - p.elapsed);
+    sound.update(p);
+  }
+  const { moves } = p.job;
+  sample(moves[0]);
+  assert.ok(voice('stepX').gain > 0 && voice('stepY').gain > 0);
+  const pitch = voice('stepX').pitch.value;
+  p.timeScale = 20;
+  sound.update(p);
+  assert.equal(voice('stepX').pitch.value, pitch);
+  p.timeScale = 1;
+  sample(moves.find(m => m.from.z !== m.to.z));
+  assert.ok(voice('stepZ').gain > 0);
+  sample(moves.find(m => m.from.held[0] === null && m.to.held[0] === 0));
+  assert.ok(voice('valve').gain > 0);
+  const feed = moves.find(m => m.to.indexed > m.from.indexed);
+  sample(feed, .25);
+  assert.ok(voice('pump').gain > 0 && voice('vacuum').gain > 0);
+  assert.equal(voice('valve').gain, 0);
+  const tape = voice('tape').gain;
+  sample(feed, .51);
+  assert.ok(voice('tape').gain > tape, 'the second sprocket hole passes during an 8 mm feed');
+  sample(moves.find(m => m.action === 'align' && m.from.angles[0] !== m.to.angles[0]));
+  assert.ok(voice('rotation').gain > 0);
+  assert.equal(voice('tape').gain, 0);
+  p.toggle();
+  sound.update(p);
+  for (const v of sound.mix.voices.values()) assert.equal(v.amp.gain.value, 0);
+});

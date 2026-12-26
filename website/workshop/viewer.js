@@ -98,13 +98,13 @@ export async function createViewer(container, machine, actions, bind) {
   let width, height, current = 'Machine', highlights = true;
   let paused = false, cancelGesture;
   let cabinet = false;
-  let monitoring = false;
+  let monitoring = null;
   const navigation = workshopCamera(camera, controls, cameraMoved);
   function cameraMoved() {
-    // The chamber feed is a physical fixed lens. A camera gesture resumes
+    // A monitor uses a physical lens. A camera gesture resumes
     // the 3D view underneath it, including the gesture that left the feed.
     if (monitoring) {
-      monitoring = false;
+      monitoring = null;
       actions.view(current);
     }
     clearHover(false);
@@ -123,6 +123,11 @@ export async function createViewer(container, machine, actions, bind) {
     repaint();
   }
   function view(name, focusObject) {
+    // Closing a lens over a hand-framed shot preserves the orbit and zoom.
+    if (monitoring && current === name && !navigation.following && !focusObject) {
+      cameraMoved();
+      return;
+    }
     // Tool and stock changes request a fresh close-up. Keep a manual
     // composition when already looking at that work area.
     if (!monitoring && !navigation.following && current === name && presets.keepManual) return;
@@ -131,7 +136,7 @@ export async function createViewer(container, machine, actions, bind) {
     clearHover();
     if (inspection?.active && !controls.enabled) actions.inspect(null);
     const selected = presets.select(name, focusObject, paused);
-    monitoring = !!selected.monitor;
+    monitoring = selected.monitor ? selected.name : null;
     if (monitoring) {
       resizePending = true;
       actions.view(name);
@@ -495,7 +500,7 @@ export async function createViewer(container, machine, actions, bind) {
         if (previous === hover?.object) return;
       }
       if (monitoring) {
-        rig.monitor(renderer,scene,width,height,resizePending);
+        rig.monitor(renderer, scene, width, height, resizePending, monitoring);
         resizePending = false;
         return;
       }
@@ -519,6 +524,7 @@ export async function createViewer(container, machine, actions, bind) {
       // Use the final pose, even if the control moved under a still pointer.
       if (!hoverOnly && !held && (pendingPointer || pointer)) hoverAt(pendingPointer ?? pointer);
       if (highlight) highlight(camera, highlights, held || hover || focused);
+      rig.renderInsets?.(renderer, scene, width, height);
     },
   };
 }

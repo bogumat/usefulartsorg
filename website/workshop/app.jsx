@@ -145,7 +145,7 @@ function ControlsTab({ open, onClick }) {
 }
 
 function Workshop({ entry, workshop, restart, saved }) {
-  const { spec, bind, Controls, Guide, Hardware, Run, machineStatus } = workshop;
+  const { spec, bind, Controls, Guide, Hardware, ViewControls, Run, machineStatus } = workshop;
   const caps = spec.capabilities ?? {};
   const selected = entry.id;
   const [model] = useState(() => restoreSession(selected, spec, saved.data));
@@ -351,6 +351,10 @@ function Workshop({ entry, workshop, restart, saved }) {
     : machineStatus?.(model) ?? { state: 'ready', message: '' };
   const controls = { model, redraw, inspect, select, view, AxisColumn, extrude, power, showWork, saveWarning, checkpoint,
     openDialog, usbInput, status, paused, onUndo };
+  // View navigation can remain available while hardware is frozen.
+  const tools = <fieldset className="scene-tools" disabled={paused || !!part}>
+    {Hardware ? <Hardware {...controls}>{hints}</Hardware> : hints}
+  </fieldset>;
 
   // A pointer click on a Run command should leave Space controlling time.
   // Keyboard users retain native button activation and focus order.
@@ -377,9 +381,7 @@ function Workshop({ entry, workshop, restart, saved }) {
         </div>
         {part && <PartControls key={part.id} {...{ part, inspect, viewer, paused }} parts={part.kind === 'purge' ? model.waste : model.parts.items} remove={deletePart}/>}
         {!ready && <div className="loading">{error || 'Loading model…'}</div>}
-        <fieldset className="scene-tools" disabled={paused || !!part}>
-          {Hardware ? <Hardware {...controls}>{hints}</Hardware> : hints}
-        </fieldset>
+        {ViewControls ? <ViewControls {...controls}>{tools}</ViewControls> : tools}
         <ControlsTab open={controlsOpen} onClick={() => setControlsOpen(open => !open)}/>
       </div>
       <aside id="machine-controls" aria-label="Machine controls" inert={!controlsOpen}>

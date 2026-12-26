@@ -19,6 +19,9 @@ change ownership of a reference design or of an input to a generator.
   [machine directory](machines/). In particular, the P1P uses geometry from
   a manufacturer STEP file. The mini rocket example credits Dimensions
   Expanded on MakerWorld.
+- [Pulse 12 build files](machines/lumenpnp/hardware/pulse-12/LICENSE.md)
+  have separate permission for making the circuit. The KiCad standard
+  libraries carry their electronic design exception.
 - The music control identifies the 16-bit arrangement of A Cruel Angel’s Thesis.
   Audio rights are separate from the code.
 

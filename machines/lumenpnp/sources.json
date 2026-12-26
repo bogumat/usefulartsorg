@@ -1,0 +1,96 @@
+{
+  "authors": ["arnavgupta"],
+  "geometry": "hybrid",
+  "licence": "Original software under MIT. The generated model, poster and Practice board are for Useful Arts under the asset terms in NOTICE.md. See hardware/pulse-12/LICENSE.md for the original Pulse 12 build files and the KiCad library exception.",
+  "sources": [
+    {
+      "title": "Opulo LumenPnP v4.2 datasheet, p. 4",
+      "url": "https://cdn.shopify.com/s/files/1/0570/4256/7355/files/Brochure_v4.2.pdf?v=1795030304",
+      "basis": "Published envelope, dual build plates, 25 feeder positions per rail and combined powered and strip feeder capacity."
+    },
+    {
+      "title": "Opulo product photographs and v4.2 identification",
+      "url": "https://docs.opulo.io/openpnp/identify-lumenpnp-setup/",
+      "basis": "Left bottom camera, shared fiducial mount and calibration disc storage. Colours, covers and cable paths are estimates."
+    },
+    {
+      "title": "Opulo LumenPnP v4.2.0 assembly",
+      "url": "https://github.com/opulo-inc/lumenpnp/blob/v4.2.0/src/assembly.FCStd",
+      "basis": "Dimensional reference for extrusion positions, deck, hole pattern and gantry. The generator builds new meshes from dimensions."
+    },
+    {
+      "title": "Opulo v4.2.0 bill of materials",
+      "url": "https://github.com/opulo-inc/lumenpnp/blob/v4.2.0/bom.json",
+      "basis": "20 mm V-slot sections, linear guide lengths, belts, cable carriers and pneumatic tubes."
+    },
+    {
+      "title": "Opulo v4.2.0 OpenPnP machine profile",
+      "url": "https://github.com/opulo-inc/lumenpnp/blob/v4.2.0/openpnp/machine.xml",
+      "basis": "Nominal XY limits and offsets in mm, Z axis relationship, stationary camera, fiducials and park location."
+    },
+    {
+      "title": "Opulo v4.2 camera setup",
+      "url": "https://docs.opulo.io/openpnp/v4-2/preflight/connect-cameras/",
+      "basis": "Head-mounted top camera for locating fiducials and fixed bottom camera for component alignment. Simulated lens heights, fields of view and lighting are illustrative. Reticles use known coordinates."
+    },
+    {
+      "title": "Opulo LumenPnP board mounting guide",
+      "url": "https://docs.opulo.io/guides/design-for-lumenpnp/",
+      "basis": "The board surface sits 10 mm above the staging plate. The board layouts and placement coordinates are original exercises."
+    },
+    {
+      "title": "Opulo board validation",
+      "url": "https://docs.opulo.io/openpnp/v4-2/validation/board-validation/",
+      "basis": "Taped PCB, three mounts and fiducials, 0603 resistor package. The two seven-segment patterns and all placement points are original examples."
+    },
+    {
+      "title": "Opulo strip feeder validation",
+      "url": "https://docs.opulo.io/openpnp/v4-2/validation/feeder-validation/",
+      "basis": "8 mm strip to the right of the board with 4 mm pocket pitch and sprocket holes on the left."
+    },
+    {
+      "title": "Opulo feeder overview",
+      "url": "https://docs.opulo.io/feeders/1-overview/feeder-overview/",
+      "basis": "Powered feeder slot usage by tape width, drive and peel mechanisms. The eight powered feeders in front slots 16 through 23 supply Pulse 12."
+    },
+    {
+      "title": "Opulo loading instructions for 8 and 12 mm tape",
+      "url": "https://docs.opulo.io/feeders/6-loading-tape/loading-tape/",
+      "basis": "Sprocket drive, film path at the pick window, cover guide and counter-rotating peel gears. The shell, visible window length, gear dimensions and indexing time are approximations."
+    },
+    {
+      "title": "Opulo feeder pick position",
+      "url": "https://docs.opulo.io/feeders/7-setting-pick-position/setting-pick-position/",
+      "basis": "Each feeder has a fixed pickup point. The model assumes pre-aligned windows with common pocket floor height and ideal post-pick indexing."
+    },
+    {
+      "title": "Opulo reel holder",
+      "url": "https://www.opulo.io/products/reel-holder",
+      "basis": "7-inch reels. The separate eight-reel tabletop stand, spoked flanges and illustrative winding radius are original to this simulation."
+    },
+    {
+      "title": "Pulse 12 Rev B",
+      "basis": "Original 90 × 74 mm two-layer circuit in hardware/pulse-12. geometry/kicad.mjs reads its two copper layers, pads and vias at build time. Eight feeder lanes, 42 top-side placements and a hand-fitted power header. Component references and mechanical assumptions are recorded in BOM.csv and SOURCING.md."
+    },
+    {
+      "title": "KiCad standard symbol and footprint libraries",
+      "url": "https://www.kicad.org/libraries/license/",
+      "basis": "Embedded library items in the KiCad 10 schematic and layout. CC BY-SA 4.0 with the electronic design exception."
+    },
+    {
+      "title": "Texas Instruments TLC555 CMOS timer",
+      "url": "https://www.ti.com/lit/ds/symlink/tlc555.pdf",
+      "basis": "Supply range and timing thresholds. The preview uses ideal RC timing. The discrete models used for the separate ngspice checks are approximate and the prototype has not been built."
+    },
+    {
+      "title": "KiCad CLI position file export",
+      "url": "https://docs.kicad.org/master/en/cli/cli.html",
+      "basis": "Front-side SMT positions in millimetres for the OpenPnP placement file and matching Pulse 12 CSV."
+    },
+    {
+      "title": "Opulo job validation",
+      "url": "https://docs.opulo.io/openpnp/v4-2/validation/job-validation/",
+      "basis": "Fiducial check, paired picks, bottom-vision alignments and placements. The red outline uses the known package geometry. Field of view, illumination, timing and successful transfers are illustrative."
+    }
+  ]
+}

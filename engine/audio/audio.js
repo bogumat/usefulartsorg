@@ -2,6 +2,7 @@ import { Mixer, whiteNoise } from './mixer.js';
 import { spindle } from './spindle.js';
 import { printer } from './printer.js';
 import { laser } from './laser.js';
+import { pickAndPlace } from './pnp.js';
 import { hardware, impacts } from './handling.js';
 
 export class MachineSound {
@@ -94,6 +95,7 @@ export class MachineSound {
     this.last = mix.now;
     if (profile === 'printer') printer(model, mix, state, dt);
     else if (profile === 'laser') laser(model, mix, state, dt);
+    else if (profile === 'pnp') pickAndPlace(model, mix);
     else {
       spindle(model, mix, state, dt, profile === 'lathe');
       if (model.fixture) hardware(model, mix, state);
