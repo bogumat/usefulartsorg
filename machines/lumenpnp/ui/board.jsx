@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { ControlSection } from '../../../engine/ui/control-section.jsx';
 import { boards } from '../simulation/boards.js';
 import { isFeederView, ReelSetup } from './feeders.jsx';
@@ -43,6 +44,7 @@ function kinds(placements) {
 }
 
 export function Job({ model, select, redraw, view }) {
+  const [showMap, setShowMap] = useState(false);
   const choose = id => {
     if (!model.selectBoard(id)) return;
     if (['Strip', 'Practice strip'].includes(view) || isFeederView(view)) {
@@ -53,15 +55,20 @@ export function Job({ model, select, redraw, view }) {
     else if (['PCB', 'Practice PCB', 'Pulse PCB'].includes(view)) select('PCB');
     redraw();
   };
-  return <ControlSection title="Job" readout={<small>{model.placed} / {model.board.placements.length} placed</small>}>
-    <div className="pnp-boards" role="group" aria-label="Board selection">
-      {Object.values(model.imported ? model.fixtures : boards).map(({ id, label, placements }) =>
-        <button key={id} aria-label={label} aria-pressed={id === model.boardId} disabled={model.locked || model.registering}
-          title={model.locked ? 'Stop the job before switching boards' : 'Select ' + label}
-          onClick={() => choose(id)}>
-          <span>{label}</span>
-          <small>{placements.length} {placements.length === 1 ? 'part' : 'parts'} · {kinds(placements)}</small>
-        </button>)}
+  const locked = model.locked ? 'Stop the job before switching boards'
+    : model.registering ? 'Finish registration before switching boards' : '';
+  return <ControlSection title="Job" className="pnp-job" tooltip={model.board.label}
+    readout={<small><span>{model.board.label}</span> · {model.placed} / {model.board.placements.length} placed</small>}>
+    <div className="row pnp-boards">
+      <div className="rocker" role="group" aria-label="Board selection">
+        {Object.values(model.imported ? model.fixtures : boards).map(({ id, label, placements }) =>
+          <button key={id} aria-label={label} aria-pressed={id === model.boardId} disabled={!!locked}
+            title={locked || 'Select ' + label} onClick={() => choose(id)}>
+            {id === 'custom' ? <><span>{label}</span>{placements.length} {placements.length === 1 ? 'part' : 'parts'} · {kinds(placements)}</>
+              : label + ' · ' + placements.length + ' parts'}
+          </button>)}
+      </div>
+      <button aria-expanded={showMap} onClick={() => setShowMap(!showMap)}>Map</button>
     </div>
     <div className="pnp-steps">
       {['Locate', 'Pick', 'Align', 'Place'].map(label =>
@@ -69,8 +76,10 @@ export function Job({ model, select, redraw, view }) {
           {label === 'Pick' && model.feeding ? 'Feed' : label}
         </span>)}
     </div>
-    <MapView {...{ model, select }}/>
-    <div className="row pnp-key"><span>Open</span><span>Held</span><span>Placed</span></div>
+    {showMap && <>
+      <MapView {...{ model, select }}/>
+      <div className="row pnp-key"><span>Open</span><span>Held</span><span>Placed</span></div>
+    </>}
     {model.boardId === 'pulse' && <div className="pnp-project">
       <a href={new URL(pulseProject, import.meta.url).href} download="pulse-12.zip">Download KiCad ZIP ↓</a>
       <small>5 V prototype</small>
@@ -79,26 +88,30 @@ export function Job({ model, select, redraw, view }) {
 }
 
 export function Material({ model, select, redraw }) {
+  const [showAll, setShowAll] = useState(false);
   const { placements, lanes } = model.board;
   const remaining = placements.filter((_, i) => i >= model.placed && !model.held.includes(i));
-  const mixed = model.boardId !== 'practice';
-  const active = mixed && model.action === 'pick' ? placements[model.pickIndex] : placements[model.held[model.active]];
-  return <ControlSection title="Material"
-    readout={<output aria-label={mixed ? 'Parts in feeders' : 'Parts in strip'}>{remaining.length} left</output>}
-    actions={mixed ? <button onClick={() => select('Reels')}>Inspect reels</button>
-      : <button onClick={() => select('Strip')}>Inspect strip</button>}>
+  const powered = model.boardId !== 'practice';
+  const used = lanes.filter(lane => placements.some(p => p.type === lane.type));
+  const active = powered ? placements[model.pickIndex].type : used[0].type;
+  const visible = showAll ? used : used.filter(lane => lane.type === active);
+  return <ControlSection title="Material" className="pnp-material"
+    readout={<output aria-label={powered ? 'Parts in feeders' : 'Parts in strip'}>{remaining.length} left</output>}
+    actions={powered ? <>
+      {used.length > 1 && <button aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>All {used.length}</button>}
+      <button aria-label="Inspect reels" onClick={() => select('Reels')}>Reels</button>
+    </> : <button onClick={() => select('Strip')}>Inspect strip</button>}>
     <div className="pnp-inventory">
-      {lanes.map(({ type, label, width, slot }) => {
+      {visible.map(({ type, label, width, slot }) => {
         const total = placements.filter(p => p.type === type).length;
-        if (!total) return null;
         const left = remaining.filter(p => p.type === type).length;
-        return <div key={type} className="row" data-active={active?.type === type}>
-          {mixed && <small title={'Feeder slot ' + slot}>{slot}</small>}
+        return <div key={type} className="row" data-active={visible.length > 1 && active === type}>
+          {powered && <small title={'Feeder slot ' + slot}>{slot}</small>}
           <span title={label}>{label}</span><small>{width} mm</small>
           <output aria-label={model.boardId === 'custom' ? 'Slot ' + slot + ' inventory' : type + ' inventory'}>{left}/{total}</output>
         </div>;
       })}
     </div>
-    {mixed && <ReelSetup key={model.board.label} {...{ model, select, redraw }}/>}
+    {powered && <ReelSetup key={model.board.label} {...{ model, select, redraw }}/>}
   </ControlSection>;
 }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { unzipSync } from 'three/addons/libs/fflate.module.js';
 
-export const sections = ['Job', 'Setup', 'Material', 'Tool', 'Axes'];
+export const sections = ['Axes', 'Tool', 'Material', 'Setup', 'Job'];
 
 async function steps({ button, state, progress, advancePast }, count) {
   for (let i = 0; i < count; i++) {
@@ -15,13 +15,26 @@ async function steps({ button, state, progress, advancePast }, count) {
 
 export async function gallery(ctx) {
   const { button, page, speed } = ctx;
-  await button('X+').click();
   const x = page.getByLabel('X position', { exact: true });
-  await page.waitForFunction(() => document.querySelector('[aria-label="X position"]').value === '284.00');
+  const position = (axis, value) => page.waitForFunction(([id, expected]) =>
+    document.querySelector('[aria-label="' + id + ' position"]').value === expected, [axis, value]);
+  assert.equal(await page.getByLabel('X travel').getAttribute('aria-orientation'), 'vertical');
+  await button('X increase').click();
+  await position('X', '284.00');
+  await button('0.1 mm').click();
+  await button('X decrease').press('Enter');
+  await position('X', '283.90');
+  await button('1 mm').click();
+  await button('Y increase').click();
+  await position('Y', '371.00');
+  await button('Park').click();
+  await position('X', '42.33');
+  await position('Y', '411.92');
   await button('Nozzles').click();
   await speed.press('End');
   await steps(ctx, 5);
   assert.ok(await x.isDisabled(), 'held parts lock the axes');
+  assert.ok(await button('Park').isDisabled());
   assert.equal(await page.getByLabel('Parts in strip').textContent(), '12 left');
 }
 
@@ -52,14 +65,26 @@ async function cameraDefaults({ page, button, primary, state, advancePast, reset
   const feeds = page.getByRole('group', { name: 'Camera feeds' });
   const pip = button('PiP');
   await state('ready');
-  await visibleCameras(page, button);
-  assert.equal(await pip.getAttribute('aria-pressed'), 'true', 'desktop opens with both feeds');
-  // Change width before any explicit preference has been set.
+  assert.equal(await pip.getAttribute('aria-pressed'), 'false');
+  assert.equal(await feeds.count(), 0, 'desktop starts with the machine unobstructed');
+  assert.ok(await button('Strip').isVisible());
+  assert.equal(await button('Feeders').count(), 0);
+  assert.equal(await button('Map').getAttribute('aria-expanded'), 'false');
   const desktop = page.viewportSize();
   try {
     await page.setViewportSize({ width: 390, height: 844 });
-    await feeds.waitFor({ state: 'detached' });
     assert.equal(await pip.getAttribute('aria-pressed'), 'false');
+    await button('Pause simulation').click();
+    await state('paused');
+    await button('Cameras').click();
+    assert.equal(await button('Side').getAttribute('aria-pressed'), 'true');
+    await button('Down').click();
+    assert.ok(await button('Next fiducial').isDisabled());
+    await button('Up').click();
+    assert.ok(await button('Next alignment').isDisabled());
+    await button('Back').click();
+    await button('Resume simulation').click();
+    await state('ready');
     await primary.click();
     await state('running');
     await advancePast(0);
@@ -71,8 +96,12 @@ async function cameraDefaults({ page, button, primary, state, advancePast, reset
   } finally {
     await page.setViewportSize(desktop);
   }
+  await visibleCameras(page, button);
   await reset(/^Reset machine/);
   await state('ready');
+  await feeds.waitFor({ state: 'detached' });
+  await button('Map').click();
+  await page.locator('[data-part="open"]').first().waitFor();
 }
 
 async function adjustFeed(page, button, feeds) {
@@ -108,10 +137,14 @@ async function adjustFeed(page, button, feeds) {
 async function inspectPulse({ page, button, state, speed, progress, advancePast }) {
   await button('Pulse 12').click();
   await page.getByLabel('ic inventory').waitFor();
+  assert.equal(await button('Strip').count(), 0);
+  assert.ok(await button('Feeders').isVisible());
+  assert.equal(await page.locator('.pnp-inventory output').count(), 1);
   await speed.press('End');
   await button('Work').click();
   await steps({ button, state, progress, advancePast }, 1);
   const feeds = page.getByRole('group', { name: 'Camera feeds' });
+  await button('PiP').click();
   await visibleCameras(page, button);
   await adjustFeed(page, button, feeds);
   await button('Expand down camera').click();
@@ -138,7 +171,14 @@ async function inspectPulse({ page, button, state, speed, progress, advancePast 
     assert.equal(await page.getByLabel('Parts in feeders').textContent(), count + ' left');
     assert.equal(await button(view).getAttribute('aria-pressed'), 'true');
   }
-  await button('Up camera').click();
+  assert.equal(await page.getByLabel('capacitor inventory').textContent(), '5/6');
+  assert.equal(await page.getByLabel('ic inventory').count(), 0);
+  await button('All 8').click();
+  await page.getByLabel('ic inventory').waitFor();
+  assert.equal(await page.locator('.pnp-inventory output').count(), 8);
+  assert.equal(await page.locator('[data-part="held"]').count(), 2);
+  await button('Cameras').click();
+  await button('Up').click();
   const target = page.getByLabel('Camera target');
   for (const [part, zoom] of [['N1 · U1 · 90°', '2×'], ['N2 · C1 · -90°', '4×']]) {
     const before = await progress();
@@ -152,6 +192,8 @@ async function inspectPulse({ page, button, state, speed, progress, advancePast 
   }
   assert.equal(await page.getByLabel('ic inventory').textContent(), '1/2');
   assert.equal(await page.getByLabel('capacitor inventory').textContent(), '5/6');
+  await button('All 8').click();
+  await page.getByLabel('ic inventory').waitFor({ state: 'detached' });
   await button('PCB').click();
   await target.waitFor({ state: 'detached' });
 }
@@ -160,6 +202,8 @@ export async function operation(ctx) {
   const { page, primary, state, advancePast, button, speed, checkFrozen, reset } = ctx;
   await cameraDefaults(ctx);
   const sound = button('Machine sound');
+  await sound.click();
+  await page.getByRole('button', { name: 'Machine sound', pressed: false }).waitFor();
   await sound.click();
   await page.getByRole('button', { name: 'Machine sound', pressed: true }).waitFor();
   await primary.click();
@@ -197,11 +241,12 @@ export async function operation(ctx) {
   await state('complete');
   assert.equal(await count(), 42);
   assert.equal(await page.getByLabel('Parts in feeders').textContent(), '0 left');
+  const lit = page.locator('[data-part="placed"][data-lit]');
   await button('Run LED test').click();
-  await page.locator('[data-lit]').first().waitFor();
+  await lit.first().waitFor();
   await button('Stop test').click();
   await button('Run LED test').waitFor();
-  assert.equal(await page.locator('[data-lit]').count(), 0);
+  assert.equal(await lit.count(), 0);
   await button('Practice').click();
   await state('ready');
   assert.equal(await count(), 0);
@@ -212,7 +257,6 @@ export async function operation(ctx) {
 
 export async function files({ page, button, state, speed }) {
   await state('ready');
-  await button('PiP').click();
   const [example] = await Promise.all([
     page.waitForEvent('download'), page.getByRole('link', { name: /Example CSV/ }).click(),
   ]);
@@ -230,6 +274,11 @@ export async function files({ page, button, state, speed }) {
   await feeder('C2').selectOption('r680k');
   assert.equal(await feeder('R4').inputValue(), 'r1m', 'choosing an occupied slot swaps reels');
   await button('Load board').click();
+  await page.getByLabel('Slot 21 inventory').waitFor();
+  assert.ok(await button('Feeders').isVisible());
+  assert.equal(await button('Strip').count(), 0);
+  await button('Map').click();
+  assert.equal(await page.locator('[data-part="open"]').count(), 12);
   await button('Register board').click();
   await button('Mount board').click();
 
@@ -237,6 +286,10 @@ export async function files({ page, button, state, speed }) {
   // The shorter dimension of the down camera spans 16.2 mm at 2×.
   const target = page.locator('.pnp-aim');
   await target.waitFor();
+  await button('Pause simulation').click();
+  await button('Resume simulation').waitFor();
+  assert.ok(await target.isDisabled());
+  await button('Resume simulation').click();
   for (const [action, dx, dy] of [['Record F1', 1.75, -1.48], ['Record F2', 1.74, -.11], ['Check F3', .66, -1.49]]) {
     const { width, height } = await target.boundingBox();
     const scale = Math.min(width, height) / 16.2;
@@ -265,7 +318,8 @@ export async function files({ page, button, state, speed }) {
   await button('Resume').waitFor();
   assert.equal(await page.getByLabel('N1 part').innerText(), 'U1');
   assert.equal(await stock.textContent(), '11 left');
-  await button('Up camera').click();
+  await button('Cameras').click();
+  await button('Up').click();
   await button('Next alignment').click();
   await page.locator('.pnp-alignment').filter({ hasText: 'Aligned' }).waitFor();
   assert.match(await page.getByLabel('Pickup alignment').textContent(), /Correction/);
@@ -307,6 +361,10 @@ export async function files({ page, button, state, speed }) {
   await page.getByLabel('Reel to mount').selectOption('ic');
   for (const step of ['Mount reel', 'Thread tape', 'Advance to pocket', 'Teach pickup']) await button(step).click();
   const aim = page.locator('.pnp-teach-target');
+  await button('Pause simulation').click();
+  await button('Resume simulation').waitFor();
+  assert.ok(await aim.isDisabled());
+  await button('Resume simulation').click();
   const { width, height } = await aim.boundingBox();
   // U1 is 1.75 mm tall on the 20 mm tape plane. The lens is 32.25 mm above it.
   const scale = Math.min(width, height) / (32.25 * .9 / 2);
@@ -314,6 +372,18 @@ export async function files({ page, button, state, speed }) {
   for (const step of ['Test pick', 'Return part', 'Save pickup']) await button(step).click();
   await page.getByText('1 taught', { exact: true }).waitFor();
   assert.equal(await stock.textContent(), '42 left', 'test pick returned U1 to the tape');
+
+  // Imported jobs can use fewer reels than the eight physical slots.
+  await page.getByLabel('Placement CSV or board ZIP').setInputFiles({
+    name: 'pair.csv', mimeType: 'text/csv',
+    buffer: Buffer.from('Ref,Val,Package,PosX,PosY,Rot,Side\nR1,10k,R_0603,0,0,0,top\nQ1,BSS138,SOT-23,6,0,0,top\n'),
+  });
+  await button('Load board').click();
+  await page.getByLabel('Slot 16 inventory').waitFor();
+  assert.equal(await page.getByLabel('Slot 19 inventory').count(), 0);
+  await button('All 2').click();
+  await page.getByLabel('Slot 19 inventory').waitFor();
+  assert.equal(await page.getByLabel(/^Slot \d+ inventory$/).count(), 2);
 }
 
 export async function firefox(ctx) {

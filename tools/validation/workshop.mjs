@@ -48,6 +48,8 @@ export async function materialJob(ctx, { material, resetState, pauseAt, afterUnd
   assert.ok(await button('Undo').isDisabled(), 'fresh material has no history');
   const sound = button('Machine sound');
   await sound.click();
+  await page.locator('[aria-label="Machine sound"][aria-pressed=false]').waitFor();
+  await sound.click();
   await page.locator('[aria-label="Machine sound"][aria-pressed=true]').waitFor();
   await primary.click();
   await state('running');

@@ -162,14 +162,13 @@ export class LumenPnP {
   /** @param {import('../../../engine/simulation/contracts.js').MachineDefinition<LumenPnP>} spec */
   constructor(spec) {
     this.spec = spec;
+    this.jogSize = 10;
     this.timeScale = 1;
     this.variation = false;
     this.cameraZoom = 2;
     this.downZoom = 1;
     this.insets = new InsetLayout();
-    this.feedsByDefault = true;
-    /** @type {boolean | undefined} */
-    this.feedPreference = undefined;
+    this.showFeeds = false;
     this.running = this.locked = false;
     /** @type {number | null} */
     this.testTime = null;
@@ -224,8 +223,6 @@ export class LumenPnP {
     this.prepare(this.pose, this.placed);
     return true;
   }
-  get showFeeds() { return this.feedPreference ?? this.feedsByDefault; }
-  set showFeeds(value) { this.feedPreference = value; }
   get history() { return this.materials[this.boardId].history; }
   // Both boards stay mounted. Only the selected job can have parts in flight.
   /** @param {string} id */
@@ -363,7 +360,7 @@ export class LumenPnP {
     if (this.inspection) return this.inspection.repair ? 'Reworking part · 1×' : 'Board inspection · 1×';
     if (this.fault) return this.fault.progress === null ? 'Check feeder' : 'Recovering pick';
     const next = this.board.placements[this.placed];
-    return this.current?.stage ?? (next ? `Ready to place ${next.ref}` : 'Board complete');
+    return this.current?.stage ?? (next ? `Ready for ${next.ref}` : 'Board complete');
   }
 
   toggle() {
@@ -495,12 +492,13 @@ export class LumenPnP {
     this.stop();
     this.cancelRegistration();
     this.endJob();
+    this.jogSize = 10;
     this.timeScale = 1;
     this.variation = false;
     this.cameraZoom = 2;
     this.downZoom = 1;
     this.insets = new InsetLayout();
-    this.feedPreference = undefined;
+    this.showFeeds = false;
     this.prepare(start, this.placed);
   }
   resetMaterial() {

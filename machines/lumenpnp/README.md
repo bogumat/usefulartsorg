@@ -20,10 +20,15 @@ shows the supply path. The red mark on each flange turns with the reel.
 The readout measures travel for one pick. **Resume** continues the job
 at the selected speed. On Practice, **Strip** shows the stationary tape.
 
+**Material** follows the active lane, starting with slot 21 for Pulse 12.
+Choose **All 8** to compare the remaining stock and choose it again to
+return to the active lane. For imported boards the number reflects the
+slots in use. Single-reel jobs show just that reel. **Run** and **Step**
+stay within reach as you scroll through the controls.
+
 ## Watch both cameras
 
-**PiP** toggles both feeds. They start open on desktop and closed on
-screens up to 740 px wide or short touchscreens in landscape. The down
+**PiP** starts off on all screens. Turn it on to show both feeds. The down
 camera starts in the lower left and the up camera in the lower right.
 Drag either feed to move it or drag any corner to resize it. Double-click
 a corner to restore that feed's original size and position. With a feed
@@ -36,7 +41,7 @@ and machine pose as the enlarged views. Your layout survives toggling
 PiP and changing views or jobs. Resetting the machine or reloading the
 page restores the defaults.
 
-Choose **Down camera → Next fiducial** to stop over each of the three
+Choose **Cameras → Down → Next fiducial** to stop over each of the three
 markers before the first pick. The down camera follows the head with
 machine +X to the right and +Y up. The crosshair shows the camera datum.
 The tips are about 65 mm closer to the operator, so the camera does
@@ -49,15 +54,16 @@ for the roles of both lenses.
 ## Inspect a part from below
 
 In [the local workshop](http://127.0.0.1:8000/machine.html?id=lumenpnp)
-choose **Pulse 12**, **Up camera**, then **Next alignment**. The job
+choose **Pulse 12 → Cameras → Up → Next alignment**. The job
 checks three fiducials, picks U1 and C1, moves U1 over the lens and
 pauses after turning it 90°. Look for four leads on each side of the
 timer. Choose **Next alignment** again to see C1 on the other nozzle.
 Try 4× to inspect its metal ends. **Resume** runs continuously.
 
-**Up camera** renders the underside of the moving head and held parts from
-the fixed lens. The field is clear when the head is elsewhere. **Vision**
-shows the lens from the side. The crosshair marks the optical axis and
+**Up** renders the underside of the moving head and held parts from
+the fixed lens. The field is clear when the head is elsewhere. Choose
+**Side** to see the camera housing and nozzle together. In **Up**, the
+crosshair marks the optical axis and
 the red box follows the centred package's nominal outline. The simulated
 perspective lens has a field of 18 mm across the shorter image dimension
 at 20 mm distance and 1×. Magnification and lighting are illustrative.
@@ -75,12 +81,13 @@ This exercise uses the simulated geometry for measurements. It illustrates
 
 ## Pulse 12
 
-The blue 90 × 74 mm board uses eight powered feeders on the front rail.
-**Download KiCad ZIP** below the Pulse 12 map includes the [Rev B circuit](hardware/pulse-12/README.md),
-editable schematic and routed PCB, [BOM](hardware/pulse-12/BOM.csv),
-OpenPnP position file and matching CSV. All 42 automatic placements use
-the top side. R13 and R14 finish the job on separate 0603 reels. Solder
-the power header or leads at J1 after reflow.
+The blue 90 × 74 mm board runs on 5 V and uses eight powered feeders.
+Choose **Download KiCad ZIP** in **Job** for the
+[Rev B build guide](hardware/pulse-12/README.md), editable schematic, routed PCB,
+[parts list](hardware/pulse-12/BOM.csv), OpenPnP position file and matching
+CSV. All 42 placements are on the top side. The last two picks take the
+0603 timing resistors R13 and R14 from separate reels. After reflow, solder
+the power header or leads at J1.
 
 Each row in **Material** counts down the parts allocated to this board
 at pickup. Package height determines contact at both ends of the transfer.
@@ -125,7 +132,7 @@ to advance one action at a time. At 1× the default run takes about 56 seconds.
 | --- | --- | --- |
 | 1–3 | The moving camera visits the three board fiducials. Both tips are empty. | Work |
 | 4–5 | N1 picks R1 and N2 picks R2. Twelve resistors remain in the strip. | Nozzles or Strip |
-| 6–7 | Each part passes over the up-looking camera. R1 stays horizontal and R2 rotates 90°. | Up camera |
+| 6–7 | Each part passes over the up-looking camera. R1 stays horizontal and R2 rotates 90°. | Cameras → Up |
 | 8–9 | The two nozzles deposit R1 and R2 on the first pair of footprints. | PCB |
 | 10–45 | Six further pairs complete the two seven-segment patterns. | Work or PCB |
 | 46 | The head parks at the back left. The strip is empty and 14 resistors remain on the PCB. | PCB |
@@ -272,15 +279,17 @@ history and the completed assembly remain intact.
 
 ## Running and resetting a job
 
-Enable **Machine sound** in the top bar to hear the gantry motors, nozzle
-strokes, vacuum and powered feeders. The sound is synthesised from the
-current move and tape travel. Listen at 1× to hear individual clicks.
-Both job pause and workshop pause silence the machine. Sound starts off.
+The gantry motors, nozzle strokes, vacuum and powered feeders make sounds
+based on the current move and tape travel. Listen at 1× to hear individual
+clicks. Both job pause and workshop pause silence the machine.
+**Machine sound** in the top bar remembers your mute setting across machines.
 
 Click a station to inspect it, or click the head to follow both tips.
-Drag the idle head or change the XY readouts. Jog buttons move 10 mm.
-The diagram in **Job** enlarges the footprints and shows where the next
-parts belong. Select it to open the board view.
+In **Axes**, X and Y track the down camera. Drag the idle head, slide a
+vertical travel control or edit a coordinate. Choose **0.1 mm**, **1 mm**
+or **10 mm** and use − or + to jog. **Park** moves the head clear.
+Choose **Map** in **Job** to follow open, held and placed parts through
+the run. Select the diagram to open the PCB view.
 
 **Pause** holds the job. **Step** finishes the current action and waits.
 **Space** holds the workshop clock independently. Leaving and reopening

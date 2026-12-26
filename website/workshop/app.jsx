@@ -11,7 +11,40 @@ import { createViewer } from './viewer.js';
 import { Camera, RunPanel, Utilities, ResetOptions, Shortcuts } from './toolbar.jsx';
 import { SimulationClock } from '../../engine/simulation/clock.js';
 import { MachineSound } from '../../engine/audio/audio.js';
+import { audioDevice } from '../audio-device.js';
 import { filamentLabel } from '../../engine/processes/printing/filament.js';
+
+const preference = 'usefularts:machine-muted';
+function useMachineSound(profile, clock) {
+  const [audio] = useState(() => {
+    if (!profile) return null;
+    let muted = false;
+    try { muted = localStorage.getItem(preference) === 'true'; } catch {}
+    return new MachineSound(profile, !muted, audioDevice);
+  });
+  useEffect(() => {
+    if (!audio) return;
+    try { localStorage.setItem(preference, String(!audio.enabled)); } catch {}
+    if (!audio.enabled || audio.context) return;
+    // Prime the model before the first control moves, including keyboard
+    // shortcuts. Touch browsers grant playback on pointer-up.
+    function unlock(event) {
+      if (event.type === 'pointerdown' && event.pointerType !== 'mouse') return;
+      if (event.target.closest('a, .music, .utilities, .controls-tab, .display-group, .preset-group, dialog')) return;
+      if (event.type === 'keydown' && (event.key === 'Escape' || event.metaKey || event.ctrlKey)) return;
+      audio.unlock();
+      audio.update(clock.model, clock.paused);
+      remove();
+    }
+    const gestures = ['pointerdown', 'pointerup', 'keydown'];
+    function remove() {
+      for (const type of gestures) document.removeEventListener(type, unlock, true);
+    }
+    for (const type of gestures) document.addEventListener(type, unlock, true);
+    return remove;
+  }, [audio, audio?.enabled, clock]);
+  return audio;
+}
 
 const back = <a href="./#machines" className="back"><span aria-hidden="true">←</span> Machines</a>;
 
@@ -112,14 +145,14 @@ function ControlsTab({ open, onClick }) {
 }
 
 function Workshop({ entry, workshop, restart, saved }) {
-  const { spec, bind, Controls, Guide, Hardware, Run, machineStatus } = workshop;
+  const { spec, bind, Controls, Guide, Hardware, ViewControls, Run, machineStatus } = workshop;
   const caps = spec.capabilities ?? {};
   const selected = entry.id;
   const [model] = useState(() => restoreSession(selected, spec, saved.data));
   const [saveWarning, setSaveWarning] = useState(saved.warning);
   const checkpoint = () => Promise.resolve(saveSession(selected, model)).then(setSaveWarning);
   const [clock] = useState(() => new SimulationClock(model));
-  const [audio] = useState(() => caps.sound ? new MachineSound(caps.sound) : null);
+  const audio = useMachineSound(caps.sound, clock);
   const discard = useRef(false);
   const usbInput = useRef();
   const stage = useRef(), viewer = useRef(), schedule = useRef(() => {});
@@ -212,6 +245,8 @@ function Workshop({ entry, workshop, restart, saved }) {
       console.error(reason);
       setError('3D view unavailable. Check WebGL and reload.');
     });
+    // Start the model download before initialising the shared audio device.
+    audio?.prepare();
     function visibility() { hold('visibility', document.hidden); }
     function leave() {
       clearTimeout(saveTimer);
@@ -316,6 +351,10 @@ function Workshop({ entry, workshop, restart, saved }) {
     : machineStatus?.(model) ?? { state: 'ready', message: '' };
   const controls = { model, redraw, inspect, select, view, AxisColumn, extrude, power, showWork, saveWarning, checkpoint,
     openDialog, usbInput, status, paused, onUndo };
+  // View navigation can remain available while hardware is frozen.
+  const tools = <fieldset className="scene-tools" disabled={paused || !!part}>
+    {Hardware ? <Hardware {...controls}>{hints}</Hardware> : hints}
+  </fieldset>;
 
   // A pointer click on a Run command should leave Space controlling time.
   // Keyboard users retain native button activation and focus order.
@@ -328,7 +367,8 @@ function Workshop({ entry, workshop, restart, saved }) {
     <header className="topbar" onClickCapture={focusStage}>
       {back}
       <div className="identity"><h1>{entry.model}</h1><span>{entry.kind}</span></div>
-      <Utilities {...{ audio, clock, ready, part, status, paused, togglePause, openDialog, redraw }}/>
+      <Utilities {...{ audio, clock, ready, part, status, paused, togglePause, openDialog }}
+        refresh={() => render(n => n + 1)}/>
     </header>
     <div className="workspace" data-controls-open={controlsOpen} onClickCapture={focusStage}>
       <div className="scene">
@@ -341,9 +381,7 @@ function Workshop({ entry, workshop, restart, saved }) {
         </div>
         {part && <PartControls key={part.id} {...{ part, inspect, viewer, paused }} parts={part.kind === 'purge' ? model.waste : model.parts.items} remove={deletePart}/>}
         {!ready && <div className="loading">{error || 'Loading model…'}</div>}
-        <fieldset className="scene-tools" disabled={paused || !!part}>
-          {Hardware ? <Hardware {...controls}>{hints}</Hardware> : hints}
-        </fieldset>
+        {ViewControls ? <ViewControls {...controls}>{tools}</ViewControls> : tools}
         <ControlsTab open={controlsOpen} onClick={() => setControlsOpen(open => !open)}/>
       </div>
       <aside id="machine-controls" aria-label="Machine controls" inert={!controlsOpen}>
