@@ -1,8 +1,9 @@
 # Loading a machine
 
-The gallery reads the generated catalogue. Opening a machine loads the
-shared workshop, then the selected rig's fingerprinted JavaScript module.
-An inspection-only model skips the second step. The [registry](../tools/build/modules.js)
+The gallery reads the generated catalogue. Opening a machine uses the
+shared workshop, which may already be loaded, then imports the selected
+rig's fingerprinted JavaScript module. An inspection-only model skips
+the second step. The [registry](../tools/build/modules.js)
 discovers the same definition and controls pair as the [catalogue](../tools/build/catalogue.js).
 The viewer uses the definition's `asset`, which may differ from the gallery model.
 

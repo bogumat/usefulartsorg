@@ -71,10 +71,13 @@ function unlock(event) {
   start(true);
 }
 
+// The intro can warm shared workshop code once the initial download settles.
+// A suspended context still prepares the audio without waiting for a gesture.
+export let prepared;
 if (window.AudioContext) {
   control.hidden = false;
   update();
-  start();
+  prepared = start();
   document.addEventListener('click', unlock, true);
   document.addEventListener('keydown', unlock, true);
   document.addEventListener('visibilitychange', () => {

@@ -92,7 +92,7 @@ for (const [file, path] of assets) {
   if (file.endsWith('.glb')) {
     const id = file.slice(0, -4);
     const fit = await checkModel(file, bytes, Object.values(definitions).find(spec => spec.asset === id));
-    if (machines.some(machine => machine.id === id)) fits[id] = fit;
+    if (machines.some(machine => machine.id === id)) fits[id] = { ...fit, bytes: bytes.length };
   }
   if (/\.(glb|webp)$/.test(file)) revisions[file] = digest(bytes);
   await writeFile(dist + 'machines/' + file, bytes);

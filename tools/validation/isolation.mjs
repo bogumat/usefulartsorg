@@ -1,10 +1,49 @@
 import assert from 'node:assert/strict';
 import { rigs } from '../build/catalogue.js';
+import { definitions } from '../build/definitions.js';
+
+// Hold one preview open while a different workshop gets its model. The
+// remaining previews should wait until the visitor returns to the gallery.
+async function checkPreviewPriority(browser, origin) {
+  const page = await browser.newPage({ reducedMotion: 'reduce' });
+  const held = Promise.withResolvers();
+  const model = /\.glb(?:\?|$)/;
+  try {
+    // A failed music request should still let previews start.
+    await page.route(/\.mp3(?:\?|$)/, route => route.abort());
+    await page.route(model, async route => {
+      await held.promise;
+      await route.continue();
+    }, { times: 1 });
+    await page.goto(origin);
+    const first = page.waitForRequest(model);
+    await page.locator('.down').click();
+    const path = new URL((await first).url()).pathname;
+    const other = rigs.find(id => !path.endsWith('/' + definitions[id].asset + '.glb'));
+    if (!other) return;
+    await page.locator('.machine a.label[href$="id=' + other + '"]').click();
+    await page.locator('.world canvas').waitFor();
+    await page.locator('.loading').waitFor({ state: 'detached' });
+    const previews = page.locator('.machine .mode').filter({ hasText: '3D' });
+    assert.equal(await previews.count(), 0, 'only the held preview may be downloading');
+    held.resolve();
+    await previews.first().waitFor({ state: 'attached' });
+    await page.waitForLoadState('networkidle');
+    assert.equal(await previews.count(), 1, 'no more previews should start inside a workshop');
+    await page.locator('#workshop .back').click();
+    await previews.nth(1).waitFor();
+    console.log('Verified quick workshop entry and preview resumption');
+  } finally {
+    held.resolve();
+    await page.close();
+  }
+}
 
 // Use a clean tab for deliberate failed requests so they cannot mask errors
 // in the normal workshop checks.
 export async function checkIsolation(browser, origin) {
   if (!rigs.length) return;
+  if (rigs.length > 1) await checkPreviewPriority(browser, origin);
   const [first, next] = rigs;
   const page = await browser.newPage({ reducedMotion: 'reduce' });
   // Data Saver should leave every card usable without downloading previews.

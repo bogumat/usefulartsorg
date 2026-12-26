@@ -16,7 +16,7 @@ stale requests when you leave. The build includes the shared machining
 simulation, blank editor and stock session code with cutting rigs.
 
 The opening page uses the pre-rendered hex field and its canvas renderer.
-React runs in the browser only when a workshop opens. The Japanese headings
+React is part of the shared workshop code. The Japanese headings
 use a [font subset](../tools/build/subset-headings.py) from the installed
 Shippori Mincho B1 package. The build automatically includes the original
 Fontsource files for any additional Han characters.
@@ -38,10 +38,18 @@ check must pass before deployment.
   blocked, the player holds the decoded audio until the browser permits playback.
   On direct workshop visits the HTML preloads the track using the same URL
   and mute preference as the player. The viewer requests the model when ready.
+  If the visitor is still on the intro after the music and fonts are ready,
+  navigation imports the shared workshop code. No machine is selected or
+  mounted during this step. Explicit navigation never waits for the music.
 - The [gallery](../website/gallery/) starts the first poster on hover or focus
   of the down arrow, or as the section enters view. The browser lazy-loads
-  subsequent posters. The larger 3D previews wait until each card approaches
-  the viewport. Browsers reporting Data Saver keep the posters.
+  subsequent posters. Automatic 3D previews wait for the initial audio load
+  to finish or fail, even if the browser requires a gesture for playback.
+  Visible cards load one 3D model at a time. A hovered
+  or focused card goes next, then the smallest file by build-time GLB size.
+  Opening a workshop stops new previews. The active request can finish and
+  be reused if its URL matches. Data Saver skips both the automatic workshop
+  import and the 3D previews.
   The previews share a WebGL renderer and use batched geometry. The [workshop](../website/workshop/)
   loads the articulated model. Both use the same Three.js module and terrain.
 - The [workshop toolbar](../website/workshop/toolbar.jsx) reads each

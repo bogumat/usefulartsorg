@@ -32,8 +32,14 @@ export async function gallery(origin = 'http://127.0.0.1:8000/', output) {
     await page.waitForLoadState('networkidle');
     const musicRequests = () => requests.filter(path => path.endsWith('.mp3')).length;
     assert.equal(musicRequests(), 1, 'load the music before any gesture can unlock playback');
-    assert.deepEqual(requests.filter(path => /\.(glb|webp)$|\/(three|workshop)\.js$|\/shared-turntable-/.test(path)), [],
-      'opening the page should not load any models, posters or WebGL code');
+    assert.deepEqual(requests.filter(path => /\.(glb|webp)$|\/shared-turntable-/.test(path)), [],
+      'opening the page should not load any models, posters or the preview renderer');
+    assert.ok(await page.evaluate(() => {
+      const files = performance.getEntriesByType('resource');
+      const music = files.find(file => file.name.includes('.mp3'));
+      const workshop = files.find(file => file.name.includes('/assets/workshop.js'));
+      return workshop?.startTime >= music?.responseEnd;
+    }), 'shared workshop code should warm up only after the track downloads');
     await page.setViewportSize(desktop);
     await fieldReady();
     const button = name => page.getByRole('button', { name, exact: true });

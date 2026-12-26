@@ -7,6 +7,7 @@ import { modelUrl } from '../../engine/rendering/model-assets.js';
 import { batchPreview, preparePreview, previewFit } from './preview.js';
 
 const fits = typeof PREVIEW_FITS === 'undefined' ? {} : JSON.parse(PREVIEW_FITS);
+export const previewBytes = id => fits[id]?.bytes ?? Infinity;
 
 // All gallery cards share one WebGL context and one lighting rig.
 const renderer = new WebGLRenderer({ alpha: true, antialias: true });
