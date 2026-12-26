@@ -1,0 +1,47 @@
+{
+  "authors": ["arnavgupta"],
+  "geometry": "generated",
+  "licence": "Original software under MIT. The generated model, poster and practice board are for Useful Arts under the asset terms in NOTICE.md. No third-party CAD, images, configuration files or sample jobs are bundled.",
+  "sources": [
+    {
+      "title": "Opulo LumenPnP v4.2 datasheet, p. 4",
+      "url": "https://cdn.shopify.com/s/files/1/0570/4256/7355/files/Brochure_v4.2.pdf?v=1795030304",
+      "basis": "Published envelope, dual build plates and 25 feeder positions per rail."
+    },
+    {
+      "title": "Opulo product photographs and v4.2 identification",
+      "url": "https://docs.opulo.io/openpnp/identify-lumenpnp-setup/",
+      "basis": "Left bottom camera, shared fiducial mount and calibration disc storage. Colours, covers and cable paths are estimates."
+    },
+    {
+      "title": "Opulo LumenPnP v4.2.0 assembly",
+      "url": "https://github.com/opulo-inc/lumenpnp/blob/v4.2.0/src/assembly.FCStd",
+      "basis": "Dimensional reference for extrusion positions, deck, hole pattern and gantry. The generator builds new meshes from dimensions."
+    },
+    {
+      "title": "Opulo v4.2.0 bill of materials",
+      "url": "https://github.com/opulo-inc/lumenpnp/blob/v4.2.0/bom.json",
+      "basis": "20 mm V-slot sections, linear guide lengths, belts, cable carriers and pneumatic tubes."
+    },
+    {
+      "title": "Opulo v4.2.0 OpenPnP machine profile",
+      "url": "https://github.com/opulo-inc/lumenpnp/blob/v4.2.0/openpnp/machine.xml",
+      "basis": "Nominal XY limits and offsets in mm, Z axis relationship, stationary camera, fiducials and park location."
+    },
+    {
+      "title": "Opulo board validation",
+      "url": "https://docs.opulo.io/openpnp/v4-2/validation/board-validation/",
+      "basis": "Taped PCB, three mounts and fiducials, 0603 resistor package. The two seven-segment patterns and all placement points are original examples."
+    },
+    {
+      "title": "Opulo strip feeder validation",
+      "url": "https://docs.opulo.io/openpnp/v4-2/validation/feeder-validation/",
+      "basis": "8 mm strip to the right of the board with 4 mm pocket pitch and sprocket holes on the left."
+    },
+    {
+      "title": "Opulo job validation",
+      "url": "https://docs.opulo.io/openpnp/v4-2/validation/job-validation/",
+      "basis": "Fiducial check followed by two picks, two bottom-vision alignments and two placements. Interpolation, timing and successful transfers are illustrative."
+    }
+  ]
+}

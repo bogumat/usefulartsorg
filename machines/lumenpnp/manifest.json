@@ -1,0 +1,10 @@
+{
+  "id": "lumenpnp",
+  "kind": "pick and place machine",
+  "model": "Opulo LumenPnP v4.2",
+  "definition": "a desktop machine that uses two vacuum nozzles and a pair of cameras to position surface-mount components on a printed circuit board.",
+  "azimuth": 24,
+  "elevation": 32,
+  "order": 50,
+  "level": "simulated"
+}

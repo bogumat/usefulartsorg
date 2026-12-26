@@ -2,9 +2,9 @@
 
 ## Workshop controls
 
-On all four machines, **Work** frames the operation and **Bench** frames
-the loose parts. **Highlights** starts on. The speaker enables simulated
-machine sounds independently of the music.
+**Work** frames the operation. On machines with loose parts, **Bench**
+frames those pieces. **Highlights** starts on. Where available, the
+speaker enables simulated machine sounds independently of the music.
 
 With the 3D view focused, use these shortcuts.
 
@@ -32,9 +32,11 @@ speed. The remaining time reflects the current setting.
 | [Sherline](../machines/sherline-5400/) | 1–20× | A pass, CNC program, flip or stock reset. Finish or stop a program first. |
 | [D1](../machines/xtool-d1/) | 1–100× | One change to sheets, marks or released pieces at a time, up to eight steps. Finish or stop a job first. |
 | [P1P](../machines/bambu-p1p/) | 1–600× | The last eligible feed, retraction, waste clear, plate clear or print release |
+| [LumenPnP](../machines/lumenpnp/) | 1–20× | A run that placed resistors or a board replacement. Finish or stop the job first. |
 
 **Reset machine** resets controls and keeps the work. **Reset material**
-replaces the mounted blank or selected sheet, or clears the build plate.
+replaces the mounted blank or selected sheet, clears the build plate,
+or fits a new PCB and refills the LumenPnP strip.
 Move prints you want to keep to the bench first. **Reset everything**
 asks for confirmation before discarding this machine's setup, work,
 files and undo history.
