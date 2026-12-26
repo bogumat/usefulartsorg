@@ -58,6 +58,7 @@ For an operable machine, add both of these files under its directory.
 
 - `simulation/definition.js` exports a default specification with an asset ID, base node, camera angles and axes. Use the shared cutting model with a milling or turning process, or supply a `Model` constructor for another process. Each instance receives its specification. A custom model supplies `spec`, `advance(dt)`, `busy`, `stop()`, `reset()`, `snapshot()` and `restore(saved)`. Time steps are seconds. See the P1P and D1 for existing interfaces.
 - `ui/controls.jsx` exports `Controls`, `Run`, `Guide`, `machineStatus` and `bind`. An optional `Hardware` panel can accompany a close-up. Return its `children` to display the standard camera hints. `bind(scene, model)` returns the base object, a map of interactive targets and an update function. See the [Sherline](../machines/sherline-5400/ui/controls.jsx) for reuse of the shared cutting UI.
+- An optional `ViewControls` wrapper provides camera navigation during workshop pause. Its `children` contain the hardware panel with the workshop interlock. Keep motion commands inside that panel.
 
 The catalogue builder discovers this pair. The gallery only needs the metadata
 and preview assets. An inspection-only model can omit both files.

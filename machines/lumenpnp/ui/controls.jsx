@@ -3,7 +3,7 @@ import { RunProgress } from '../../../engine/ui/time-lapse.jsx';
 import { Job, Material } from './board.jsx';
 import { nozzles, park, travelZ } from '../simulation/layout.js';
 
-export { Hardware } from './vision.jsx';
+export { Hardware, ViewControls } from './vision.jsx';
 export { bind } from '../simulation/bindings.js';
 
 export function machineStatus(model) {

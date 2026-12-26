@@ -141,6 +141,7 @@ export interface MachineUI<M extends MachineModel> {
   Run(props: ControlProps<M>): unknown
   Guide(props: { model: M }): unknown
   Hardware?(props: ControlProps<M> & { children: unknown }): unknown
+  ViewControls?(props: ControlProps<M> & { children: unknown }): unknown
   machineStatus(model: M): MachineStatus
   bind(scene: unknown, model: M): { base: object, targets: Map<object, InteractiveTarget<M>>, update(): void }
 }

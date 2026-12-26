@@ -74,13 +74,17 @@ async function cameraDefaults({ page, button, primary, state, advancePast, reset
   try {
     await page.setViewportSize({ width: 390, height: 844 });
     assert.equal(await pip.getAttribute('aria-pressed'), 'false');
+    await button('Pause simulation').click();
+    await state('paused');
     await button('Cameras').click();
     assert.equal(await button('Side').getAttribute('aria-pressed'), 'true');
     await button('Down').click();
-    await button('Next fiducial').waitFor();
+    assert.ok(await button('Next fiducial').isDisabled());
     await button('Up').click();
-    await button('Next alignment').waitFor();
+    assert.ok(await button('Next alignment').isDisabled());
     await button('Back').click();
+    await button('Resume simulation').click();
+    await state('ready');
     await primary.click();
     await state('running');
     await advancePast(0);
