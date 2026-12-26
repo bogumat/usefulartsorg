@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { machines, assets } from './catalogue.js';
 import { definitions, checkInterfaces } from './definitions.js';
-import { checkMachineImports, sharedModules } from './modules.js';
+import { browserEntries, checkMachineImports, sharedModules } from './modules.js';
 import { checkModel } from '../validation/models.js';
 
 // Deploy only this directory. Keep public paths stable across the source move.
@@ -24,9 +24,11 @@ for (const [source, file] of [
   ['website/evangelion/LICENSE', 'assets/evangelion-LICENSE.txt'],
   ['website/assets/cruel-angels-thesis.mp3', 'assets/cruel-angels-thesis.mp3'],
   ...['favicon.ico','favicon.svg'].map(name => ['website/assets/' + name, name]),
-  ...['site.css','workshop.css'].map(name => ['website/styles/' + name, name]),
-  ...['music.js','navigation.js'].map(name => ['website/' + name, name]),
 ]) await copyFile(source, dist + file);
+await build({
+  entryPoints: ['website/styles/site.css', 'website/styles/workshop.css', 'website/music.js', 'website/navigation.js'],
+  outbase: 'website', entryNames: '[name]', outdir: dist, format: 'esm', minify: true,
+});
 await writeFile(dist + '.nojekyll', '');
 await writeFile(dist + 'machines/catalogue.js', 'export const machines = ' + JSON.stringify(machines) + ';\n');
 
@@ -42,8 +44,15 @@ const faces = [
   ['share-tech-mono', 'latin-400'], ['league-gothic', 'latin-400'],
   ['newsreader', 'latin-700'], ['barlow-condensed', 'latin-700'], ['shippori-mincho-b1', '800'],
 ];
-const glyphs = [...new Set(html.match(/\p{Script=Han}/gu))].map(c => c.codePointAt(0));
-let fonts = '';
+// The two headings span seven Fontsource files. Serve the small merged
+// subset (tools/build/subset-headings.py) and keep discovery for new text.
+const headings = '実用技術工作機械';
+const glyphs = [...new Set(html.match(/\p{Script=Han}/gu))].filter(c => !headings.includes(c)).map(c => c.codePointAt(0));
+const unicodeRange = codes => codes.map(n => 'U+' + n.toString(16)).join(',');
+await copyFile('website/assets/shippori-headings.woff2', dist + 'assets/fonts/shippori-headings.woff2');
+let fonts = `@font-face{font-family:"Shippori Mincho B1";font-style:normal;font-display:swap;font-weight:800;
+  unicode-range:${unicodeRange([...headings].map(c => c.codePointAt(0)))};
+  src:url(./fonts/shippori-headings.woff2) format('woff2')}`;
 for (const [family, variant] of faces) {
   const dir = 'node_modules/@fontsource/' + family;
   await copyFile(dir + '/LICENSE', dist + 'assets/fonts/' + family + '-LICENSE.txt');
@@ -55,7 +64,7 @@ for (const [family, variant] of faces) {
     const file = face.match(/files\/([^)]*?\.woff2)/)[1];
     await copyFile(dir + '/files/' + file, dist + 'assets/fonts/' + file);
     fonts += face.replace(/src:[^;]+;/, "src:url(./fonts/" + file + ") format('woff2');")
-      .replace(/unicode-range:[^;]+;/,'unicode-range:' + used.map(n=>'U+'+n.toString(16)).join(',') + ';');
+      .replace(/unicode-range:[^;]+;/,'unicode-range:' + unicodeRange(used) + ';');
   }
 }
 // Both pages share a single local Three.js build. Keep the machine catalogue
@@ -88,8 +97,8 @@ for (const [file, path] of assets) {
   if (/\.(glb|webp)$/.test(file)) revisions[file] = digest(bytes);
   await writeFile(dist + 'machines/' + file, bytes);
 }
-// Split the browser entries together. React is shared, while the preview's
-// WebGL setup remains behind the intersection observer's dynamic import.
+// Only the workshop uses React in the browser. The preview's WebGL setup
+// remains behind the intersection observer's dynamic import.
 const { metafile, outputFiles } = await build({
   define: {
     // String constants stay in their consuming chunks. An object define
@@ -98,10 +107,10 @@ const { metafile, outputFiles } = await build({
     MACHINE_REVISIONS: JSON.stringify(JSON.stringify(revisions)),
     PREVIEW_FITS: JSON.stringify(JSON.stringify(fits)),
   },
-  entryPoints: { field: 'website/components/field.jsx', workshop: 'website/workshop/app.jsx', gallery: 'website/gallery/gallery.js' },
+  entryPoints: browserEntries,
   bundle: true, minify: true, jsx: 'automatic', splitting: true, metafile: true, write: false,
   format: 'esm', outdir: dist + 'assets', chunkNames: 'shared-[name]-[hash]',
-  plugins: [sharedModules({ vendor, entries })],
+  plugins: [sharedModules({ vendor, entries, revisions })],
 });
 checkMachineImports(metafile);
 // A second copy can break instanceof checks across GLB and workshop meshes.
@@ -116,19 +125,13 @@ const css = fonts + await readFile(output + '/site.css', 'utf8') +
   outputFiles.filter(file => file.path.endsWith('.css')).map(file => file.text).join('');
 const { code } = await transform(css, { loader: 'css', minify: true });
 await writeFile(dist + 'assets/eva.css', code);
-const runtime = Object.keys(metafile.outputs).find(file =>
-  Object.keys(metafile.outputs[file].inputs).some(input => input.startsWith('node_modules/react-dom/')));
 const pages = [html, renderToStaticMarkup(createElement(Page, { workshop: true }))];
-if (runtime) {
-  for (const [i, page] of pages.entries()) {
-    pages[i] = page.replace('</head>', '<link rel="modulepreload" href="./' + runtime.slice(dist.length) + '"/></head>');
-  }
-}
 for (const asset of ['favicon.ico', 'favicon.svg', 'assets/eva.css', 'site.css', 'workshop.css',
-  'music.js', 'assets/cruel-angels-thesis.mp3', 'navigation.js', 'assets/gallery.js', 'assets/field.js', 'assets/workshop.js']) {
+  'music.js', 'assets/cruel-angels-thesis.mp3', 'navigation.js', 'vendor/three.js',
+  ...Object.keys(browserEntries).map(name => 'assets/' + name + '.js')]) {
   const version = await hash(asset);
   for (const [i, page] of pages.entries()) {
-    pages[i] = page.replace('./' + asset + '"', './' + asset + '?v=' + version + '"');
+    pages[i] = page.replaceAll('./' + asset + '"', './' + asset + '?v=' + version + '"');
   }
 }
 for (const [i, file] of ['index.html', 'machine.html'].entries()) {

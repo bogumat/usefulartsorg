@@ -9,9 +9,18 @@ async function exercise(page, id, suite, origin) {
   const caps = definitions[id].capabilities;
   const ctx = workshop(page, id);
   const { button, canvas, state, dialog, run, speed } = ctx;
+  const models = [];
+  const recordModel = request => {
+    const { pathname } = new URL(request.url());
+    if (pathname.endsWith('.glb')) models.push(pathname);
+  };
+  page.on('request', recordModel);
   await page.goto(new URL('machine.html?id=' + id, origin).href);
   await canvas.waitFor();
   await page.locator('.loading').waitFor({ state: 'detached' });
+  page.off('request', recordModel);
+  assert.deepEqual(models, [new URL('machines/' + definitions[id].asset + '.glb', origin).pathname],
+    'the workshop should download its selected model exactly once');
   await fixture.ready?.(ctx);
   await run.waitFor();
   const initial = await page.locator('.machine-state').getAttribute('data-state');

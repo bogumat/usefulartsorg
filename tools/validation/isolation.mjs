@@ -7,6 +7,8 @@ export async function checkIsolation(browser, origin) {
   if (!rigs.length) return;
   const [first, next] = rigs;
   const page = await browser.newPage({ reducedMotion: 'reduce' });
+  // Data Saver should leave every card usable without downloading previews.
+  await page.addInitScript(() => Object.defineProperty(navigator, 'connection', { value: { saveData: true } }));
   const chunk = id => new RegExp('/assets/shared-' + id + '-[A-Z0-9]{8}\\.js$');
   const requests = new Set();
   page.on('request', request => {
@@ -21,6 +23,10 @@ export async function checkIsolation(browser, origin) {
     assert.deepEqual([...requests], [first], 'opening a workshop must only fetch the selected rig');
     await page.locator('#workshop .back').click();
     await page.locator('.machine a.label').first().waitFor();
+    await page.waitForFunction(() => document.querySelector('.machine img')?.naturalWidth > 0);
+    assert.equal(await page.locator('.machine .mode').first().textContent(), 'STILL');
+    assert.equal(await page.evaluate(() => performance.getEntriesByType('resource')
+      .some(resource => resource.name.includes('/shared-turntable-'))), false);
     assert.equal(await page.locator('#workshop style').count(), 0, 'rig styles must leave with the workshop');
     if (!next) return;
 

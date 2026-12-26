@@ -1,9 +1,11 @@
 # Loading a machine
 
 The gallery reads the generated catalogue. Opening a machine loads the
-shared workshop, then the selected rig's fingerprinted JavaScript module.
-An inspection-only model skips the second step. The [registry](../tools/build/modules.js)
+shared workshop and the selected rig's fingerprinted JavaScript module
+in parallel. An inspection-only model skips the rig. The [registry](../tools/build/modules.js)
 discovers the same definition and controls pair as the [catalogue](../tools/build/catalogue.js).
+It also supplies the versioned model URL for direct visits. Use the workshop
+definition's `asset` here, since the gallery can use a different model.
 Keep shared geometry utilities, components and processes outside individual
 machine folders. The build rejects imports of a rig from another machine or
 from shared code.

@@ -40,13 +40,16 @@ reduced.addEventListener('change', schedule);
 document.addEventListener('visibilitychange', schedule);
 const resize = new ResizeObserver(schedule);
 
-// Load a little before a card enters view. Keep the poster on unsupported devices.
+// Keep even the posters out of the full-height intro. Native image lazy loading
+// can start several screens early, and a large margin can fetch every GLB.
 const preload = new IntersectionObserver(entries => {
   for (const entry of entries) {
     if (!entry.isIntersecting) continue;
     preload.unobserve(entry.target);
     const card = cards.get(entry.target);
+    entry.target.querySelector('img').src = posterUrl(card.machine.id);
     observeTerrain(entry.target.querySelector('.terrain'), card.machine.id);
+    if (navigator.connection?.saveData || !window.WebGL2RenderingContext) continue;
     import('./turntable.js')
       .then(module => module.loadMachine(card.machine.id))
       .then(draw => {
@@ -58,7 +61,7 @@ const preload = new IntersectionObserver(entries => {
       })
       .catch(error => console.warn('Showing still preview for ' + card.machine.id, error));
   }
-}, { rootMargin: '240px 0px' });
+}, { rootMargin: '64px 0px' });
 
 const viewport = new IntersectionObserver(entries => {
   for (const entry of entries) {
@@ -73,10 +76,8 @@ machines.forEach((definition, index) => {
   const machine = { azimuth: 30, elevation: 18, ...definition };
   const element = template.content.firstElementChild.cloneNode(true);
   const canvas = element.querySelector('.stage canvas');
-  const poster = posterUrl(machine.id);
   const number = String(index + 1).padStart(2, '0');
-  const card = { machine, canvas, poster, number, angle: machine.azimuth };
-  element.querySelector('img').src = poster;
+  const card = { machine, canvas, angle: machine.azimuth };
   element.querySelector('.number').textContent = number;
   element.querySelector('.kind').textContent = machine.kind;
   element.querySelector('.model').textContent = machine.model;

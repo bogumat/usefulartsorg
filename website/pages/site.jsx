@@ -1,6 +1,7 @@
 import '../styles/terrain.css';
 import '../styles/music.css';
 import { EvaShell } from '../evangelion/shell';
+import { EvaHexField } from '../evangelion/hex-field';
 import { EvaStatusPlate } from '../evangelion/sync/status-plate';
 
 function Icon({ path }) {
@@ -47,7 +48,7 @@ function MachineCard() {
         <span className="number eu-mono-num" aria-hidden="true" />
         <EvaStatusPlate className="mode" label="STILL" tone="neutral" live={false} />
         <div className="stage">
-          <img alt="" loading="lazy" width="1200" height="900"/>
+          <img alt="" decoding="async" width="1200" height="900"/>
           <canvas aria-hidden="true" />
         </div>
       </div>
@@ -87,12 +88,23 @@ export function Page({ workshop = false }) {
       <link rel="stylesheet" href="./assets/eva.css"/>
       <link rel="stylesheet" id="site-style" href="./site.css" media={workshop ? 'not all' : 'all'}/>
       <link rel="stylesheet" id="shop-style" href="./workshop.css" media={workshop ? 'all' : 'not all'}/>
+      {workshop ? <>
+        <link rel="modulepreload" href="./assets/registry.js"/>
+        <link rel="modulepreload" href="./assets/workshop.js"/>
+        <link rel="modulepreload" href="./vendor/three.js"/>
+      </> : <>
+        <link rel="preload" href="./assets/fonts/newsreader-latin-700-normal.woff2" as="font" type="font/woff2" crossOrigin="anonymous"/>
+        <link rel="modulepreload" href="./assets/field.js"/>
+        <link rel="modulepreload" href="./assets/gallery.js"/>
+      </>}
     </head>
     <body>
       <Music/>
       <div id="landing" hidden={workshop}>
         <EvaShell theme="original" postProcessing={false} className="catalogue">
-          <div id="field" aria-hidden="true" />
+          <div id="field" aria-hidden="true">
+            <EvaHexField mode="operation" label={false} bands={false} frame={false} />
+          </div>
           <main>
             <Definition />
             <section id="machines" className="wrap" aria-labelledby="machines-heading">
@@ -117,7 +129,7 @@ export function Page({ workshop = false }) {
       </div>
       <script type="module" src="./music.js" data-loop="./assets/cruel-angels-thesis.mp3" />
       <script type="module" src="./navigation.js" data-gallery="./assets/gallery.js"
-        data-field="./assets/field.js" data-workshop="./assets/workshop.js" />
+        data-field="./assets/field.js" data-workshop="./assets/workshop.js" data-registry="./assets/registry.js" />
     </body>
   </html>;
 }

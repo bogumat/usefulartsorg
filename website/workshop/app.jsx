@@ -2,11 +2,9 @@ import { createRoot } from 'react-dom/client';
 import { useEffect, useRef, useState } from 'react';
 import { observeTerrain } from '../topography.js';
 import { machines } from 'machine-catalogue';
-import { workshops } from 'machine-registry';
 import { AxisColumn } from '../components/axis.jsx';
 import { Modal } from '../components/modal.jsx';
-import { BlankForm } from './cutting.jsx';
-import { clearSession, loadSnapshot, restoreSession, saveSession } from './session.js';
+import { clearSession, loadSnapshot } from './session-store.js';
 import { createViewer } from './viewer.js';
 import { Camera, RunPanel, Utilities, ResetOptions, Shortcuts } from './toolbar.jsx';
 import { SimulationClock } from '../../engine/simulation/clock.js';
@@ -112,7 +110,7 @@ function ControlsTab({ open, onClick }) {
 }
 
 function Workshop({ entry, workshop, restart, saved }) {
-  const { spec, bind, Controls, Guide, Hardware, Run, machineStatus } = workshop;
+  const { spec, bind, Controls, Guide, Hardware, Run, machineStatus, BlankForm, saveSession, restoreSession } = workshop;
   const caps = spec.capabilities ?? {};
   const selected = entry.id;
   const [model] = useState(() => restoreSession(selected, spec, saved.data));
@@ -385,23 +383,19 @@ function WorkshopHost(props) {
   return <Workshop key={generation} {...props} saved={saved} restart={restart}/>;
 }
 
-// Resolve the requested machine before touching the DOM. Navigation may have
-// changed while that module was in flight, so the caller owns the mount.
-export async function prepareWorkshop(id) {
+// Navigation has resolved the selected rig and checked that the visit is current.
+export function mountWorkshop(id, workshop) {
   const entry = machines.find(machine => machine.id === id);
-  const workshop = entry && await workshops.get(id)?.();
+  const host = document.getElementById('workshop');
+  if (entry) host.dataset.machine = id;
+  const root = createRoot(host);
+  root.render(!entry ? <div className="topbar">{back}Machine unavailable</div>
+    : workshop ? <>
+        {workshop.styles && <style>{workshop.styles}</style>}
+        <WorkshopHost entry={entry} workshop={workshop}/>
+      </> : <Inspection entry={entry}/>);
   return () => {
-    const host = document.getElementById('workshop');
-    if (entry) host.dataset.machine = id;
-    const root = createRoot(host);
-    root.render(!entry ? <div className="topbar">{back}Machine unavailable</div>
-      : workshop ? <>
-          {workshop.styles && <style>{workshop.styles}</style>}
-          <WorkshopHost entry={entry} workshop={workshop}/>
-        </> : <Inspection entry={entry}/>);
-    return () => {
-      root.unmount();
-      delete host.dataset.machine;
-    };
+    root.unmount();
+    delete host.dataset.machine;
   };
 }

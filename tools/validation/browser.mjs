@@ -11,15 +11,30 @@ export async function gallery(origin = 'http://127.0.0.1:8000/', output) {
   const browser = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader'] });
   const errors = [];
   try {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 950 }, reducedMotion: 'reduce' });
+    const desktop = { width: 1440, height: 950 };
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
     page.setDefaultTimeout(30000);
     page.on('pageerror', e => { errors.push(e.message); console.error(e); });
     page.on('response', r => { if (r.status() >= 400) errors.push(r.status() + ' ' + r.url()); });
+    const requests = [];
+    const record = request => requests.push(new URL(request.url()).pathname);
+    page.on('request', record);
     await page.goto(origin);
-    const button = name => page.getByRole('button', { name, exact: true });
-    await page.locator('.down').click();
+    const fieldReady = () => page.waitForFunction(() => {
+      const canvas = document.querySelector('#field canvas');
+      return canvas && canvas.width === canvas.clientWidth;
+    });
+    await fieldReady();
     const cards = page.locator('.machine a.label');
     await cards.first().waitFor();
+    await page.waitForLoadState('networkidle');
+    page.off('request', record);
+    assert.deepEqual(requests.filter(path => /\.(glb|webp)$|\/(three|workshop)\.js$|\/shared-turntable-/.test(path)), [],
+      'opening the page should not load any models, posters or WebGL code');
+    await page.setViewportSize(desktop);
+    await fieldReady();
+    const button = name => page.getByRole('button', { name, exact: true });
+    await page.locator('.down').click();
     const links = await cards.evaluateAll(nodes => nodes.map(n => n.href));
     assert.ok(links.length);
     for (const [i, url] of links.entries()) {
@@ -84,7 +99,7 @@ export async function gallery(origin = 'http://127.0.0.1:8000/', output) {
           assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'No page overflow');
           await panel.evaluate(el => el.scrollTop = 0);
           if (output) await page.screenshot({ path: output + '/' + id + '-mobile.png', animations: 'disabled' });
-          await page.setViewportSize({ width: 1440, height: 950 });
+          await page.setViewportSize(desktop);
         }
         const section = page.locator('.section-toggle').first();
         if (await section.count()) {
@@ -102,6 +117,7 @@ export async function gallery(origin = 'http://127.0.0.1:8000/', output) {
       await page.locator('#workshop .back').click();
       await page.waitForURL('**/#machines');
       await cards.first().waitFor();
+      await fieldReady();
       console.log('Verified', title);
     }
     for (const [id, fixture] of fixtures) {

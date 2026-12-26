@@ -12,7 +12,14 @@ bounds and versions the assets. It renders two HTML entry points with React
 and bundles the browser modules with esbuild. The machine registry provides
 a [lazy module](machine-assets.md) for each directory with a definition and a UI.
 Navigation waits for the selected module before mounting it and discards
-stale requests when you leave. The gallery needs only metadata.
+stale requests when you leave. Only cutting rigs load the shared machining
+simulation, blank editor and stock session code.
+
+The opening page uses the pre-rendered hex field and its canvas renderer.
+React runs in the browser only when a workshop opens. The Japanese headings
+use a [font subset](../tools/build/subset-headings.py) from the installed
+Shippori Mincho B1 package. The build automatically includes the original
+Fontsource files for any additional Han characters.
 
 GitHub Pages uses GitHub Actions as its publishing source. Both entry points,
 the custom domain file and browser assets are published from the same checked
@@ -27,8 +34,9 @@ check must pass before deployment.
 - [Navigation](../website/navigation.js) mounts the selected workshop within
   the document. The [music player](../website/music.js) keeps a single
   75-second Web Audio loop alive across navigation and stores the mute preference.
-- The [gallery](../website/gallery/) uses a shared WebGL renderer, lazy loading,
-  still posters and batched geometry. The [workshop](../website/workshop/)
+- The [gallery](../website/gallery/) loads posters and 3D previews as cards
+  approach the viewport. Browsers reporting Data Saver keep the posters.
+  The previews share a WebGL renderer and use batched geometry. The [workshop](../website/workshop/)
   loads the articulated model. Both use the same Three.js module and terrain.
 - The [workshop toolbar](../website/workshop/toolbar.jsx) reads each
   definition's [capabilities](simulation-api.md#capabilities) to offer views,

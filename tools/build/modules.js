@@ -2,12 +2,27 @@ import { build, transform } from 'esbuild';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { relative, resolve, sep } from 'node:path';
-import { rigs } from './catalogue.js';
+import { machines } from './catalogue.js';
+import { definitions } from './definitions.js';
+import { modelUrl } from '../../engine/rendering/model-assets.js';
+
+export const browserEntries = {
+  field: 'website/components/field.jsx',
+  workshop: 'website/workshop/app.jsx',
+  gallery: 'website/gallery/gallery.js',
+  registry: 'machine-registry',
+};
 
 // A literal import per rig lets esbuild split shared dependencies without
 // importing the rest of the fleet when a visitor opens one workshop.
-function registry() {
-  const loaders = rigs.map(id => `['${id}', () => import('rig:${id}')]`);
+function registry(revisions) {
+  const loaders = machines.map(({ id }) => {
+    const spec = definitions[id];
+    // A workshop can use a different GLB from its preview, e.g. the Unimat cabinet.
+    const model = modelUrl(spec?.asset ?? id, revisions);
+    const load = spec ? `, load: () => import('rig:${id}')` : '';
+    return `['${id}', { model: '${model}'${load} }]`;
+  });
   return 'export const workshops = new Map([' + loaders.join(',\n') + ']);';
 }
 
@@ -23,8 +38,13 @@ async function rigModule(id) {
     });
     styles = code;
   }
+  // The generic cutting simulation and blank editor belong to process rigs.
+  // A custom Model provides its own snapshot and restore methods.
+  const custom = !!definitions[id].Model;
   return `export { default as spec } from '${dir}/simulation/definition.js';
           export * from '${dir}/ui/controls.jsx';
+          export { saveSession, restoreSession } from './website/workshop/${custom ? 'model-session' : 'session'}.js';
+          ${custom ? '' : "export { BlankForm } from './website/workshop/cutting.jsx';"}
           export const styles = ${JSON.stringify(styles)};`;
 }
 
@@ -42,7 +62,7 @@ export function checkMachineImports({ inputs }) {
   }
 }
 
-export function sharedModules({ vendor, entries }) {
+export function sharedModules({ vendor, entries, revisions }) {
   return { name: 'shared-modules', setup(builder) {
     const three = resolve('engine/rendering/three.js');
     builder.onResolve({ filter: /\/three\.js$/ }, args => {
@@ -51,7 +71,7 @@ export function sharedModules({ vendor, entries }) {
     builder.onResolve({ filter: /^machine-catalogue$/ }, () => ({ path: entries, external: true }));
     builder.onResolve({ filter: /^machine-registry$/ }, () => ({ path: 'registry', namespace: 'machines' }));
     builder.onLoad({ filter: /.*/, namespace: 'machines' }, () => ({
-      contents: registry(), resolveDir: process.cwd(),
+      contents: registry(revisions), resolveDir: process.cwd(),
     }));
     builder.onResolve({ filter: /^rig:/, namespace: 'machines' }, args => ({
       path: args.path.slice(4), namespace: 'rig',
