@@ -3,8 +3,10 @@
 ## Workshop controls
 
 On all four machines, **Work** frames the operation and **Bench** frames
-the loose parts. **Highlights** starts on. The speaker enables simulated
-machine sounds independently of the music.
+the loose parts. **Highlights** starts on. Machine sounds start with the
+first interaction. The speaker remembers your mute setting across machines,
+independently of the music. The [sound study](sound-study/) maps recorded
+actions to the live synthesis and explains how to check the mix.
 
 With the 3D view focused, use these shortcuts.
 

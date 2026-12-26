@@ -13,6 +13,37 @@ import { SimulationClock } from '../../engine/simulation/clock.js';
 import { MachineSound } from '../../engine/audio/audio.js';
 import { filamentLabel } from '../../engine/processes/printing/filament.js';
 
+const preference = 'usefularts:machine-muted';
+function useMachineSound(profile, clock) {
+  const [audio] = useState(() => {
+    if (!profile) return null;
+    let muted = false;
+    try { muted = localStorage.getItem(preference) === 'true'; } catch {}
+    return new MachineSound(profile, !muted);
+  });
+  useEffect(() => {
+    if (!audio) return;
+    try { localStorage.setItem(preference, String(!audio.enabled)); } catch {}
+    if (!audio.enabled || audio.context) return;
+    // Prime the model before the first control moves, including keyboard
+    // shortcuts. Touch browsers grant playback on pointer-up.
+    function unlock(event) {
+      if (event.type === 'pointerdown' && event.pointerType !== 'mouse') return;
+      if (event.type === 'keydown' && (event.key === 'Escape' || event.metaKey || event.ctrlKey)) return;
+      audio.unlock();
+      audio.update(clock.model, clock.paused);
+      remove();
+    }
+    const gestures = ['pointerdown', 'pointerup', 'keydown'];
+    function remove() {
+      for (const type of gestures) document.removeEventListener(type, unlock, true);
+    }
+    for (const type of gestures) document.addEventListener(type, unlock, true);
+    return remove;
+  }, [audio, audio?.enabled, clock]);
+  return audio;
+}
+
 const back = <a href="./#machines" className="back"><span aria-hidden="true">←</span> Machines</a>;
 
 const hints = <div className="footnote">
@@ -119,7 +150,7 @@ function Workshop({ entry, workshop, restart, saved }) {
   const [saveWarning, setSaveWarning] = useState(saved.warning);
   const checkpoint = () => Promise.resolve(saveSession(selected, model)).then(setSaveWarning);
   const [clock] = useState(() => new SimulationClock(model));
-  const [audio] = useState(() => caps.sound ? new MachineSound(caps.sound) : null);
+  const audio = useMachineSound(caps.sound, clock);
   const discard = useRef(false);
   const usbInput = useRef();
   const stage = useRef(), viewer = useRef(), schedule = useRef(() => {});

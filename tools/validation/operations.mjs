@@ -21,7 +21,7 @@ async function exercise(page, id, suite, origin) {
   // Even an operable rig with no fixture gets these checks, including
   // the Firefox smoke run. Don't require a spindle, material or time-lapse.
   if (caps.undo) assert.ok(await button('Undo').isDisabled(), 'fresh material has no history');
-  if (caps.sound) assert.equal(await button('Machine sound').getAttribute('aria-pressed'), 'false');
+  if (caps.sound) assert.equal(await button('Machine sound').getAttribute('aria-pressed'), 'true');
   await canvas.press('Space');
   await button('Resume simulation').waitFor();
   await button('Help').click();
@@ -34,11 +34,13 @@ async function exercise(page, id, suite, origin) {
   await fixture[suite]?.(ctx);
 
   // A complete reset remounts the viewer without restoring the old snapshot.
+  const soundBeforeReset = caps.sound && await button('Machine sound').getAttribute('aria-pressed');
   await ctx.resetEverything();
   await fixture.ready?.(ctx);
   await state(initial);
   if (caps.speeds?.length > 1) assert.equal(await speed.inputValue(), '0');
   if (caps.undo) assert.ok(await button('Undo').isDisabled());
+  if (caps.sound) assert.equal(await button('Machine sound').getAttribute('aria-pressed'), soundBeforeReset);
   if (suite === 'operation') await fixture.afterReset?.(ctx);
 }
 
