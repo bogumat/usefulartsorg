@@ -4,7 +4,7 @@ const button = control.querySelector('button');
 const url = document.querySelector('script[data-loop]').dataset.loop;
 const preference = 'usefularts:music-muted';
 const level = .06;
-let context, gain, source, loading;
+let context, gain, source, buffer, loading;
 let muted = false;
 try { muted = localStorage.getItem(preference) === 'true'; } catch {}
 
@@ -30,25 +30,26 @@ async function start(resume = false) {
       update();
     };
   }
-  // A blocked page can remain suspended until a real click, tap or keystroke.
-  if (context.state !== 'running') {
-    if (resume) context.resume().catch(update);
-    return;
-  }
+  // A gesture can unlock playback while the first download is still in flight.
+  if (resume && context.state !== 'running') context.resume().catch(update);
   if (source || loading) return;
   loading = true;
   update();
   try {
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(response.statusText);
-    const buffer = await context.decodeAudioData(await response.arrayBuffer());
+    // Prepare the loop on arrival, even if autoplay has to wait for a gesture.
+    if (!buffer) {
+      const response = await fetch(url, { priority: 'high' });
+      if (!response.ok) throw new Error(response.statusText);
+      buffer = await context.decodeAudioData(await response.arrayBuffer());
+    }
+    if (context.state !== 'running' || muted || document.hidden) return;
     source = context.createBufferSource();
     source.buffer = buffer;
     source.loop = true;
     source.loopEnd = 75; // 40 bars at 128 BPM, excluding any encoder padding
     source.connect(gain);
     source.start();
-    if (!muted) gain.gain.setTargetAtTime(level, context.currentTime, .12);
+    gain.gain.setTargetAtTime(level, context.currentTime, .12);
   } catch (error) {
     source = null;
     console.warn('Music unavailable', error);

@@ -34,6 +34,8 @@ check must pass before deployment.
 - [Navigation](../website/navigation.js) mounts the selected workshop within
   the document. The [music player](../website/music.js) keeps a single
   75-second Web Audio loop alive across navigation and stores the mute preference.
+  Visible, unmuted pages fetch and decode the loop immediately. If autoplay is
+  blocked, the player holds the decoded audio until the browser permits playback.
 - The [gallery](../website/gallery/) loads posters and 3D previews as cards
   approach the viewport. Browsers reporting Data Saver keep the posters.
   The previews share a WebGL renderer and use batched geometry. The [workshop](../website/workshop/)

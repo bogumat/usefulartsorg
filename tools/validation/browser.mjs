@@ -8,7 +8,9 @@ import { workshop } from './workshop.mjs';
 
 export async function gallery(origin = 'http://127.0.0.1:8000/', output) {
   if (output) await mkdir(output, { recursive: true });
-  const browser = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader'] });
+  const browser = await chromium.launch({ channel: 'chrome', args: [
+    '--enable-unsafe-swiftshader', '--mute-audio', '--autoplay-policy=document-user-activation-required',
+  ] });
   const errors = [];
   try {
     const desktop = { width: 1440, height: 950 };
@@ -28,13 +30,15 @@ export async function gallery(origin = 'http://127.0.0.1:8000/', output) {
     const cards = page.locator('.machine a.label');
     await cards.first().waitFor();
     await page.waitForLoadState('networkidle');
-    page.off('request', record);
+    const musicRequests = () => requests.filter(path => path.endsWith('.mp3')).length;
+    assert.equal(musicRequests(), 1, 'load the music before any gesture can unlock playback');
     assert.deepEqual(requests.filter(path => /\.(glb|webp)$|\/(three|workshop)\.js$|\/shared-turntable-/.test(path)), [],
       'opening the page should not load any models, posters or WebGL code');
     await page.setViewportSize(desktop);
     await fieldReady();
     const button = name => page.getByRole('button', { name, exact: true });
     await page.locator('.down').click();
+    await button('Mute music').waitFor();
     const links = await cards.evaluateAll(nodes => nodes.map(n => n.href));
     assert.ok(links.length);
     for (const [i, url] of links.entries()) {
@@ -120,6 +124,12 @@ export async function gallery(origin = 'http://127.0.0.1:8000/', output) {
       await fieldReady();
       console.log('Verified', title);
     }
+    assert.equal(musicRequests(), 1, 'opening workshops must reuse the loop');
+    await button('Mute music').click();
+    await page.reload({ waitUntil: 'networkidle' });
+    await button('Unmute music').waitFor();
+    assert.equal(musicRequests(), 1, 'a saved mute must skip the download');
+    page.off('request', record);
     for (const [id, fixture] of fixtures) {
       if (!fixture.restored) continue;
       await page.goto(new URL('machine.html?id=' + id, origin).href);
