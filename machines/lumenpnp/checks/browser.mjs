@@ -32,11 +32,20 @@ export async function restored({ page, state, button }) {
   assert.equal(await page.getByLabel('Parts in strip').textContent(), '14 left');
 }
 
+async function visibleCameras(feeds) {
+  // The group mounts before the canvas has been measured and the two
+  // camera buttons are ready. Wait for each one by its accessible name.
+  for (const name of ['Expand down camera', 'Expand up camera']) {
+    await feeds.getByRole('button', { name, exact: true }).waitFor();
+  }
+  assert.equal(await feeds.getByRole('button').count(), 2);
+}
+
 async function cameraDefaults({ page, button, primary, state, advancePast, reset }) {
   const feeds = page.getByRole('group', { name: 'Camera feeds' });
   const pip = button('PiP');
   await state('ready');
-  await feeds.waitFor();
+  await visibleCameras(feeds);
   assert.equal(await pip.getAttribute('aria-pressed'), 'true', 'desktop opens with both feeds');
   // Change width before any explicit preference has been set.
   const desktop = page.viewportSize();
@@ -51,8 +60,7 @@ async function cameraDefaults({ page, button, primary, state, advancePast, reset
     await primary.click();
     await state('paused');
     await pip.click();
-    await button('Expand down camera').waitFor();
-    await button('Expand up camera').waitFor();
+    await visibleCameras(feeds);
   } finally {
     await page.setViewportSize(desktop);
   }
@@ -94,8 +102,7 @@ async function inspectPulse({ page, button, state, speed, progress, advancePast 
   await button('Work').click();
   await steps({ button, state, progress, advancePast }, 1);
   const feeds = page.getByRole('group', { name: 'Camera feeds' });
-  await feeds.waitFor();
-  assert.equal(await feeds.getByRole('button', { name: /^Expand (down|up) camera$/ }).count(), 2);
+  await visibleCameras(feeds);
   await adjustFeed(page, button, feeds);
   await button('Expand down camera').click();
   await button('4×').click();
