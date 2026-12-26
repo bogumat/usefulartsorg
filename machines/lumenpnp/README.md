@@ -127,10 +127,10 @@ to advance one action at a time. At 1× the default run takes about 56 seconds.
 
 ## Operating either board
 
-Enable **Machine sound** in the top bar to hear the gantry motors, nozzle
-strokes, vacuum and powered feeders. The sound is synthesised from the
-current move and tape travel. Listen at 1× to hear individual clicks.
-Both job pause and workshop pause silence the machine. Sound starts off.
+The gantry motors, nozzle strokes, vacuum and powered feeders make sounds
+based on the current move and tape travel. Listen at 1× to hear individual
+clicks. Both job pause and workshop pause silence the machine.
+**Machine sound** in the top bar remembers your mute setting across machines.
 
 Click a station to inspect it, or click the head to follow both tips.
 In **Axes**, X and Y track the down camera. Drag the idle head, slide a

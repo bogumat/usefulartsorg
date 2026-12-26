@@ -96,7 +96,7 @@ export function Guide() {
     <p>Choose Practice to place 14 identical resistors from a strip, or Pulse 12 to populate a blue LED ring board from eight powered feeders. The head starts homed. Both boards stay mounted and keep their own progress. Choose Work to see the route, then Start.</p>
     <p>To build Pulse 12, select it and choose Download KiCad ZIP in Job. The project includes a schematic, PCB, parts list and placement files. After reflow, solder the power header or leads at J1. Two timers flash groups of six amber LEDs at different rates. This 5 V prototype has not been tested on hardware.</p>
     <p>After all 42 placements, choose Run LED test to connect J1 and watch the board blink at 1×. The LEDs follow the two nominal timer periods. Space pauses the preview. Stop test leaves the placements intact.</p>
-    <p>Enable Machine sound in the top bar to hear travel, vacuum and feed strokes. Try Next pick at 1× to hear the sprocket clicks.</p>
+    <p>Machine sound in the top bar controls travel, vacuum and feed sounds. Try Next pick at 1× to hear the sprocket clicks.</p>
     <p>Step runs one action and waits. The first three steps locate the board fiducials with the downward camera. The next two pick parts. Follow red N1 and blue N2 in Nozzles. Lowering one tip raises the other.</p>
     <p>Choose PiP to show both camera feeds. Drag a feed to move it or drag any corner to resize it. Double-click a corner to reset that feed.</p>
     <p>Select a feed to enlarge it, adjust its zoom, then choose Back to return to the machine. Each lens remembers its own zoom.</p>

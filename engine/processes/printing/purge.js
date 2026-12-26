@@ -2,7 +2,7 @@ import { clamp } from '../../mechanics/mechanics.js';
 
 // World coordinates in mm. The waste falls through the open throat onto
 // the 45° deflector, then travels freely beyond the rear panel.
-export const purge = { x: -75, z: -136, tip: 316, radius: 5, maxLift: 120, duration: 4, wipe: 0.6 };
+export const purge = { x: -75, z: -136, tip: 316, radius: 5, maxLift: 120, duration: 4, wipe: 0.6, transfer: 3 };
 const r = purge.radius, diameter = 2*r;
 export const printerBench = [1040,960,0,105]; // width, depth, centre X and Z
 

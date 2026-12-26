@@ -61,8 +61,7 @@ function printedVase(palette, runs, end = segments) {
 
 const ambient = 25;
 const coolingRate = 1.6;
-const transfer = 3,
-  ready = purge.duration + purge.wipe + transfer;
+const ready = purge.duration + purge.wipe + purge.transfer;
 const ease = f => f * f * (3 - 2 * f);
 const mix = (a, b, f) => a + (b - a) * ease(clamp(f, 0, 1));
 const towards = (from, to, delta) => from + clamp(to - from, -delta, delta);
@@ -586,7 +585,7 @@ export class Printer {
       const { x, y, z, time } = this.origin;
       const f = 1 - this.approach / time;
       const wipe = clamp((this.prime - purge.duration) / purge.wipe, 0, 1);
-      const travel = clamp((this.prime - purge.duration - purge.wipe) / transfer, 0, 1);
+      const travel = clamp((this.prime - purge.duration - purge.wipe) / purge.transfer, 0, 1);
       const first = this.run?.point(0) ?? printPoint(0);
       X.moveTo(mix(mix(x, 128 + purge.x, f * 5), 128 + first.x, travel * 2) + 31 * Math.sin(wipe * Math.PI));
       const gantry = mix(mix(y, 143 - purge.z, f * 5), 128 + first.y, travel * 2);

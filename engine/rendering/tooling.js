@@ -1,4 +1,5 @@
 import { outline as insertOutline } from '../processes/turning/tool-post.js';
+import { toothCount } from '../processes/cutters.js';
 // Millimetre tooling adapted from the original machine-shop reconstruction.
 import { BoxGeometry, BufferGeometry, CylinderGeometry, DoubleSide, ExtrudeGeometry,
   Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, RoundedBoxGeometry,
@@ -183,7 +184,7 @@ function millTool(root, tool) {
 export function flutes(tool, length) {
   const r = tool.radius;
   const vertices = [], triangles = [], sides = 64;
-  const teeth = tool.shape === 'flat' && r >= 2 ? 4 : 2;
+  const teeth = toothCount(tool);
   for (let row = 0; row <= length * 4; row++) {
     const h = row * .25;
     const radius = tool.shape === 'ball' && h < r ? Math.sqrt(2 * r * h - h * h)

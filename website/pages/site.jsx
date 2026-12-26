@@ -115,7 +115,7 @@ export function Page({ workshop = false }) {
           <noscript>Enable JavaScript to operate the machines.</noscript>
         </main>
       </div>
-      <script type="module" src="./music.js" data-loop="./assets/cruel-angels-thesis.mp3" />
+      <script type="module" src="./assets/music.js" data-loop="./assets/cruel-angels-thesis.mp3" />
       <script type="module" src="./navigation.js" data-gallery="./assets/gallery.js"
         data-field="./assets/field.js" data-workshop="./assets/workshop.js" />
     </body>

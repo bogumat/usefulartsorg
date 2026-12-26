@@ -199,6 +199,8 @@ export async function operation(ctx) {
   await cameraDefaults(ctx);
   const sound = button('Machine sound');
   await sound.click();
+  await page.getByRole('button', { name: 'Machine sound', pressed: false }).waitFor();
+  await sound.click();
   await page.getByRole('button', { name: 'Machine sound', pressed: true }).waitFor();
   await primary.click();
   await state('running');

@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { cameras } from '../simulation/cameras.js';
 
 const rectangle = '<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="30mm" viewBox="0 0 40 30">' +
   '<rect width="40" height="30"/></svg>';
@@ -55,14 +54,18 @@ async function exercise({ page, button, state, canvas, resetEverything, id }, te
   async function dragDisc() {
     const work = button('Work');
     if (await work.getAttribute('aria-pressed') !== 'true') await work.click();
+    // Fit the whole set-down in view. The disc must clear the ring by
+    // both radii (95 + 73 mm), with room left on the 500 mm bed.
+    await button('Zoom out').click();
+    await button('Zoom out').click();
     const { x, y, width, height } = await canvas.boundingBox();
     const cx = x + width / 2, cy = y + height / 2;
     // Both the stock and the loose part advertise "Drag to move".
     const tip = page.locator('.part-tip strong').filter({ hasText: /Disc 1$/i });
     const grip = page.locator('.part-grip');
-    // The Work view spans 240 mm vertically. Drop beyond
-    // the 95 mm outer edge of the cork, clear of the remaining ring.
-    const target = cx + height * .46;
+    // The 240 mm Work view spans 375 mm after two 0.8× zoom steps.
+    const scale = height / 375;
+    const target = cx + 172 * scale;
     await page.mouse.move(cx, cy);
     await tip.waitFor();
     await page.mouse.down();
@@ -87,28 +90,20 @@ async function exercise({ page, button, state, canvas, resetEverything, id }, te
     const settled = await page.waitForFunction(id => {
       const saved = JSON.parse(sessionStorage.getItem('usefularts:shop:v1:' + id));
       const disc = saved?.snapshot?.parts[0];
-      return disc?.position[0] > 95 && disc.velocity.every(v => v === 0)
+      return disc?.position[0] > 168 && disc.velocity.every(v => v === 0)
         && Object.values(disc.spin).every(v => v === 0) && disc.position;
     }, id);
-    // The disc can slide past the edge of Work. Project its settled centre
-    // into the wider Bench view to pick it up again.
-    const position = await settled.jsonValue();
-    await settled.dispose();
-    await button('Bench').click();
-    await page.getByRole('button', { name: 'Bench', pressed: true }).waitFor();
+    // The disc can slide a little as it lands. Re-grab at its settled X.
+    const [px] = await settled.jsonValue();
+    assert.ok(px < 250, 'the disc centre must stay on the bed');
+    const pickup = cx + px * scale;
+    await page.mouse.move(cx, cy);
     await page.locator('.part-tip').waitFor({ state: 'hidden' });
-    const { angles, target: centre, frame } = cameras.views.Bench;
-    const [az, el] = angles.map(degrees => degrees * Math.PI / 180);
-    const [dx, dy, dz] = position.map((value, i) => value - centre[i]);
-    const scale = Math.min(width / frame[0], height / frame[1]);
-    const depth = dx * Math.sin(az) + dz * Math.cos(az);
-    const pickupX = cx + scale * (dx * Math.cos(az) - dz * Math.sin(az));
-    const pickupY = cy + scale * (depth * Math.sin(el) - dy * Math.cos(el));
-    await page.mouse.move(pickupX, pickupY);
+    await page.mouse.move(pickup, cy);
     await tip.waitFor();
     await page.mouse.down();
     try {
-      await page.mouse.move(pickupX - 45, pickupY, { steps: 5 });
+      await page.mouse.move(pickup - 45, cy, { steps: 5 });
       await grip.waitFor();
     } finally {
       await page.mouse.up();
