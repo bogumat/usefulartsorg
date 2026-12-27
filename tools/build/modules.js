@@ -2,7 +2,7 @@ import { build, transform } from 'esbuild';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { relative, resolve, sep } from 'node:path';
-import { rigs } from './catalogue.js';
+import { machines, rigs } from './catalogue.js';
 import { definitions } from './definitions.js';
 
 export const browserEntries = {
@@ -16,7 +16,10 @@ export const browserEntries = {
 // importing the rest of the fleet when a visitor opens one workshop.
 function registry() {
   const loaders = rigs.map(id => `['${id}', () => import('rig:${id}')]`);
-  return 'export const workshops = new Map([' + loaders.join(',\n') + ']);';
+  // The workshop can use a different model from its gallery card.
+  const assets = machines.map(({ id }) => definitions[id]?.asset ?? id);
+  return `export const workshops = new Map([${loaders.join(',\n')}]);
+          export const workshopAssets = ${JSON.stringify([...new Set(assets)])};`;
 }
 
 async function rigModule(id) {

@@ -6,6 +6,8 @@ rig's fingerprinted JavaScript module. An inspection-only model skips
 the second step. The [registry](../tools/build/modules.js)
 discovers the same definition and controls pair as the [catalogue](../tools/build/catalogue.js).
 The viewer uses the definition's `asset`, which may differ from the gallery model.
+The build uses that same field for background downloads, falling back to the
+catalogue ID for inspection-only models. Shared model files are listed once.
 
 No separate registration or loading configuration is needed. The build uses the
 existing definition to select the session code. A custom `Model` supplies

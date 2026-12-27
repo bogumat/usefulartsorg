@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { rigs } from '../build/catalogue.js';
+import { machines, rigs } from '../build/catalogue.js';
 import { definitions } from '../build/definitions.js';
 
 // Hold one preview open while a different workshop gets its model. The
@@ -39,12 +39,48 @@ async function checkPreviewPriority(browser, origin) {
   }
 }
 
+async function checkBackgroundModels(browser, origin, id) {
+  const page = await browser.newPage();
+  const music = Promise.withResolvers();
+  const models = [];
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith('.glb')) models.push(path.split('/').pop());
+  });
+  try {
+    await page.route(/\.mp3(?:\?|$)/, async route => {
+      await music.promise;
+      await route.continue();
+    });
+    await page.goto(new URL('machine.html?id=' + id, origin).href, { waitUntil: 'domcontentloaded' });
+    await page.locator('.world canvas').waitFor();
+    await page.locator('.loading').waitFor({ state: 'detached' });
+    assert.deepEqual(models, [definitions[id].asset + '.glb'], 'wait for music before fetching other models');
+    music.resolve();
+    await page.waitForLoadState('networkidle');
+    const expected = new Set(machines.map(({ id }) => (definitions[id]?.asset ?? id) + '.glb'));
+    assert.deepEqual(models.sort(), [...expected].sort(), 'fetch each workshop model exactly once');
+    const serial = await page.evaluate(() => {
+      const files = performance.getEntriesByType('resource');
+      const track = files.find(r => r.name.includes('.mp3'));
+      const models = files.filter(r => r.name.includes('.glb'));
+      return models.slice(1).every((r, i) => r.startTime >= Math.max(track.responseEnd, models[i].responseEnd));
+    });
+    assert.ok(serial, 'each background request must wait for the previous body');
+    console.log('Verified music priority and sequential workshop downloads');
+  } finally {
+    music.resolve();
+    await page.close();
+  }
+}
+
 // Use a clean tab for deliberate failed requests so they cannot mask errors
 // in the normal workshop checks.
 export async function checkIsolation(browser, origin) {
   if (!rigs.length) return;
   if (rigs.length > 1) await checkPreviewPriority(browser, origin);
   const [first, next] = rigs;
+  await checkBackgroundModels(browser, origin, first);
   const page = await browser.newPage({ reducedMotion: 'reduce' });
   // Data Saver should leave every card usable without downloading previews.
   await page.addInitScript(() => Object.defineProperty(navigator, 'connection', { value: { saveData: true } }));
@@ -60,6 +96,10 @@ export async function checkIsolation(browser, origin) {
     await page.getByRole('button', { name: 'Retry', exact: true }).click();
     await page.locator('#workshop[data-machine="' + first + '"] .world canvas').waitFor();
     assert.deepEqual([...requests], [first], 'opening a workshop must only fetch the selected rig');
+    await page.locator('.loading').waitFor({ state: 'detached' });
+    await page.waitForLoadState('networkidle');
+    assert.equal(await page.evaluate(() => performance.getEntriesByType('resource')
+      .filter(r => r.name.includes('.glb')).length), 1, 'Data Saver skips background models');
     await page.locator('#workshop .back').click();
     await page.locator('.machine a.label').first().waitFor();
     await page.waitForFunction(() => document.querySelector('.machine img')?.naturalWidth > 0);

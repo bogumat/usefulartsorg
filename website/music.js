@@ -6,6 +6,8 @@ const { loop: url, preference } = document.querySelector('script[data-loop]').da
 const level = .06;
 let context, gain, source, buffer, loading, sleepTimer;
 let muted = false, failed = false;
+// Also track preparation that starts later, e.g. after a saved mute.
+export let prepared;
 try { muted = localStorage.getItem(preference) === 'true'; } catch {}
 
 function isPlaying() {
@@ -18,7 +20,7 @@ function update() {
   button.setAttribute('aria-label', playing ? 'Mute music' : muted ? 'Unmute music' : 'Play music');
 }
 
-async function start(resume = false) {
+function start(resume = false) {
   if (muted || failed || document.hidden) return;
   if (!context) {
     try { context = audioDevice.open(); }
@@ -38,11 +40,17 @@ async function start(resume = false) {
   clearTimeout(sleepTimer);
   audioDevice.wake(gain, resume);
   if (source || loading) return;
+  prepared = prepareLoop();
+}
+
+async function prepareLoop() {
   loading = true;
   update();
   try {
     // Prepare the loop on arrival, even if autoplay has to wait for a gesture.
     if (!buffer) {
+      // Unmuting can start the download after the workshop is already in use.
+      document.dispatchEvent(new Event('musicloadstart'));
       const response = await fetch(url, { priority: 'high' });
       if (!response.ok) throw new Error(response.statusText);
       buffer = await context.decodeAudioData(await response.arrayBuffer());
@@ -83,13 +91,10 @@ function unlock(event) {
   start(true);
 }
 
-// The intro can warm shared workshop code once the initial download settles.
-// A suspended context still prepares the audio without waiting for a gesture.
-export let prepared;
 if (window.AudioContext) {
   control.hidden = false;
   update();
-  prepared = start();
+  start();
   document.addEventListener('click', unlock, true);
   document.addEventListener('keydown', unlock, true);
   document.addEventListener('visibilitychange', () => {

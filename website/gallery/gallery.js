@@ -1,6 +1,7 @@
 import { observeTerrain } from '../topography.js';
 import { machines } from 'machine-catalogue';
 import { posterUrl } from '../../engine/rendering/model-assets.js';
+import { waitForMusic } from '../models.js';
 
 const grid = document.querySelector('.grid');
 const landing = document.querySelector('#landing');
@@ -64,9 +65,7 @@ approach.observe(document.querySelector('#machines'));
 
 // Give audio the first use of the connection. A failed track or unavailable
 // player must still leave the gallery usable.
-export const readyFor3D = import(document.querySelector('script[data-loop]').src)
-  .then(player => player.prepared)
-  .catch(error => console.warn('Music unavailable', error));
+export const readyFor3D = waitForMusic();
 
 // Keep just one preview in flight. A workshop bypasses this loop and can
 // reuse the active transfer if it needs the same model.
