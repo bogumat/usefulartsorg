@@ -29,7 +29,7 @@ test('every operable machine and its local styles load on demand', async () => {
     plugins: [sharedModules({ entries: '../machines/catalogue.js', vendor: '../vendor/three.js' })],
   });
   checkMachineImports(metafile);
-  for (const name of ['field', 'gallery']) {
+  for (const name of ['field', 'gallery', 'music']) {
     const inputs = dependencies(metafile.outputs, 'dist/assets/' + name + '.js');
     for (const input of inputs) {
       assert.doesNotMatch(input, /^node_modules\/react(-dom)?\//, name + ' should load without React');

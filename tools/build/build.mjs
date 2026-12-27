@@ -26,7 +26,7 @@ for (const [source, file] of [
   ...['favicon.ico','favicon.svg'].map(name => ['website/assets/' + name, name]),
 ]) await copyFile(source, dist + file);
 await build({
-  entryPoints: ['website/styles/site.css', 'website/styles/workshop.css', 'website/music.js', 'website/navigation.js'],
+  entryPoints: ['website/styles/site.css', 'website/styles/workshop.css', 'website/navigation.js'],
   outbase: 'website', entryNames: '[name]', outdir: dist, format: 'esm', minify: true,
 });
 await writeFile(dist + '.nojekyll', '');
@@ -127,7 +127,7 @@ const { code } = await transform(css, { loader: 'css', minify: true });
 await writeFile(dist + 'assets/eva.css', code);
 const pages = [html, renderToStaticMarkup(createElement(Page, { workshop: true }))];
 for (const asset of ['favicon.ico', 'favicon.svg', 'assets/eva.css', 'site.css', 'workshop.css',
-  'music.js', 'assets/cruel-angels-thesis.mp3', 'navigation.js',
+  'assets/cruel-angels-thesis.mp3', 'navigation.js',
   ...Object.keys(browserEntries).map(name => 'assets/' + name + '.js')]) {
   const version = await hash(asset);
   for (const [i, page] of pages.entries()) {

@@ -82,11 +82,11 @@ export function Page({ workshop = false }) {
       <meta name="viewport" content="width=device-width, initial-scale=1"/>
       <meta name="theme-color" content="#060405"/>
       <title>{workshop ? 'Workshop · Useful Arts' : 'Useful Arts'}</title>
-      <script type="module" src="./music.js" data-loop="./assets/cruel-angels-thesis.mp3"
+      <script type="module" src="./assets/music.js" data-loop="./assets/cruel-angels-thesis.mp3"
         data-preference="usefularts:music-muted"/>
-      {/* On a cold workshop visit start the track before the heavy modules.
+      {/* Start the track before the shared audio module finishes loading.
           A static preload would download it even for visitors who muted it. */}
-      {workshop && <script>{`
+      <script>{`
         try {
           const { loop, preference } = document.querySelector('script[data-loop]').dataset;
           if (window.AudioContext && !document.hidden && localStorage.getItem(preference) !== 'true') {
@@ -99,7 +99,7 @@ export function Page({ workshop = false }) {
             document.head.append(link);
           }
         } catch {}
-      `}</script>}
+      `}</script>
       <link rel="icon" href="./favicon.ico" sizes="16x16 32x32 48x48 64x64"/>
       <link rel="icon" href="./favicon.svg" type="image/svg+xml" sizes="any"/>
       <meta name="description" content="Useful arts: the skills and methods of practical subjects such as manufacture and craftsmanship."/>

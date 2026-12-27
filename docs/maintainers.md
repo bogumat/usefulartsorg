@@ -20,8 +20,15 @@ Use a branch and open a pull request against main. The **Workshop checks**
 status aggregates the build, types, tests, gallery, Firefox and every
 discovered operation and file suite. It runs even if an upstream job fails.
 The main branch rule requires this check from GitHub Actions on the current
-base. Keep the job name stable when changing the matrix. The check does
-not require approval by another developer.
+base. Keep the job name stable when changing the matrix. The separate
+collaborator review rule requires code owner approval.
+
+For a direct release, the repository owner can push a candidate based on
+current main to `release/<name>`. Wait for **Workshop checks** on that push
+and fast-forward main to the exact tested commit. If main has advanced,
+integrate it and check the new candidate first. A manual workflow run
+doesn't satisfy the [required check](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks).
+Only main publishes to GitHub Pages.
 
 The build produces an immutable site archive for [preview](previews.md).
 The production deployment publishes the same tested files from main. Leave

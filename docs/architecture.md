@@ -32,11 +32,14 @@ check must pass before deployment.
 ## Runtime
 
 - [Navigation](../website/navigation.js) mounts the selected workshop within
-  the document. The [music player](../website/music.js) keeps a single
-  75-second Web Audio loop alive across navigation and stores the mute preference.
+  the document. The [music player](../website/music.js) and
+  [machine sounds](sound-study/#how-the-workshop-uses-the-measurements) share
+  one [Web Audio context](../website/audio-device.js) per tab. Each has its
+  own gain and mute preference. Leaving a workshop stops its voices and
+  keeps the 75-second music loop in place. The device sleeps when both are idle.
   Visible, unmuted pages fetch and decode the loop immediately. If autoplay is
   blocked, the player holds the decoded audio until the browser permits playback.
-  On direct workshop visits the HTML preloads the track using the same URL
+  Both pages preload the track using the same URL
   and mute preference as the player. The viewer requests the model when ready.
   If the visitor is still on the intro after the music and fonts are ready,
   navigation imports the shared workshop code. No machine is selected or

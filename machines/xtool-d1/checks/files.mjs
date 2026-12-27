@@ -54,15 +54,18 @@ async function exercise({ page, button, state, canvas, resetEverything, id }, te
   async function dragDisc() {
     const work = button('Work');
     if (await work.getAttribute('aria-pressed') !== 'true') await work.click();
+    // Fit the whole set-down in view. The disc must clear the ring by
+    // both radii (95 + 73 mm), with room left on the 500 mm bed.
+    await button('Zoom out').click();
+    await button('Zoom out').click();
     const { x, y, width, height } = await canvas.boundingBox();
     const cx = x + width / 2, cy = y + height / 2;
     // Both the stock and the loose part advertise "Drag to move".
     const tip = page.locator('.part-tip strong').filter({ hasText: /Disc 1$/i });
     const grip = page.locator('.part-grip');
-    // The Work view spans 240 mm vertically. Drop and re-grab beyond
-    // the 95 mm outer edge of the cork, clear of the remaining ring.
-    const target = cx + height * .46;
-    const pickup = cx + height * .44;
+    // The 240 mm Work view spans 375 mm after two 0.8× zoom steps.
+    const scale = height / 375;
+    const target = cx + 172 * scale;
     await page.mouse.move(cx, cy);
     await tip.waitFor();
     await page.mouse.down();
@@ -84,12 +87,16 @@ async function exercise({ page, button, state, canvas, resetEverything, id }, te
     await page.locator('.run-panel .undo:enabled').waitFor();
     assert.equal(await page.locator('.part-actions').count(), 0, 'dragging must not open inspection');
     // Undo unlocks on release while the disc is still falling.
-    await page.waitForFunction(id => {
+    const settled = await page.waitForFunction(id => {
       const saved = JSON.parse(sessionStorage.getItem('usefularts:shop:v1:' + id));
       const disc = saved?.snapshot?.parts[0];
-      return disc?.position[0] > 95 && disc.velocity.every(v => v === 0)
-        && Object.values(disc.spin).every(v => v === 0);
+      return disc?.position[0] > 168 && disc.velocity.every(v => v === 0)
+        && Object.values(disc.spin).every(v => v === 0) && disc.position;
     }, id);
+    // The disc can slide a little as it lands. Re-grab at its settled X.
+    const [px] = await settled.jsonValue();
+    assert.ok(px < 250, 'the disc centre must stay on the bed');
+    const pickup = cx + px * scale;
     await page.mouse.move(cx, cy);
     await page.locator('.part-tip').waitFor({ state: 'hidden' });
     await page.mouse.move(pickup, cy);

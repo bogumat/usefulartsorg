@@ -9,6 +9,7 @@ export const browserEntries = {
   field: 'website/components/field.jsx',
   workshop: 'website/workshop/app.jsx',
   gallery: 'website/gallery/gallery.js',
+  music: 'website/music.js',
 };
 
 // A literal import per rig lets esbuild split shared dependencies without
