@@ -58,7 +58,7 @@ export function checkCapabilities(spec) {
     }
     names.add(item.name);
   }
-  if (c.sound !== undefined && !['lathe', 'mill', 'laser', 'printer'].includes(c.sound)) {
+  if (c.sound !== undefined && !['lathe', 'mill', 'laser', 'printer', 'pnp'].includes(c.sound)) {
     throw Error(prefix + 'unknown sound profile ' + c.sound);
   }
   if (c.fileFormats !== undefined && (!Array.isArray(c.fileFormats) || !c.fileFormats.every(label))) {

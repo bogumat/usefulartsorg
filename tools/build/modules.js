@@ -1,7 +1,8 @@
 import { build, transform } from 'esbuild';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { relative, resolve, sep } from 'node:path';
+import { basename, dirname, relative, resolve, sep } from 'node:path';
+import { zipSync } from 'three/addons/libs/fflate.module.js';
 import { rigs } from './catalogue.js';
 
 // A literal import per rig lets esbuild split shared dependencies without
@@ -31,7 +32,7 @@ async function rigModule(id) {
 // Keep the boundary enforceable even when new features are added later.
 // Shared behaviour belongs in the engine, never in a sibling machine.
 export function checkMachineImports({ inputs }) {
-  const owner = file => file.startsWith('rig:') ? file.slice(4) : /^(?:workers:)?machines\/([^/]+)\//.exec(file)?.[1];
+  const owner = file => file.startsWith('rig:') ? file.slice(4) : /^(?:workers:|archives:)?machines\/([^/]+)\//.exec(file)?.[1];
   for (const [file, { imports }] of Object.entries(inputs)) {
     for (const { path, kind, external } of imports) {
       if (external || !owner(path)) continue;
@@ -59,6 +60,22 @@ export function sharedModules({ vendor, entries }) {
     builder.onLoad({ filter: /.*/, namespace: 'rig' }, async ({ path }) => ({
       contents: await rigModule(path), resolveDir: process.cwd(),
     }));
+    builder.onResolve({ filter: /\/archive\.json\?zip$/ }, args => ({
+      path: relative(process.cwd(), resolve(args.resolveDir, dirname(args.path))).split(sep).join('/') + '.zip',
+      namespace: 'archives',
+    }));
+    builder.onLoad({ filter: /\.zip$/, namespace: 'archives' }, async ({ path }) => {
+      // Publish only named files. Editor backups and local settings stay local.
+      const dir = path.slice(0, -4);
+      const names = JSON.parse(await readFile(dir + '/archive.json', 'utf8'));
+      const files = {};
+      for (const name of names) {
+        if (!/^[\w-]+\.[\w-]+$/.test(name)) throw Error('Invalid archive filename ' + name);
+        files[basename(dir) + '/' + name] = await readFile(dir + '/' + name);
+      }
+      // ZIP timestamps would otherwise invalidate the URL on every build.
+      return { contents: zipSync(files, { mtime: new Date(1980, 0, 1) }), loader: 'file' };
+    });
     builder.onResolve({ filter: /\.js\?worker$/ }, args => ({
       path: relative(process.cwd(), resolve(args.resolveDir, args.path.split('?')[0])).split(sep).join('/'),
       namespace: 'workers',

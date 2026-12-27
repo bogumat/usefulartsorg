@@ -32,6 +32,15 @@ also be a function of the machine returning the same fields.
 - `adjust(machine, frame)` can change `width`, `height` and `offsetY` in mm
   as the work moves. Each update starts with the original frame. Positive
   `offsetY` moves the camera up in screen space.
+- `monitor: true` routes the full view to the rig's optional
+  `monitor(renderer, scene, width, height, resizePending, name)` method.
+  The preset name distinguishes multiple lenses on the same machine.
+
+A rig can also provide `renderInsets(renderer, scene, width, height)` for
+picture-in-picture views. It runs after the main render and highlights,
+using the same pose. Dimensions are in CSS pixels. Restrict clears to
+the inset rectangles and restore renderer state before returning. See
+[LumenPnP](../machines/lumenpnp/simulation/vision.js) for an example.
 
 See [P1P](../machines/bambu-p1p/simulation/cameras.js) for a moving bed
 and monitor feed, [Unimat](../machines/unimat-3/simulation/cameras.js) for

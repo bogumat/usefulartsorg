@@ -1,0 +1,16 @@
+[
+  "README.md",
+  "pulse-12.kicad_pro",
+  "pulse-12.kicad_sch",
+  "pulse-12.kicad_pcb",
+  "pulse-12-top.csv",
+  "pulse-12-top.pos",
+  "BOM.csv",
+  "SOURCING.md",
+  "LICENSE.md",
+  "pulse-12-Edge_Cuts.gm1",
+  "pulse-12-F_Cu.gtl",
+  "pulse-12-F_Mask.gts",
+  "pulse-12-F_Silkscreen.gto",
+  "pulse-12.drl"
+]

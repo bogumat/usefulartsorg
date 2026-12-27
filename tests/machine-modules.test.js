@@ -32,6 +32,7 @@ test('the workshop and other machines may not import machine internals', () => {
   const check = (file, path) => checkMachineImports({ inputs: { [file]: { imports: [{ path }] } } });
   assert.throws(() => check('website/workshop/app.jsx', 'machines/a/ui/controls.jsx'), /outside its machine/);
   assert.throws(() => check('machines/a/ui/controls.jsx', 'machines/b/simulation/model.js'), /outside its machine/);
+  assert.throws(() => check('machines/a/ui/controls.jsx', 'archives:machines/b/hardware/kit.zip'), /outside its machine/);
   assert.throws(() => check('machines/a/ui/controls.jsx', 'machines/a/ui/styles.css'), /without importing/);
   check('machines/a/ui/controls.jsx', 'engine/ui/control-section.jsx');
 });
