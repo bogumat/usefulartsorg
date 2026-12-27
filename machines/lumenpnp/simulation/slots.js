@@ -14,3 +14,6 @@ export const slots = Array.from({ length: 2 * perRail }, (_, i) => {
 
 const byType = new Map(slots.map(slot => [slot.type, slot]));
 export const slotFor = type => byType.get(type);
+
+export const slotNumbers = ({ slot, width }) => width === 16 ? slot + '–' + (slot + 1) : String(slot);
+export const slotName = lane => (lane.width === 16 ? 'Slots ' : 'Slot ') + slotNumbers(lane);

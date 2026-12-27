@@ -51,7 +51,7 @@
     {
       "title": "Opulo feeder overview",
       "url": "https://docs.opulo.io/feeders/1-overview/feeder-overview/",
-      "basis": "Powered feeder slot usage by tape width, drive and peel mechanisms. Each of the 50 slots can hold an 8 or 12 mm feeder. Pulse 12 defaults to front slots 16 through 23."
+      "basis": "Powered feeder slot usage by tape width, drive and peel mechanisms. Each of the 50 slots can hold an 8 or 12 mm feeder. The simulator reserves two adjacent positions on a blade for 16 mm tape. Pulse 12 defaults to front slots 16 through 23."
     },
     {
       "title": "Opulo feeder slot blade installation",
@@ -91,6 +91,46 @@
       "title": "KiCad CLI position file export",
       "url": "https://docs.kicad.org/master/en/cli/cli.html",
       "basis": "Front-side SMT positions, Gerbers and Excellon drill hits exported from the Pulse 12 KiCad 10.0.8 project using the same auxiliary origin. The 12-part sample in ui/import.jsx is an original workshop exercise."
+    },
+    {
+      "title": "Panasonic FK series aluminium electrolytics",
+      "url": "https://industrial.panasonic.com/cdbs/www-data/pdf/RDE0000/ABA0000C1181.pdf",
+      "basis": "Size D can, base and polarity marking. The simulator uses an original simplified case and terminal model."
+    },
+    {
+      "title": "Panasonic aluminium electrolytic taping, p. 13",
+      "url": "https://industrial.panasonic.com/cdbs/www-data/pdf/RDE0000/RDE0000COL98.pdf#page=13",
+      "basis": "16 mm carrier, 12 mm pocket pitch and negative stripe toward the sprocket holes. The visualisation retains the common seven-inch reel stand."
+    },
+    {
+      "title": "Texas Instruments ADS1115",
+      "url": "https://www.ti.com/lit/ds/symlink/ads1115.pdf",
+      "basis": "DGS VSSOP-10 body, leads, pin pitch and tape size."
+    },
+    {
+      "title": "Texas Instruments TPA6132A2",
+      "url": "https://www.ti.com/lit/ds/symlink/tpa6132a2.pdf",
+      "basis": "RTE WQFN-16 package, lead pitch, thermal pad and tape size."
+    },
+    {
+      "title": "Nexperia PESD5V0S1BA",
+      "url": "https://assets.nexperia.com/documents/data-sheet/PESD5V0S1BA.pdf",
+      "basis": "SOD-323 body, terminals and cathode mark."
+    },
+    {
+      "title": "Nexperia BAT54H",
+      "url": "https://assets.nexperia.com/documents/data-sheet/BAT54H.pdf",
+      "basis": "SOD-123F flat leads, body and polarity."
+    },
+    {
+      "title": "Murata BLM18 series",
+      "url": "https://pim.murata.com/asset/pim4/ferriteBeadInductortypefilter/ENFA0003_PDF_FERRITEBEADINDUCTORTYPEFILTER",
+      "basis": "0603 ferrite bead dimensions. Heights and colours are nominal across values."
+    },
+    {
+      "title": "Murata BLM21 series",
+      "url": "https://pim.murata.com/asset/pim4/ferriteBeadInductortypefilter/ENFA0005_PDF_FERRITEBEADINDUCTORTYPEFILTER",
+      "basis": "0805 ferrite bead dimensions. Chip resistor and capacitor models use nominal EIA sizes with illustrative contact lengths."
     },
     {
       "title": "Imported board and setup exercises",

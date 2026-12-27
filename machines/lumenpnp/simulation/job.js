@@ -3,6 +3,8 @@ import { clamp } from '../../../engine/mechanics/mechanics.js';
 import { boards } from './boards.js';
 import { alignmentFor, centred, pocketVariation } from './alignment.js';
 import { emptySetup, correctedBoard, importedBoard, originalPulse, pulseJob, pulseSlots, restoreBoards, sameLayout } from './setup.js';
+import { slotName } from './slots.js';
+import { profileFor } from './packages.js';
 import { validateImport } from './import.js';
 import { defaultRegistration, validMount, validRegistration } from './registration.js';
 import { feedTime, interruptedPick, liftAfterMiss, restoreFault, strokeTime } from './recovery.js';
@@ -54,9 +56,9 @@ function plan({ x, y }, placed, board, oldStrips = false, variation = false) {
     const lane = lanes.find(l => l.type === p.type);
     return variation && lane ? pocketVariation(i, lane) : centred;
   });
-  // A rear feeder faces the other way. Its part arrives on the shaft
-  // half a turn around, so rotate the nozzle by the remaining angle.
-  const turns = placements.map((p, i) => pockets[i].rear ? ((p.angle + 720) % 360) - 180 : p.angle);
+  // Account for both the direction of the rail and the orientation
+  // of the part in its carrier before rotating over the camera.
+  const turns = placements.map((p, i) => pockets[i].flipped ? ((p.angle + 720) % 360) - 180 : p.angle);
   const readings = placements.map((_, i) => alignmentFor(offsets[i], turns[i], pockets[i].calibrated));
   /** @type {Pose} */
   const initial = { x, y, z: travelZ, angles: [0, 0], held: [null, null], placed, indexed: placed, pickIndex: placed };
@@ -129,9 +131,9 @@ function plan({ x, y }, placed, board, oldStrips = false, variation = false) {
       const offset = boardId === 'pulse' ? first % nozzles.length : 0;
       const batch = placements.slice(first, first + nozzles.length - offset)
         .map((part, i) => ({ part, index: first + i, n: offset + i }));
-      // Uploaded rows can arrive in any order. Only N1 takes an SOIC.
-      if (boardId === 'custom' && batch[1]?.part.kind === 'ic') {
-        if (batch[0].part.kind === 'ic') batch.pop();
+      // Uploaded rows can arrive in any order. Reserve larger packages for N1.
+      if (boardId === 'custom' && profileFor(batch[1]?.part.kind)?.large) {
+        if (profileFor(batch[0].part.kind)?.large) batch.pop();
         else { batch[0].n = 1; batch[1].n = 0; }
       }
       batch.forEach(({ part, index, n }) => visit('pick', `N${n + 1} · Pick ${part.ref}`,
@@ -374,7 +376,7 @@ export class LumenPnP {
   get stage() {
     if (this.testing) return 'LED test · 1×';
     if (this.registering) return 'Registering board';
-    if (this.teaching) return 'Teaching slot ' + this.teaching.lane.slot + ' · 1×';
+    if (this.teaching) return 'Teaching ' + slotName(this.teaching.lane).toLowerCase() + ' · 1×';
     if (this.inspection) return this.inspection.repair ? 'Reworking part · 1×' : 'Board inspection · 1×';
     if (this.fault) return this.fault.progress === null ? 'Check feeder' : 'Recovering pick';
     const next = this.board.placements[this.placed];

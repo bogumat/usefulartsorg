@@ -124,12 +124,12 @@ feeders occupy two. The [v4.2 datasheet, page 4](https://cdn.shopify.com/s/files
 lists up to 110 distinct parts with two build plates, 50 powered feeders
 and 20 three-lane strip feeders using 8 mm tape.
 
-The simulator models all 50 positions with single-slot 8 and 12 mm
-feeders. It installs one per value and footprint and leaves unused slots
-empty. Looking from the front, [Opulo numbers the rails](https://docs.opulo.io/feeders/2-install-harness/feeder-blade/)
-1–25 from left to right on the front and 50–26 on the rear. A part
-picked from the rear starts rotated 180° on the nozzle. The alignment
-step accounts for that rotation before placement.
+The simulator supports 8, 12 and 16 mm tape. Each 16 mm feeder occupies
+two adjacent positions on one rail. The slot picker shows both numbers.
+It installs one feeder per value and footprint and leaves unused slots empty. Looking from the front, [Opulo numbers the rails](https://docs.opulo.io/feeders/2-install-harness/feeder-blade/)
+1–25 from left to right on the front and 50–26 on the rear. The rear rail adds
+180° to the part's orientation in the tape. The nozzle compensates for
+both the tape orientation and the rail before placement.
 
 ## Practice reference operation
 
@@ -178,17 +178,28 @@ kicad-cli pcb export pos --side front --format csv --units mm --smd-only --exclu
   angles in degrees and at least one top-side placement. The CSV limit
   is 64 KiB. There is no separate placement count limit.
 - Each simulated reel supplies every placement of one value and footprint.
-  Any slot can take 8 mm tape for 0603 resistors, 0805 LEDs, 0805
-  capacitors, SOT-23 transistors or SOD-123 diodes, or 12 mm tape for
-  SOIC-8 parts. Auto-assign prefers the default Pulse slots, then fills
-  the rest of the front rail before using the rear.
+  **Auto-assign** reserves adjacent pairs first, then prefers the default
+  Pulse slots for single feeders and fills the front rail before the rear.
 - Choose a simulated substitute for any unrecognised footprint. The importer
   keeps that choice when you use **Auto-assign**. A single job can use
-  up to 50 distinct value and footprint combinations.
+  up to 50 single feeders. Each rail can take up to 12 wide feeders.
 - The importer centres the placement origins on the 90 × 74 mm fixture
   without scaling or mirroring. Rotated packages must fit, clear the three
   fiducials and avoid each other. The workshop generates pads and labels.
   The CSV supplies no board outline, traces or custom package geometry.
+
+| Tape / pitch | Slots | Recognised packages |
+| --- | --- | --- |
+| 8 / 4 mm | 1 | 0603 and 1206 resistors, 0603, 0805 and 1206 ceramic capacitors, 0603 and 0805 ferrite beads, 0805 LEDs, SOD-323, SOD-123, SOD-123F and SOT-23 |
+| 12 / 8 mm | 1 | SOIC-8, VSSOP-10 and 3 × 3 mm WQFN-16 with a 1.6 mm exposed pad |
+| 16 / 12 mm | 2 | Panasonic FK aluminium electrolytic, Ø6.3 × 5.8 mm |
+
+Use an `FB` reference for a ferrite bead on a generic R or L footprint.
+The FK model loads with its negative stripe facing the sprocket holes.
+Saved jobs keep their original package choices. Import the CSV or ZIP
+again to use newly recognised footprints. The dimensions, carrier pockets
+and simulated nozzles illustrate assembly. Check each supplier's packaging
+and machine setup before a physical run.
 
 The tab saves the loaded filename, placements, artwork and assignments
 locally. Loading a new file replaces the previous imported job and its history.

@@ -1,6 +1,7 @@
-import { lanes, nozzleAngle, packages, packageType, pulseBoard, pulseFiducials } from './pulse.js';
+import { packageType, pulseBoard, pulseFiducials } from './pulse.js';
+import { nozzleAngle, packages, profileFor } from './packages.js';
 import { artworkContains, validateArtwork } from './artwork.js';
-import { autoAssign, feederGroups, groupKey } from './assignments.js';
+import { autoAssign, feederGroups, groupKey, slotTypes } from './assignments.js';
 import { slotFor, slots } from './slots.js';
 
 export { assignFeeder, autoAssign, compatibleLanes, feederGroups, groupKey } from './assignments.js';
@@ -40,9 +41,23 @@ function csv(text) {
 
 function suggest({ footprint, ref }) {
   const name = footprint.split(':').pop().toUpperCase();
+  // KiCad permits a generic R or L land pattern for a ferrite bead.
+  // Only classify it as a bead when the reference or footprint says so.
+  if (/^FB/i.test(ref) || /^FERRITEBEAD_/.test(name)) {
+    if (/^(?:FERRITEBEAD_|[LR]_)?0603(?:$|_)/.test(name)) return 'bead0603';
+    if (/^(?:FERRITEBEAD_|[LR]_)?0805(?:$|_)/.test(name)) return 'bead0805';
+  }
+  if (/^C_0603(?:$|_)/.test(name)) return 'c0603';
+  if (/^C_1206(?:$|_)/.test(name)) return 'c1206';
+  if (/^R_1206(?:$|_)/.test(name)) return 'r1206';
+  if (/^CP_ELEC_(?:PANASONIC_FK_)?D6\.3_H5\.8(?:$|_)/.test(name)) return 'panasonicFK';
+  if (/^VSSOP[-_]?10(?:$|_3X3MM_P0\.5MM(?:$|_))/.test(name)) return 'vssop10';
+  if (/^WQFN[-_]?16-1EP_3X3MM_P0\.5MM_EP1\.6X1\.6MM(?:$|_)/.test(name)) return 'wqfn16';
+  if (/^(?:D_)?SOD[-_]?323(?:$|_)/.test(name)) return 'sod323';
+  if (/^(?:D_)?SOD[-_]?123F(?:$|_)/.test(name)) return 'sod123f';
   if (/^SOIC[-_]?8(?!\d)/.test(name)) return 'ic';
   if (/^SOT[-_]?23(?:$|_|-3(?:$|_))/.test(name)) return 'transistor';
-  if (/^(?:D_)?SOD[-_]?123(?!\d)/.test(name)) return 'diode';
+  if (/^(?:D_)?SOD[-_]?123(?:$|_)/.test(name)) return 'diode';
   if (/^R_0603(?:$|_)/.test(name) || (/^0603(?:$|_)/.test(name) && /^R/i.test(ref))) return 'resistor';
   if (/^LED_0805(?:$|_)/.test(name)) return 'led';
   if (/^C_0805(?:$|_)/.test(name)) return 'capacitor';
@@ -97,7 +112,7 @@ export function parsePlacements(text) {
 // The stored angle is the nozzle angle, which already accounts for the tape.
 export function importRows(job) {
   return job.placements.map(p => ({
-    ...p, group: groupKey(p), suggested: suggest(p),
+    ...p, group: groupKey(p), suggested: p.substitute ? '' : suggest(p),
     x: p.x - (job.artwork?.offsetX ?? 0), y: p.y - (job.artwork?.offsetY ?? 0),
     angle: (p.angle - nozzleAngle(p.kind, 0)) % 360,
   }));
@@ -165,7 +180,7 @@ function checkFit(part, lane, others, artwork) {
 }
 
 // Apply exactly the same checks when restoring a saved job as when importing.
-export function validateImport(job) {
+export function validateImport(job, restoring = false) {
   requireParts(job?.placements);
   if (!validText(job.name) || !job.name.trim()) throw Error('Check the board file name.');
   const artwork = job.artwork == null ? undefined : validateArtwork(job.artwork);
@@ -176,20 +191,28 @@ export function validateImport(job) {
     const { ref, value, footprint, x, y, angle, type, kind = packageType(type) } = p;
     const expected = suggest(p);
     if (typeof kind !== 'string' || !Object.hasOwn(packages, kind)) throw Error('Choose a package for ' + ref + '.');
-    if (expected && expected !== kind) throw Error(ref + ' needs ' + packages[expected] + '.');
-    const profile = lanes.find(l => l.type === kind);
-    const slot = slotFor(type);
-    if (!slot) throw Error('Choose a feeder slot for ' + ref + '.');
+    // Keep deliberate substitutes in jobs saved before this footprint
+    // was recognised. New CSV and ZIP imports always use the native part.
+    const substitute = expected && expected !== kind;
+    if (substitute && (!(restoring || p.substitute) ||
+        ['resistor', 'led', 'capacitor', 'diode', 'ic', 'transistor'].includes(expected)))
+      throw Error(ref + ' needs ' + packages[expected] + '.');
+    const profile = profileFor(kind);
+    const occupied = slotTypes(type, kind);
+    if (!occupied.length) throw Error('Choose a feeder slot for ' + ref + '.' +
+      (profile.width > 12 ? ' A 16 mm feeder needs two adjacent slots on the same rail.' : ''));
     const group = groupKey(p);
-    const prev = installed.get(type);
-    if (prev && (prev.group !== group || prev.kind !== kind)) {
-      throw Error('Slot ' + slot.slot + ' can supply only one value and package.');
+    for (const key of occupied) {
+      const prev = installed.get(key);
+      if (prev && (prev.group !== group || prev.kind !== kind))
+        throw Error('Slot ' + slotFor(key).slot + ' can supply only one value and package.');
+      installed.set(key, { group, kind });
     }
     if (groups.has(group) && groups.get(group) !== type) throw Error('Use a single feeder for ' + value + ' · ' + footprint + '.');
-    installed.set(type, { group, kind });
     groups.set(group, type);
     checkFit(p, profile, others, artwork);
-    return { ref, value, footprint, x, y, angle, type, kind };
+    const part = { ref, value, footprint, x, y, angle, type, kind };
+    return substitute ? { ...part, substitute: true } : part;
   });
   return artwork ? { name: job.name, placements, artwork } : { name: job.name, placements };
 }

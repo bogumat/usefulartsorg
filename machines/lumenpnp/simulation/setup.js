@@ -1,6 +1,7 @@
 import { boards } from './boards.js';
-import { lanes, nozzleAngle, packages, packageType } from './pulse.js';
-import { slotFor } from './slots.js';
+import { lanes, packageType } from './pulse.js';
+import { nozzleAngle, packages, profileFor } from './packages.js';
+import { slotFor, slots } from './slots.js';
 import { defaultRegistration, transform, validRegistration } from './registration.js';
 import { validPickup } from './teaching.js';
 import { validateImport } from './import.js';
@@ -37,14 +38,17 @@ export function importedBoard(job, id = 'custom') {
   const installed = new Map(), stock = new Map();
   const pockets = job.placements.map(({ type, kind, value, ref }) => {
     if (!installed.has(type)) {
-      const profile = lanes.find(l => l.type === kind);
+      const profile = profileFor(kind), slot = slotFor(type);
+      // Centre a double-width pickup between the two mounting positions.
+      const x = profile.width > 12 ? (slot.x + slots[slot.slot].x) / 2 : slot.x;
+      const flipped = slot.rear !== !!profile.reversed;
       const code = value || ref;
-      installed.set(type, { ...profile, ...slotFor(type), kind, value, code, label: code + ' · ' + packages[kind] });
+      installed.set(type, { ...profile, ...slot, x, flipped, kind, value, code, label: code + ' · ' + packages[kind] });
     }
-    const { x, y, rear, pitch } = installed.get(type);
+    const { x, y, rear, pitch, flipped, pocketX = .5 } = installed.get(type);
     const offset = stock.get(type) ?? 0;
     stock.set(type, offset + pitch);
-    return { x: x + (rear ? -.5 : .5), y, rear, offset };
+    return { x: x + (rear ? -pocketX : pocketX), y, rear, flipped, offset };
   });
   const assigned = [...installed.values()].sort((a, b) => a.slot - b.slot);
   return { ...boards.pulse, id, label: job.name, placements: job.placements, pockets, lanes: assigned,
@@ -132,7 +136,7 @@ export function originalPulse(revision) {
 export function restoreBoards(saved) {
   if (![undefined, 'A', 'B'].includes(saved.pulseRevision)) throw Error('Invalid LumenPnP revision');
   const pulse = saved.pulseRevision === 'B' ? boards.pulse : revA;
-  const imported = saved.version === 4 && saved.imported ? validateImport(saved.imported) : null;
+  const imported = saved.version === 4 && saved.imported ? validateImport(saved.imported, true) : null;
   const fixtures = { ...boards, pulse: restorePulse(saved.pulseSlots), custom: imported && importedBoard(imported) };
   /** @type {Record<string, ReturnType<typeof emptySetup>>} */
   const setups = {};

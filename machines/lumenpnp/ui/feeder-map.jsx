@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { drawArtwork } from '../simulation/artwork-render.js';
 import { Modal } from '../../../website/components/modal.jsx';
-import { assignFeeder, autoAssign, compatibleLanes, feederGroups, importJob } from '../simulation/import.js';
-import { lanes, nozzleAngle, packages, pulseBoard, pulseFiducials } from '../simulation/pulse.js';
+import { assignFeeder, autoAssign, compatibleLanes, feederGroups, slotTypes } from '../simulation/assignments.js';
+import { importJob } from '../simulation/import.js';
+import { nozzleAngle, packages, profileFor } from '../simulation/packages.js';
+import { pulseBoard, pulseFiducials } from '../simulation/pulse.js';
 import { slotFor, slots } from '../simulation/slots.js';
 
 const nameOf = group => group.value || group.ref;
-const profile = kind => lanes.find(l => l.type === kind);
+const slotLabel = types => types.map(type => slotFor(type).slot).join('–');
 const rails = [
   { name: 'Front', positions: slots.filter(s => !s.rear) },
   { name: 'Rear', positions: slots.filter(s => s.rear) },
@@ -41,8 +43,8 @@ function Preview({ rows, mapping, selected, focus, artwork }) {
     </>}
     {rows.map(p => {
       const { type, kind } = mapping[p.group];
-      const part = profile(kind);
-      const slot = slotFor(type)?.slot;
+      const part = profileFor(kind);
+      const slot = slotLabel(slotTypes(type, kind));
       // Leave dense rows visible when there is no room for a reference.
       const showRef = !artwork && p.ref.length <= 4 && Math.abs(p.x - x) < 39 && y - p.y < 29 &&
         !rows.some(q => q !== p && Math.abs(p.x - q.x) < 10 && Math.abs(p.y - 6 - q.y) < 6);
@@ -59,7 +61,7 @@ function Preview({ rows, mapping, selected, focus, artwork }) {
   </svg>;
 }
 
-function Assignment({ item, mapping, occupants, active, focus, change, readOnly, placed }) {
+function Assignment({ item, mapping, choice, active, focus, change, readOnly, placed }) {
   const { group, value, ref, refs, footprint, suggested, count } = item;
   const { type, kind } = mapping[group];
   return <div className="pnp-assignment" data-active={active} data-problem={!type} onFocus={() => focus(group)}
@@ -80,9 +82,10 @@ function Assignment({ item, mapping, occupants, active, focus, change, readOnly,
       {!type && <option value="">—</option>}
       {kind && rails.map(({ name, positions }) => <optgroup key={name} label={name + ' rail'}>
         {positions.map(slot => {
-          const other = occupants.get(slot.type);
-          return <option key={slot.type} value={slot.type} disabled={!type && !!other}>
-            {slot.slot}{slot.type === type ? '' : other ? ' · Swap with ' + nameOf(other) : ' · Free'}
+          const { number, other, blocked } = choice(group, slot.type);
+          if (!number) return null;
+          return <option key={slot.type} value={slot.type} disabled={blocked}>
+            {number}{slot.type === type ? '' : blocked ? ' · Blocked' : other ? ' · Swap with ' + nameOf(other) : ' · Free'}
           </option>;
         })}
       </optgroup>)}
@@ -90,12 +93,13 @@ function Assignment({ item, mapping, occupants, active, focus, change, readOnly,
   </div>;
 }
 
-function Rails({ current, mapping, occupants, change, focus, readOnly }) {
+function Rails({ current, mapping, occupants, choice, change, focus, readOnly }) {
   const [hint, setHint] = useState('');
-  const { kind, type } = mapping[current.group];
+  const { kind } = mapping[current.group];
   const part = current.count === 1 ? current.ref : nameOf(current) + ' × ' + current.count;
   const instruction = readOnly ? 'Select a feeder to see its placements.'
     : !kind ? 'Choose a package before installing this feeder.'
+    : profileFor(kind).width === 16 ? 'Choose the lower number of two adjacent slots for ' + part + '.'
     : 'Choose a slot for ' + part + '. Occupied slots swap feeders.';
   return <>
     <div className="pnp-rail-caption">
@@ -106,18 +110,20 @@ function Rails({ current, mapping, occupants, change, focus, readOnly }) {
       {physicalRails.map(({ name, positions }) => <div key={name} className="pnp-rail" role="group" aria-label={name + ' feeder rail'}>
         <div>{name} <small>{positions.filter(s => occupants.has(s.type)).length}/{positions.length}</small></div>
         {positions.map(slot => {
-          const other = occupants.get(slot.type);
-          const active = type === slot.type;
-          const label = other ? nameOf(other) : 'Free';
+          const owner = occupants.get(slot.type);
+          const label = owner ? nameOf(owner) : 'Free';
+          const { number, other, blocked } = choice(current.group, slot.type);
           const description = name + ' slot ' + slot.slot + ' · ' + label +
-            (other ? ' · ' + profile(mapping[other.group].kind).width + ' mm tape' : '');
-          const action = readOnly || active ? description : description + (other ? ' · Swap with ' : ' · Move ') + part;
-          return <button key={slot.type} aria-pressed={active} data-installed={!!other}
-            disabled={readOnly ? !other : !kind || (!type && !!other)} aria-label={'Slot ' + slot.slot + ' · ' + label}
+            (owner ? ' · ' + profileFor(mapping[owner.group].kind).width + ' mm tape' : '');
+          const action = readOnly || !kind || slot.type === mapping[current.group].type ? description
+            : blocked ? description + ' · Blocked'
+            : name + ' ' + number + (other ? ' · Swap with ' + nameOf(other) : ' · Move ' + part);
+          return <button key={slot.type} aria-pressed={owner === current} data-installed={!!owner}
+            disabled={readOnly ? !owner : blocked} aria-label={'Slot ' + slot.slot + ' · ' + label}
             title={action} onMouseEnter={() => setHint(action)} onMouseLeave={() => setHint('')}
             onFocus={() => setHint(action)} onBlur={() => setHint('')}
             onClick={() => {
-              if (readOnly) focus(other.group);
+              if (readOnly) focus(owner.group);
               else change(current.group, { type: slot.type });
               setHint('');
             }}>{slot.slot}</button>;
@@ -149,19 +155,37 @@ export function FeederMap({ name, rows, artwork, editing, replacing, readOnly, p
   </Modal>;
   const current = groups.find(g => g.group === selected);
   const { kind, type } = mapping[selected];
-  const slot = slotFor(type), feeder = profile(kind);
-  const occupants = new Map(groups.filter(g => mapping[g.group].type).map(g => [mapping[g.group].type, g]));
+  const slot = slotFor(type), feeder = profileFor(kind);
+  const occupants = new Map();
+  for (const item of groups) {
+    const entry = mapping[item.group];
+    for (const key of slotTypes(entry.type, entry.kind)) occupants.set(key, item);
+  }
+  // A start can be free while its second slot is occupied. Use the same
+  // swap rules for the rail buttons and every row's slot menu.
+  function choice(group, target) {
+    const entry = mapping[group];
+    const keys = slotTypes(target, entry.kind);
+    const other = keys.map(key => occupants.get(key)).find(g => g && g.group !== group);
+    const wide = keys.length > 1 || other && profileFor(mapping[other.group].kind).width > 12;
+    const blocked = !keys.length || !!other && (!entry.type ||
+      wide && assignFeeder(groups, mapping, group, { type: target }) === mapping);
+    return { number: slotLabel(keys), other, blocked };
+  }
   const missing = groups.filter(g => !mapping[g.group].type);
   const unknown = missing.find(g => !mapping[g.group].kind);
+  const installed = groups.length - missing.length;
 
   let job, problem;
   if (unknown) problem = 'Choose a simulated package for ' + unknown.ref + ' · ' + unknown.footprint;
   else if (missing.length) {
     const [part] = missing;
-    const choices = compatibleLanes(mapping[part.group].kind);
-    const free = choices.find(l => !occupants.has(l.type));
-    problem = free ? 'Choose slot ' + free.slot + ' for ' + part.ref + ' or use Auto-assign.'
-      : 'No free slot for ' + part.ref + '. Split the CSV into smaller jobs.';
+    const free = compatibleLanes(mapping[part.group].kind).map(l => choice(part.group, l.type)).find(c => !c.blocked);
+    const extra = groups.filter(g => profileFor(mapping[g.group].kind).width === 16).length;
+    problem = free ? 'Choose ' + free.number + ' for ' + part.ref + ' or use Auto-assign.'
+      : groups.length + extra > slots.length ? 'This board needs ' + (groups.length + extra) + ' slots. Only 50 are available.'
+      : extra > 24 ? 'Each rail fits up to 12 feeders with 16 mm tape.'
+      : 'No room for ' + part.ref + '. Use Auto-assign to make space.';
   } else {
     try { job = importJob(rows, mapping, name, artwork); }
     catch (e) { problem = e.message; }
@@ -180,7 +204,7 @@ export function FeederMap({ name, rows, artwork, editing, replacing, readOnly, p
     <div className="pnp-map-body">
       <div className="pnp-file">
         <span title={name}>{name}</span>
-        <span>{rows.length} {rows.length === 1 ? 'part' : 'parts'} · {occupants.size} / {slots.length} slots</span>
+        <span>{rows.length} {rows.length === 1 ? 'part' : 'parts'} · {installed} {installed === 1 ? 'feeder' : 'feeders'} · {occupants.size} / {slots.length} slots</span>
         {!readOnly && <button onClick={() => { setMapping(autoAssign(groups, mapping)); setError(''); }}>
           Auto-assign
         </button>}
@@ -189,7 +213,7 @@ export function FeederMap({ name, rows, artwork, editing, replacing, readOnly, p
         <div className="pnp-list" ref={list}>
           <div className="pnp-assignment pnp-columns"><span>Part / refs</span><span>Qty</span><span>Package</span><span>Slot</span></div>
           {groups.map(item => <Assignment key={item.group} active={selected === item.group} placed={placedGroups.has(item.group)}
-            {...{ item, mapping, occupants, focus, change, readOnly }}/>)}
+            {...{ item, mapping, choice, focus, change, readOnly }}/>)}
         </div>
         <div className="pnp-layout-detail">
           <div className="pnp-diagram">
@@ -200,14 +224,14 @@ export function FeederMap({ name, rows, artwork, editing, replacing, readOnly, p
           <div className="pnp-selected">
             <strong>{nameOf(current)} · {current.refs.join(', ')}</strong>
             <span>{current.footprint}</span>
-            {slot ? <span>{slot.rear ? 'Rear' : 'Front'} slot {slot.slot} · {feeder.width} mm tape · {feeder.pitch} mm pitch</span>
+            {slot ? <span>{slot.rear ? 'Rear' : 'Front'} {feeder.width === 16 ? 'slots' : 'slot'} {slotLabel(slotTypes(type, kind))} · {feeder.width} mm tape · {feeder.pitch} mm pitch</span>
               : <span>Unassigned</span>}
             {artwork && <span className="pnp-layers">{artwork.layers.join(' · ')}
               {artwork.fallback && ' · Fixture fiducials'}</span>}
           </div>
         </div>
       </div>
-      <Rails {...{ current, mapping, occupants, change, focus, readOnly }}/>
+      <Rails {...{ current, mapping, occupants, choice, change, focus, readOnly }}/>
     </div>
     <div className="pnp-map-action">
       {problem || error ? <span role="alert">{problem || error}</span>

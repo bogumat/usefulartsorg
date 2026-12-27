@@ -1,13 +1,15 @@
 import { mm } from '../../../engine/mechanics/mechanics.js';
 import { CanvasTexture, Mesh, MeshBasicMaterial, Object3D, PlaneGeometry, SRGBColorSpace } from '../../../engine/rendering/three.js';
+import { slotNumbers } from './slots.js';
+import { fitCarrier } from './fit-carrier.js';
 import { railView } from './feeder-views.js';
 import { worldX, worldZ } from './layout.js';
 import { driveRadius, lanes, peelRadius, pickY, reelCentre, reelRadius } from './pulse.js';
 
-// The last modelled pocket is 80 mm from the pick. Recycle whole pitches
-// beneath the cover, leaving the visible tape and gears moving continuously.
+// Recycle whole pitches only when hidden inside the housing. The last
+// pocket centre is at 72 mm on 12 mm pitch and 80 mm otherwise.
 const tapeTravel = 48;
-export const coveredPocket = 80 - tapeTravel;
+export const coveredPocket = pitch => Math.floor(80 / pitch) * pitch - tapeTravel;
 
 // Paint over the stock nose label and reuse the same texture on the rack.
 function makeTag(slot, rack, x, lane) {
@@ -41,7 +43,12 @@ function makeTag(slot, rack, x, lane) {
       ctx.textBaseline = 'middle';
       ctx.font = 'bold 63px monospace';
       ctx.fillStyle = '#ffffff';
-      ctx.fillText(lane.slot, 58, 58);
+      if (lane.width === 16) {
+        ctx.font = 'bold 34px monospace';
+        ctx.fillText(slotNumbers(lane), 58, 37);
+        ctx.font = 'bold 30px monospace';
+        ctx.fillText('16 mm', 58, 79);
+      } else ctx.fillText(lane.slot, 58, 58);
       ctx.font = 'bold 57px monospace';
       ctx.fillStyle = wrong ? '#ffbd75' : '#82ffe3';
       const text = wrong ? 'CHECK' : lane.code;
@@ -58,10 +65,9 @@ function makeTag(slot, rack, x, lane) {
 
 // Lower the selected reel, draw its tape over the guide, then engage the
 // carrier and peel film. Keep the supply end fixed at the reel tangent.
-function loading({ reel, supply, tape, film }) {
+function loading({ reel, supply, tape, film }, length) {
   const run = supply.parent, start = run.position.clone();
   const c = Math.cos(run.rotation.x), s = -Math.sin(run.rotation.x);
-  const length = (reelCentre.z * mm - start.z) * c + (reelCentre.y * mm - start.y) * s;
   const height = reel.position.y;
   return teaching => {
     const mounted = teaching?.mounted ?? 1, threaded = teaching?.threaded ?? 1;
@@ -85,7 +91,9 @@ function loading({ reel, supply, tape, film }) {
 function install(lane, kit, rack, bank) {
   const { type, slot, rear, pitch } = lane;
   const source = lane.kind === 'resistor' ? 'r680k' : lane.kind ?? type;
-  const i = lanes.findIndex(l => l.type === source);
+  const stock = lanes.find(l => l.type === source);
+  const housing = lane.width >= 12 ? 'ic' : lane.paper ? 'r680k' : 'diode';
+  const i = stock ? lanes.indexOf(stock) : lanes.findIndex(l => l.type === housing);
   const stockIndex = lanes.findIndex(l => l.slot === slot);
   const suffix = stockIndex < 0 ? 'Slot' + slot : stockIndex;
   const x = worldX(lane.x) * (rear ? -1 : 1) * mm;
@@ -105,9 +113,11 @@ function install(lane, kit, rack, bank) {
   body.name = 'Slot' + slot;
   body.position.x = x;
   bank.add(body);
-  clone(rack, 'Guide');
+  const guide = clone(rack, 'Guide');
   const reel = clone(rack, 'Reel');
-  const supply = pivot(clone(rack, 'Tangent'), 'Supply');
+  const run = clone(rack, 'Tangent'), supply = pivot(run, 'Supply');
+  const length = (reelCentre.z * mm - run.position.z) * Math.cos(run.rotation.x) -
+    (reelCentre.y * mm - run.position.y) * Math.sin(run.rotation.x);
   const film = [];
   let led;
   body.traverse(piece => {
@@ -122,7 +132,8 @@ function install(lane, kit, rack, bank) {
     tape: pivot(body, 'Tape'), drive: pivot(body, 'Drive'),
     upper: pivot(body, 'UpperPeel'), lower: pivot(body, 'LowerPeel'),
   };
-  return { ...feed, load: loading(feed) };
+  const dispose = stock ? undefined : fitCarrier(feed, lane, lanes[i], i, body, guide, length / mm);
+  return { ...feed, load: loading(feed, length), dispose };
 }
 
 function installRail(occupied, kit, { bank, rack }, feeds) {
@@ -165,7 +176,8 @@ export function feederVisuals(node, model, station) {
   let installed;
   return () => {
     if (installed !== model.bank) {
-      for (const { led, tag } of feeds.values()) {
+      for (const { led, tag, dispose } of feeds.values()) {
+        dispose?.();
         led.dispose();
         tag?.dispose();
       }

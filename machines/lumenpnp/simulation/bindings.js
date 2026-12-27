@@ -105,7 +105,7 @@ export function bind(scene, model) {
         if (part.parent !== shaft) shaft.add(part);
         const offset = model.teaching?.offset ?? model.board.pockets[index].calibrated;
         part.position.set((error.x - (offset?.x ?? 0)) * mm, -lane.height * mm, ((offset?.y ?? 0) - error.y) * mm);
-        part.rotation.y = radians(error.angle + (lane.rear ? 180 : 0));
+        part.rotation.y = radians(error.angle + (lane.flipped ? 180 : 0));
       } else if (id !== 'practice' && !placed) {
         const { tape, shift } = feeds.get(site.type);
         const reel = model.reels[site.type];
@@ -113,10 +113,10 @@ export function bind(scene, model) {
         if (part.parent !== tape) tape.add(part);
         const z = pocket.offset + gap - shift;
         // Only draw pockets on the exposed carrier and just inside its housing.
-        part.visible = z * mm + tape.position.z <= coveredPocket * mm;
+        part.visible = z * mm + tape.position.z <= coveredPocket(lane.pitch) * mm;
         const sign = lane.rear ? -1 : 1;
-        part.position.set((.5 + sign * error.x) * mm, 0, (z - sign * error.y) * mm);
-        part.rotation.y = radians(error.angle);
+        part.position.set(((lane.pocketX ?? .5) + sign * error.x) * mm, 0, (z - sign * error.y) * mm);
+        part.rotation.y = radians(error.angle + (lane.reversed ? 180 : 0));
       } else {
         if (part.parent !== base) base.add(part);
         const scan = model.boardId === id && model.inspection;

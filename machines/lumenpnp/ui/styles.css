@@ -260,7 +260,7 @@ dialog:has(.pnp-map-body) { width: min(920px, 96vw); max-height: 94dvh; overflow
 .pnp-assignment {
   display: grid;
   align-items: center;
-  grid-template-columns: minmax(0, 1.5fr) 36px minmax(0, 1fr) 73px;
+  grid-template-columns: minmax(0, 1.5fr) 36px minmax(0, 1fr) 84px;
   padding: 3px 9px;
   min-height: 48px;
   gap: 10px;
@@ -270,6 +270,7 @@ dialog:has(.pnp-map-body) { width: min(920px, 96vw); max-height: 94dvh; overflow
 .pnp-assignment[data-problem=true] { box-shadow: inset 3px 0 #ff7769; }
 .pnp-assignment[data-problem=true] select { border-color: #ff7769; }
 .pnp-assignment > :nth-child(2) { text-align: center; }
+.pnp-assignment > span:nth-child(3) { overflow-wrap: anywhere; }
 .pnp-assignment .pnp-part {
   padding: 2px 0;
   flex-direction: column;
@@ -323,6 +324,7 @@ dialog:has(.pnp-map-body) { width: min(920px, 96vw); max-height: 94dvh; overflow
   border-color: var(--eu-accent);
   background: var(--eu-accent);
   box-shadow: none;
+  opacity: 1;
 }
 .pnp-rail button:enabled:is(:hover, :focus-visible) { outline: 1px solid var(--eu-accent); outline-offset: 1px; }
 .pnp-map-action { border-top: 1px solid var(--line); padding: 13px var(--pad); }
@@ -339,7 +341,7 @@ dialog:has(.pnp-map-body) { width: min(920px, 96vw); max-height: 94dvh; overflow
   .pnp-file { flex-wrap: wrap; gap: 5px 12px; }
   .pnp-file span:first-child { flex-basis: 100%; }
   .pnp-file button { margin-left: auto; }
-  .pnp-assignment { grid-template-columns: minmax(0, 1.3fr) 23px minmax(0, 1fr) 54px; padding-inline: 6px; gap: 5px; font-size: 13px; }
+  .pnp-assignment { grid-template-columns: minmax(0, 1.3fr) 23px minmax(0, 1fr) 70px; padding-inline: 6px; gap: 5px; font-size: 13px; }
   .pnp-assignment select { font-size: 14px; padding-inline: 3px; }
   .pnp-list { max-height: clamp(180px, 28dvh, 300px); }
   .pnp-rail-caption { gap: 6px 12px; flex-wrap: wrap; font-size: 13px; }

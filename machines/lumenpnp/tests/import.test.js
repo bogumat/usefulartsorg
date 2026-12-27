@@ -150,6 +150,52 @@ test('Both rails accept 50 distinct SOIC reels and reject a 51st group', () => {
   assert.throws(() => importJob(rows, changed), /51 feeders.*50 slots/);
 });
 
+test('Double-slot feeders stay on one blade, reserve both slots and can move after auto-assign', () => {
+  const rows = parse('C1,47u,CP_Elec_Panasonic_FK_D6.3_H5.8,0,0,0,top', 'R1,10k,R_0603,12,0,0,top');
+  const [cap, r] = rows.map(row => row.group);
+  const groups = feederGroups(rows);
+  const original = autoAssign(groups);
+  assert.equal(original[cap].type, 'slot1');
+  const move = (mapping, key, type) => assignFeeder(groups, mapping, key, { type });
+  assert.equal(move(original, r, 'slot2'), original, 'second position is reserved');
+  const front = move(original, cap, 'slot24');
+  const rear = move(front, cap, 'slot49');
+  assert.equal(importJob(rows, front).placements[0].type, 'slot24');
+  assert.equal(importJob(rows, rear).placements[0].type, 'slot49');
+  for (const type of ['slot25', 'slot50']) {
+    assert.equal(move(original, cap, type), original);
+    assert.throws(() => importJob(rows, { [cap]: type }), /two adjacent slots/);
+  }
+  assert.throws(() => importJob(rows, { ...rear, [r]: 'slot50' }), /Slot 50/);
+  const withNeighbour = move(original, r, 'slot50');
+  assert.equal(move(withNeighbour, cap, 'slot49'), withNeighbour, 'do not evict the neighbour');
+  const swapped = move(move(original, r, 'slot49'), cap, 'slot49');
+  assert.equal(swapped[cap].type, 'slot49');
+  assert.equal(swapped[r].type, 'slot1');
+});
+
+test('Auto-assign packs twelve 16 mm feeders and a single on each blade', () => {
+  const groups = Array.from({ length: 25 }, (_, i) => ({ group: 'can' + i, suggested: 'panasonicFK' }));
+  const singles = ['a', 'b', 'c'].map(group => ({ group, suggested: 'c0603', value: group }));
+  const mapping = autoAssign([...singles, ...groups]);
+  assert.equal(slotFor(mapping.can11.type).slot, 23);
+  assert.equal(mapping.can12.type, 'slot26');
+  assert.equal(mapping.can23.type, 'slot48');
+  assert.equal(mapping.can24.type, '');
+  assert.deepEqual(singles.map(s => mapping[s.group].type), ['slot25', 'slot50', '']);
+});
+
+test('A saved substitution remains editable while a new import gets the native package', () => {
+  const rows = parse('U1,ADS1115,VSSOP-10_3x3mm_P0.5mm,0,0,0,top');
+  const job = importJob(rows);
+  const old = { ...job, placements: [{ ...job.placements[0], kind: 'transistor' }] };
+  assert.throws(() => validateImport(old), /VSSOP-10/);
+  const saved = validateImport(old, true);
+  assert.equal(saved.placements[0].substitute, true);
+  assert.equal(importRows(saved)[0].suggested, '');
+  assert.deepEqual(importJob(importRows(saved), { [rows[0].group]: saved.placements[0] }), saved);
+});
+
 test('The downloadable KiCad job lands all 42 parts in the built-in board’s nozzle frame', async () => {
   const file = new URL('../hardware/pulse-12/pulse-12-top.csv', import.meta.url);
   const rows = parsePlacements(await readFile(file, 'utf8'));

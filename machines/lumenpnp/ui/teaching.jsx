@@ -1,4 +1,5 @@
 import { ControlSection } from '../../../engine/ui/control-section.jsx';
+import { slotName, slotNumbers } from '../simulation/slots.js';
 import { railView } from '../simulation/feeder-views.js';
 import { height, nozzles, stripZ } from '../simulation/layout.js';
 import { downHeight, fieldAt } from '../simulation/vision.js';
@@ -38,7 +39,7 @@ function instructions({ stage, lane, ref, tip, moving }) {
     case 'teach': return moving ? 'Testing the pickup at the measured point.' : 'Tap the centre of ' + ref + ' or use the jog buttons.';
     case 'held': return moving ? 'Lowering the part back into its pocket.' :
       'N' + (tip + 1) + ' holds ' + ref + '. Return it to the same pocket to keep the full reel.';
-    case 'save': return 'Part returned. Save this pickup point for all parts from slot ' + lane.slot + '.';
+    case 'save': return 'Part returned. Save this pickup point for all parts from ' + slotName(lane).toLowerCase() + '.';
   }
 }
 
@@ -83,7 +84,7 @@ export function Teaching({ model, select, redraw, view }) {
 
   const { lane, type, tip, ref, stage, moving, pocket, offset } = t;
   const [step] = steps[stage];
-  return <ControlSection title="Teach feeder" readout={<small>{lane.rear ? 'Rear' : 'Front'} · Slot {lane.slot}</small>}>
+  return <ControlSection title="Teach feeder" readout={<small>{lane.rear ? 'Rear' : 'Front'} · {slotName(lane)}</small>}>
     <div className="pnp-teach">
       <div className="pnp-steps">
         {['Mount', 'Thread', 'Index', 'Teach', 'Test'].map((label, i) =>
@@ -93,7 +94,7 @@ export function Teaching({ model, select, redraw, view }) {
         <select aria-label="Reel to mount" value={type} disabled={moving || stage !== 'mount'}
           onChange={e => begin(e.target.value)}>
           {slots.map(l => <option key={l.type} value={l.type}>
-            {l.slot} · {l.rear ? 'Rear' : 'Front'} · {l.label}{saved[l.type] && ' · Taught'}
+            {slotNumbers(l)} · {l.rear ? 'Rear' : 'Front'} · {l.label}{saved[l.type] && ' · Taught'}
           </option>)}
         </select>
       </label>

@@ -4,28 +4,41 @@ import {
   PlaneGeometry, SRGBColorSpace, mergeGeometries,
 } from '../../../engine/rendering/three.js';
 import { artworkGeometry, drawArtwork } from './artwork-render.js';
-import { lanes, pulseBoard, pulseFiducials, pulsePlacements } from './pulse.js';
+import { packageMesh } from './package-meshes.js';
+import { profileFor } from './packages.js';
+import { pulseBoard, pulseFiducials, pulsePlacements } from './pulse.js';
 
 const { width, depth } = pulseBoard;
 const mask = '#512b83';
 const local = p => ({ x: p.x - pulseBoard.x, z: pulseBoard.y - p.y });
 const marks = pulseFiducials.map(local);
 
-// Match the Pulse packages' terminals in local X/Z millimetres. A position
+// Match the packages' terminals in local X/Z millimetres. A position
 // file specifies no copper routing, so only the landing pads are plated.
 const pair = (pitch, w, d) => [-1, 1].map(side => [side * pitch / 2, 0, w, d]);
 const pads = {
   resistor: pair(1.56, .83, .98),
+  r1206: pair(2.925, 1.125, 1.75),
   capacitor: pair(1.92, .98, 1.48),
+  c0603: pair(1.55, .9, .95),
+  c1206: pair(2.95, 1.15, 1.8),
+  panasonicFK: pair(5, 3.2, 1.6),
+  bead0603: pair(1.65, .8, .95),
+  bead0805: pair(2.125, .875, 1.2),
   led: pair(1.96, 1, 1.48),
   diode: pair(3.12, 1.16, 1.25),
+  sod323: pair(2.1, .6, .45),
+  sod123f: pair(2.8, 1.1, 1.1),
   transistor: [[0, -1.12, 1, 1.1], [-.95, 1.12, 1, 1.1], [.95, 1.12, 1, 1.1]],
   ic: [-1, 1].flatMap(side => [-1.5, -.5, .5, 1.5].map(i => [i * 1.27, side * 2.63, .64, 1.5])),
+  vssop10: [-1, 1].flatMap(side => [-2, -1, 0, 1, 2].map(i => [i * .5, side * 2.2, .3, 1.45])),
+  wqfn16: [[0, 0, 1.6, 1.6], ...[-1, 1].flatMap(side => [-.75, -.25, .25, .75].flatMap(pin =>
+    [[side * 1.4375, pin, .875, .25], [pin, side * 1.4375, .25, .875]]))],
 };
 
 function footprint(p) {
   const { x, z } = local(p), angle = p.angle * tau / 360;
-  const lane = lanes.find(l => l.type === p.kind);
+  const lane = profileFor(p.kind);
   const w = lane.length / 2 + .57, d = lane.depth / 2 + .51;
   const c = Math.abs(Math.cos(angle)), s = Math.abs(Math.sin(angle));
   return { ...p, x, z, angle, w, d, rx: w * c + d * s, rz: w * s + d * c };
@@ -94,10 +107,14 @@ function silkscreen(ctx, resolution, name, sites) {
     ctx.translate(x, z);
     ctx.rotate(-angle);
     ctx.strokeRect(-w, -d, 2 * w, 2 * d);
-    if (kind === 'led' || kind === 'diode') ctx.fillRect(-w - .22, -d, .26, d * 2);
-    if (kind === 'ic' || kind === 'transistor') {
+    if (['led', 'diode', 'sod323', 'sod123f'].includes(kind)) ctx.fillRect(-w - .22, -d, .26, d * 2);
+    if (kind === 'panasonicFK') {
+      ctx.fillRect(-w + .22, -d + .56, .85, .17);
+      ctx.fillRect(-w + .56, -d + .22, .17, .85);
+    }
+    if (['ic', 'transistor', 'vssop10', 'wqfn16'].includes(kind)) {
       ctx.beginPath();
-      ctx.arc(-w + .35, d - .35, .18, 0, tau);
+      ctx.arc(-w + .35, kind === 'wqfn16' ? .35 - d : d - .35, .18, 0, tau);
       ctx.fill();
     }
     ctx.restore();
@@ -171,9 +188,11 @@ export function customBoard(node, job) {
     layer(plating(sites), 'ENIG pads', 0xf6ba43, .55, .34, 0);
   }
 
+  const templates = new Map();
   const parts = job.placements.map(({ kind, ref }) => {
     const source = pulsePlacements.find(p => p.type === kind);
-    const part = node('Pulse' + source.ref).clone();
+    if (!source && !templates.has(kind)) templates.set(kind, packageMesh(kind));
+    const part = (source ? node('Pulse' + source.ref) : templates.get(kind)).clone();
     // Reset the movable root only. The children decode packed GLB coordinates.
     part.traverse(obj => {
       obj.name = '';
@@ -189,6 +208,10 @@ export function customBoard(node, job) {
   });
   function dispose() {
     map?.dispose();
+    for (const template of templates.values()) for (const mesh of template.children) {
+      mesh.geometry.dispose();
+      mesh.material.dispose();
+    }
     for (const mesh of layers) {
       mesh.geometry.dispose();
       for (const material of [mesh.material].flat()) material.dispose();

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { slotName, slotNumbers } from '../simulation/slots.js';
 import { hasRail, railView, rearView } from '../simulation/feeder-views.js';
 import { problem } from '../simulation/recovery.js';
 
@@ -10,7 +11,8 @@ export function FeederControls({ model, view, select, redraw }) {
   const { lanes, placements, pockets } = model.bank;
   const index = model.pickIndex;
   const { type, ref } = placements[index];
-  const { slot, pitch } = lanes.find(lane => lane.type === type);
+  const lane = lanes.find(lane => lane.type === type);
+  const { pitch } = lane;
   const t = model.teaching;
   const follow = view === 'Pick window', rear = rearView(model);
   const switchable = !follow && !t && hasRail(model.bank, !rear);
@@ -28,7 +30,7 @@ export function FeederControls({ model, view, select, redraw }) {
   };
   return <div className="pnp-feeders">
     {pulse && <div className="pnp-index" data-feeding={!!model.feeding}>
-      <span>{pockets[index].rear ? 'Rear' : 'Front'} · Slot {slot} · {ref}</span>
+      <span>{pockets[index].rear ? 'Rear' : 'Front'} · {slotName(lane)} · {ref}</span>
       <progress aria-label="Tape advance" value={travel} max={pitch}/>
       <output aria-label="Feed travel">{travel.toFixed(1)} / {pitch} mm</output>
     </div>}
@@ -67,10 +69,10 @@ export function ReelSetup({ model, select, redraw }) {
     <summary>Simulate a feeder fault {active.length > 0 && <span>· {active.length} flagged</span>}</summary>
     <fieldset disabled={model.locked || model.registering || model.complete}>
       <label>Slot<select aria-label="Feeder slot" value={type} onChange={e => pick(e.target.value)}>
-        {used.map(l => <option key={l.type} value={l.type}>{l.slot} · {l.label}</option>)}
+        {used.map(l => <option key={l.type} value={l.type}>{slotNumbers(l)} · {l.label}</option>)}
       </select></label>
       <label>Loaded reel<select aria-label="Loaded reel" value={loaded} onChange={e => change(e.target.value, '')}>
-        {used.map(l => <option key={l.type} value={l.type}>{l.slot} · {l.label}</option>)}
+        {used.map(l => <option key={l.type} value={l.type}>{slotNumbers(l)} · {l.label}</option>)}
       </select></label>
       <label>Next pick<select aria-label="Next pick" value={fault} disabled={loaded !== type} onChange={e => change(type, e.target.value)}>
         <option value="">Normal</option><option value="empty">Empty pocket</option><option value="miss">Missed pickup</option>
@@ -79,7 +81,7 @@ export function ReelSetup({ model, select, redraw }) {
         <button disabled={!problem(model.reels, type)} onClick={() => change(type, '')}>Restore slot</button>
       </div>
     </fieldset>
-    {active.map(l => <small key={l.type}>Slot {l.slot} · {issues[problem(model.reels, l.type)]}
+    {active.map(l => <small key={l.type}>{slotName(l)} · {issues[problem(model.reels, l.type)]}
       {model.reels[l.type].loaded !== l.type && ' · Expected ' + l.label + ', loaded ' +
         lanes.find(item => item.type === model.reels[l.type].loaded).label}
     </small>)}
@@ -89,13 +91,14 @@ export function ReelSetup({ model, select, redraw }) {
 export function Recovery({ model, select, redraw }) {
   const { type, index, reason } = model.fault;
   const { lanes, placements } = model.bank;
-  const { label, slot, pitch } = lanes.find(l => l.type === type);
+  const lane = lanes.find(l => l.type === type);
+  const { label, pitch } = lane;
   const loaded = lanes.find(l => l.type === model.reels[type].loaded);
   const message = reason === 'empty' ? 'Advance ' + pitch + ' mm to the next part.'
     : reason === 'miss' ? 'Lift the tip and retry the same pocket.'
       : 'Expected ' + label + '. Loaded ' + loaded.label + '.';
   return <div className="pnp-recovery">
-    <p role="alert"><b>{issues[reason]} · Slot {slot} · {placements[index].ref}</b>{message}</p>
+    <p role="alert"><b>{issues[reason]} · {slotName(lane)} · {placements[index].ref}</b>{message}</p>
     <div className="row">
       <button className="primary" onClick={() => { model.recover(); select('Pick window'); redraw(); }}>
         {reason === 'wrong' ? 'Load correct reel' : reason === 'empty' ? 'Advance tape' : 'Retry pick'}

@@ -2,6 +2,7 @@
 // with the tape pocket floor at Y=0 and the fixed pickup line at Z=0.
 import * as T from 'three';
 import { box, cyl, finish, group, label, pi, put, tau } from '../../../tools/model-kit/model-kit.mjs';
+import { carrierWeb } from '../simulation/carrier.js';
 import { height, stripZ, worldX, worldZ } from '../simulation/layout.js';
 import { driveRadius, lanes, peelRadius, pickY } from '../simulation/pulse.js';
 import { aluminium, black, gold, pcb, red, rubber, silver, steel, white } from './materials.mjs';
@@ -11,33 +12,11 @@ const film = finish('Peel film', 0xbdeaff, .23, .22, .16);
 const brass = finish('Peel gears', 0xeca83b, .59, .26);
 const sides = [-1, 1];
 
-function rect(x, z, w, d) {
-  const u = w/2, v = d/2;
-  return new T.Shape([[-u,-v], [u,-v], [u,v], [-u,v]].map(([a,b]) => new T.Vector2(x+a, z+b)));
-}
-
-function carrierTape(g, { width, pitch, length, depth, height, paper }, i) {
+function carrierTape(g, lane, i) {
   const tape = group(g, 'Tape' + i);
-  const mat = paper ? white : carrier;
-  // One continuous length. Its tail emerges from the nose. The supply end
-  // overlaps the input guide beneath the opaque bridge even at full travel.
-  const edge = -width/2, front = -11.75, back = 84;
-  const shape = rect(0, (front+back)/2, width, back-front);
-  const holeX = edge+1.75;
-  for (let z = -10; z < back; z += 4) {
-    const hole = new T.Path();
-    hole.absarc(holeX,z,.75,0,tau);
-    shape.holes.push(hole);
-  }
-  const wall = height + .06;
-  for (let z = -8; z < back; z += pitch) {
-    const w = length + .42, d = depth + .46;
-    shape.holes.push(rect(.5,z,w,d));
-    // Recessed pockets with a dark, flat seat under each actual package.
-    box(tape, paper ? steel : rubber, .5,-.1,z, w+.12,.2,d+.12);
-  }
-  put(tape, mat, new T.ExtrudeGeometry(shape, { bevelEnabled: false, depth: wall, curveSegments: 5 }),
-    0,wall,0, pi/2);
+  const { web, seats } = carrierWeb(lane);
+  for (const seat of seats) box(tape, lane.paper ? steel : rubber, ...seat);
+  put(tape, lane.paper ? white : carrier, web, 0,0,0);
 }
 
 // A fixed metal guide clips the edges of the moving tape. Two red pointers
@@ -46,15 +25,16 @@ function window(g, { width, slot, code }) {
   const span = width/2;
   box(g, black, 0,-4.4,4, 14.8,8,49, .8);
   box(g, silver, 0,-.32,4, 13.9,.18,48);
+  const guides = group(g, 'Guides' + slot);
   for (const s of sides) {
     const side = s * (span + .27);
     const rail = 7.26 - span - .27;
-    box(g, black, side + s*rail/2,1.03,4, rail,2.85,48, .23);
-    box(g, steel, side - s*.11,2.47,5, .85,.25,45);
-    box(g, red, side + s*.22,2.58,0, .92,.25,1.28);
+    box(guides, black, side + s*rail/2,1.03,4, rail,2.85,48, .23);
+    box(guides, steel, side - s*.11,2.47,5, .85,.25,45);
+    box(guides, red, side + s*.22,2.58,0, .92,.25,1.28);
     const marker = new T.Shape([[side-s*.3,-1.45], [side-s*1.7,0], [side-s*.3,1.45]]
       .map(([x,z]) => new T.Vector2(x,z)));
-    put(g, red, new T.ShapeGeometry(marker), 0,2.66,0,-pi/2);
+    put(guides, red, new T.ShapeGeometry(marker), 0,2.66,0,-pi/2);
   }
   box(g, red, 0,3.34,-22, 14.8,1.8,6, .55);
   box(g, black, 0,4.3,-22, 13.3,.55,4.7);
@@ -135,11 +115,17 @@ function housing(g, { width, paper }, i) {
     for (let j=0; j<5; j++) box(g, rubber, s*7.47,-13,72+3.5*j, .12,9,1.65, 0,-.32);
     box(g, black, s*6.9,.55,60, 1.2,2.6,83);
   }
+}
+
+// A tall pocket needs more clearance under the cover and peel rollers.
+function cover(g, width, i) {
   // Embossed motor cover, forward/reverse buttons and indexing indicator.
-  box(g, red, 0,1.1,49.8, 14.65,4.34,55.5, .82);
+  // Leave a channel for the loaded tape beneath the roof.
+  box(g, red, 0,2.67,49.8, 14.65,1.2,55.5, .48);
+  for (const s of sides) box(g, red, s*6.78,.67,49.8, 1.09,3.48,55.5, .32);
   box(g, black, 0,3.28,41, 13.25,.62,32, .49);
   label(g, white, 'OPULO', 0,3.63,30, 9.8,2.15, -pi/2);
-  label(g, white, width + ' mm', 0,3.63,36.5, 8.3,1.8, -pi/2);
+  label(group(g, 'Width' + i), white, width + ' mm', 0,3.63,36.5, 8.3,1.8, -pi/2);
   for (const s of sides) {
     cyl(g, aluminium, s*3.29,3.8,45, 2.46,.56,'y',16);
     box(g, white, s*3.29,4.1,45, 2.42,.08,.45);
@@ -161,6 +147,8 @@ export function feeders(base) {
     window(g,lane);
     carrierTape(g,lane,i);
     sprocket(g,lane,i);
-    peeling(g,lane,i);
+    const bridge = group(g, 'Bridge' + i);
+    cover(bridge, lane.width, i);
+    peeling(bridge,lane,i);
   });
 }

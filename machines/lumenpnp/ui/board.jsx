@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ControlSection } from '../../../engine/ui/control-section.jsx';
+import { slotName, slotNumbers } from '../simulation/slots.js';
 import { boards } from '../simulation/boards.js';
 import { isFeederView, ReelSetup } from './feeders.jsx';
 import pulseProject from '../hardware/pulse-12/archive.json?zip';
@@ -102,13 +103,14 @@ export function Material({ model, select, redraw }) {
       <button aria-label="Inspect reels" onClick={() => select('Reels')}>Reels</button>
     </> : <button onClick={() => select('Strip')}>Inspect strip</button>}>
     <div className="pnp-inventory">
-      {visible.map(({ type, label, width, slot }) => {
+      {visible.map(lane => {
+        const { type, label, width } = lane;
         const total = placements.filter(p => p.type === type).length;
         const left = remaining.filter(p => p.type === type).length;
         return <div key={type} className="row" data-active={visible.length > 1 && active === type}>
-          {powered && <small title={'Feeder slot ' + slot}>{slot}</small>}
+          {powered && <small title={slotName(lane)}>{slotNumbers(lane)}</small>}
           <span title={label}>{label}</span><small>{width} mm</small>
-          <output aria-label={model.boardId === 'custom' ? 'Slot ' + slot + ' inventory' : type + ' inventory'}>{left}/{total}</output>
+          <output aria-label={model.boardId === 'custom' ? slotName(lane) + ' inventory' : type + ' inventory'}>{left}/{total}</output>
         </div>;
       })}
     </div>

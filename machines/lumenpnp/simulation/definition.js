@@ -35,9 +35,14 @@ const spec = {
       PCB: m => fixtures[m.boardId !== 'practice' ? 'Pulse PCB' : 'Practice PCB'],
       Strip: fixtures['Practice strip'],
       Feeders: m => feederView(m),
-      // The head sits behind the nozzles on both rails. Keep a clear
-      // sightline from the front while the pick window follows the job.
-      'Pick window': { angles: [-14, 41], node: 'PickWindow', target: [0, 4, 0], frame: [32, 23], follow: true },
+      'Pick window': m => {
+        // During threading the parked head can obscure a rear feeder.
+        // Once the nozzle approaches, view it from in front of the head.
+        const t = m.teaching;
+        const loadingRear = t?.lane.rear && (t.stage === 'advance' || t.stage === 'locate');
+        return { angles: loadingRear ? [166, 56] : [-14, 41],
+          node: 'PickWindow', target: [0, 4, 0], frame: [32, 23], follow: true };
+      },
       Reels: m => feederView(m, true),
       Cameras: { angles: [-16, 28], node: 'BottomCamera', offset: [0, 13, 0], frame: [85, 59] },
       'Up camera': { monitor: true },

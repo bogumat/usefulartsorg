@@ -525,6 +525,41 @@ test('A rear SOIC reel faces the opposite way and indexes independently of its f
   pose(part(0), placements[0], boardZ);
 });
 
+test('A polarised can rides the off-centre 16 mm tape, advances 12 mm and lands stripe-right from either blade', () => {
+  const model = new spec.Model(spec), rig = bind(scene.clone(), model);
+  const placements = ['slot24', 'slot49', 'slot24'].map((type, i) => ({
+    ref: 'C' + i, type, kind: 'panasonicFK', footprint: 'CP_Elec_Panasonic_FK_D6.3_H5.8',
+    value: type, x: 87 + i * 10, y: 257, angle: 0,
+  }));
+  model.loadImport({ name: 'Cans.csv', placements });
+  rig.update();
+  const part = i => rig.node('CustomPart:C' + i);
+  const [front, rear] = model.bank.pockets;
+  assert.equal(front.x, model.bank.lanes[0].x + 1.25);
+  assert.equal(rear.x, model.bank.lanes[1].x - 1.25);
+  pose(part(0), { ...front, angle: 180 }, stripZ);
+  pose(part(1), rear, stripZ);
+  pose(part(2), { x: front.x, y: front.y - 12, angle: 180 }, stripZ);
+  for (const i of [0, 1]) {
+    const bounds = new Box3().setFromObject(part(i), true);
+    const size = bounds.getSize(new Vector3()).multiplyScalar(1000);
+    assert.ok(size.distanceTo(new Vector3(6.8, 5.8, 6.6)) < .01, 'feeder width must not stretch the part');
+  }
+  const index = model.job.moves.find(m => m.descent !== undefined);
+  model.toggle();
+  model.advance((index.time + index.end) / 2);
+  rig.update();
+  pose(part(2), { x: front.x, y: front.y - 6, angle: 180 }, stripZ);
+  assert.ok(Math.abs(rig.node('DriveSlot24').rotation.x + 6 / driveRadius) < 1e-6);
+  for (const i of [0, 1]) {
+    const drop = model.job.moves.find(m => m.to.placed === i + 1);
+    model.advance(drop.time + .02 - model.elapsed);
+    rig.update();
+    assert.equal(part(i).parent, rig.node('N1'));
+    pose(part(i), placements[i], boardZ);
+  }
+});
+
 test('Both tips land on the gold pads of a translated, rotated import', () => {
   const model = new spec.Model(spec);
   const rig = bind(scene.clone(), model);

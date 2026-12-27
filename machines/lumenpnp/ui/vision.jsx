@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
+import { slotName } from '../simulation/slots.js';
 import { centredFiducial, centredPart, downHeight, fieldAt, lensHeight } from '../simulation/vision.js';
 import { RegistrationTarget } from './registration.jsx';
 import { AlignmentOverlay, AlignmentReadout, AlignmentSetup } from './alignment.jsx';
@@ -57,7 +58,7 @@ function Lens({ down, model, part, fiducial, redraw, views, children }) {
   if (down) {
     target = 'X ' + model.x.toFixed(2) + ' · Y ' + model.y.toFixed(2);
     if (model.teaching?.stage === 'teach') {
-      detail = 'Slot ' + model.teaching.lane.slot + ' · Tap the centre of ' + model.teaching.ref;
+      detail = slotName(model.teaching.lane) + ' · Tap the centre of ' + model.teaching.ref;
     } else if (!model.manual) detail = fiducial ? model.board.label + ' · Fiducial ' + fiducial + ' of ' + model.board.fiducials.length
       : canStep && 'Next fiducial centres a board marker';
   } else {
