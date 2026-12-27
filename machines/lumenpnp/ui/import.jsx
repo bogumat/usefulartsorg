@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { railView } from '../simulation/feeder-views.js';
 import { importRows } from '../simulation/import.js';
 import { checkFile, readBoardFile } from '../simulation/board-file.js';
 import pulseProject from '../hardware/pulse-12/archive.json?zip';
@@ -44,13 +45,14 @@ export function ImportJob({ model, redraw, select }) {
   }
   function edit() {
     setError('');
-    setDraft({ name: model.imported.name, rows: importRows(model.imported), artwork: model.imported.artwork, editing: true });
+    const job = model.feederJob;
+    setDraft({ name: job.name, rows: importRows(job), artwork: job.artwork, editing: true, placed: model.placed });
   }
-  function load(job) {
+  function load(job, slot) {
     if (draft.editing) model.remapImport(job);
     else model.loadImport(job);
     setDraft(null);
-    select(draft.editing ? 'Feeders' : 'PCB');
+    select(draft.editing ? railView('Feeders', slot.rear) : 'PCB');
     redraw();
   }
 
@@ -68,7 +70,7 @@ export function ImportJob({ model, redraw, select }) {
           title="Pulse 12 with placements, Gerbers and drill file">ZIP ↓</a>
       </span>
     </div>
-    {model.boardId === 'custom' && <button disabled={disabled} onClick={edit}>
+    {model.boardId !== 'practice' && <button disabled={disabled} onClick={edit}>
       {model.canRemap ? 'Edit feeder assignments' : 'View feeder assignments'}
     </button>}
     {error && <span role="alert">{error}</span>}

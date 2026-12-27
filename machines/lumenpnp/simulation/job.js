@@ -2,7 +2,7 @@
 import { clamp } from '../../../engine/mechanics/mechanics.js';
 import { boards } from './boards.js';
 import { alignmentFor, centred, pocketVariation } from './alignment.js';
-import { emptySetup, correctedBoard, importedBoard, originalPulse, restoreBoards, sameLayout } from './setup.js';
+import { emptySetup, correctedBoard, importedBoard, originalPulse, pulseJob, pulseSlots, restoreBoards, sameLayout } from './setup.js';
 import { validateImport } from './import.js';
 import { defaultRegistration, validMount, validRegistration } from './registration.js';
 import { feedTime, interruptedPick, liftAfterMiss, restoreFault, strokeTime } from './recovery.js';
@@ -19,7 +19,7 @@ import {
 /** @typedef {{ x: number, y: number }} Point */
 /** @typedef {Point & { elapsed: number, locked: boolean, timeScale: number }} Session */
 /** @typedef {Session & { version: 2 | 3 | 4, boardId: BoardId, materials: Record<BoardId, Material>, mounted?: string, pulseRevision?: 'A' | 'B',
- * variation?: boolean, setups?: object, imported?: object | null, fault?: object | null, beforeRecovery?: Reels | null }} Save */
+ * pulseSlots?: object, variation?: boolean, setups?: object, imported?: object | null, fault?: object | null, beforeRecovery?: Reels | null }} Save */
 /** @typedef {Point & { z: number, angles: number[], held: (number | null)[],
  *                     placed: number, indexed: number, pickIndex: number }} Pose */
 /** @typedef {NonNullable<ReturnType<typeof alignmentFor>> & { phase: string, arrival: number }} Alignment */
@@ -54,7 +54,10 @@ function plan({ x, y }, placed, board, oldStrips = false, variation = false) {
     const lane = lanes.find(l => l.type === p.type);
     return variation && lane ? pocketVariation(i, lane) : centred;
   });
-  const readings = placements.map((p, i) => alignmentFor(offsets[i], p.angle, pockets[i].calibrated));
+  // A rear feeder faces the other way. Its part arrives on the shaft
+  // half a turn around, so rotate the nozzle by the remaining angle.
+  const turns = placements.map((p, i) => pockets[i].rear ? ((p.angle + 720) % 360) - 180 : p.angle);
+  const readings = placements.map((_, i) => alignmentFor(offsets[i], turns[i], pockets[i].calibrated));
   /** @type {Pose} */
   const initial = { x, y, z: travelZ, angles: [0, 0], held: [null, null], placed, indexed: placed, pickIndex: placed };
   /** @type {Move[]} */
@@ -89,7 +92,7 @@ function plan({ x, y }, placed, board, oldStrips = false, variation = false) {
       if (action === 'locate') move(.24, {});
     } else if (action === 'align') {
       const corrected = angles.slice();
-      corrected[active] = placements[index].angle + (reading?.correction.angle ?? 0);
+      corrected[active] = turns[index] + (reading?.correction.angle ?? 0);
       if (reading) {
         // Acquire the unturned part, rotate it, then centre it for a final view.
         move(.38, {}, 'Measure');
@@ -236,29 +239,44 @@ export class LumenPnP {
     if (id !== this.boardId) this.prepare(this.pose, this.materials[id].placed, id);
     return true;
   }
+  get feederJob() {
+    return this.boardId === 'pulse' ? pulseJob(this.nominal) : this.imported;
+  }
   get canRemap() {
-    return this.boardId === 'custom' && !this.locked && !this.manual && !this.placed && !this.history.length;
+    return this.boardId !== 'practice' && !this.locked && !this.manual && !this.complete;
   }
   /** @param {ReturnType<typeof validateImport>} job */
   remapImport(job) {
-    this.loadImport(job, true);
+    if (!this.canRemap) throw Error('Finish setup or stop the job before changing feeders.');
+    const current = this.feederJob, next = validateImport(job);
+    if (!current || !sameLayout(current, next)) throw Error('The board layout has changed.');
+    for (let i = 0; i < this.placed; i++) {
+      if (next.placements[i].kind !== current.placements[i].kind)
+        throw Error('Keep the package for parts already placed.');
+    }
+    const id = this.mounted;
+    const board = importedBoard(next, id);
+    const setup = { ...emptySetup(board.lanes), registration: this.registration };
+    plan(this.pose, this.placed, correctedBoard(board, setup.registration));
+    // Undo still restores the previous placement count. Reel faults and
+    // taught pickups belong to the old installation, even in older entries.
+    const history = this.history.map(h => typeof h === 'number' ? h : h.placed);
+    this.materials[id] = { placed: this.placed, history };
+    this.setups[id] = setup;
+    if (id === 'custom') this.imported = next;
+    this.fixtures[id] = board;
+    this.prepare(this.pose, this.placed);
   }
   /** @param {ReturnType<typeof validateImport>} job */
-  loadImport(job, remap = false) {
+  loadImport(job) {
     if (this.locked || this.manual) throw Error('Finish setup or stop the job first.');
     const imported = validateImport(job);
-    const setup = emptySetup();
-    if (remap) {
-      if (!this.canRemap) throw Error('Change feeders on an empty imported job with no placement history.');
-      if (!sameLayout(this.imported, imported)) throw Error('The board layout has changed.');
-      setup.registration = this.registration;
-    }
     const board = importedBoard(imported);
-    plan(this.pose, 0, correctedBoard(board, setup.registration));
+    plan(this.pose, 0, board);
     this.imported = imported;
     this.fixtures.custom = board;
     this.materials.custom = { placed: 0, history: [] };
-    this.setups.custom = setup;
+    this.setups.custom = emptySetup(board.lanes);
     this.prepare(this.pose, 0, 'custom');
   }
 
@@ -503,8 +521,11 @@ export class LumenPnP {
   }
   resetMaterial() {
     if (this.locked || this.manual || !this.placed) return;
-    this.history.push(this.boardId === 'practice' ? this.placed : { placed: this.placed, reels: this.reels });
-    this.setups[this.boardId].reels = emptySetup().reels;
+    if (this.boardId === 'practice') this.history.push(this.placed);
+    else {
+      this.history.push({ placed: this.placed, reels: this.reels });
+      this.setups[this.boardId].reels = emptySetup(this.nominal.lanes).reels;
+    }
     this.prepare(this.pose, 0);
   }
   get undoReason() {
@@ -529,7 +550,7 @@ export class LumenPnP {
     if (this.draft) setups[this.boardId].registration = structuredClone(this.draft.registration);
     return { version: 4, pulseRevision: 'B', variation: this.variation, boardId: this.boardId, x, y, timeScale: this.timeScale, elapsed: this.elapsed,
       locked: this.locked, materials: structuredClone(this.materials), setups, mounted: this.mounted,
-      imported: structuredClone(this.imported), fault: structuredClone(this.fault),
+      pulseSlots: pulseSlots(this.fixtures.pulse), imported: structuredClone(this.imported), fault: structuredClone(this.fault),
       beforeRecovery: structuredClone(this.beforeRecovery) };
   }
   /** @param {Save | (Session & Material & { version: 1 })} saved */

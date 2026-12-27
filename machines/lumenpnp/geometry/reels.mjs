@@ -34,26 +34,28 @@ function stand(g) {
   const upright = polygon([[-42,-26],[42,-26],[42,-13],[11,y+4],[6,y+10],[-6,y+10],[-11,y+4],[-42,-13]]);
   upright.holes.push(polygon([[-26,-9],[26,-9],[4,46],[-4,46]]));
   for (const side of sides) {
-    const a = x+side*half;
-    box(g, aluminium, a,-19,428, 12,16,256, 1.3);
-    for (const b of [315,541]) cyl(g, rubber, a,-29,b, 6,4,'y',12);
-    section(g, black, upright, a,0,z, 9);
-    section(g, black, polygon([[300,-19],[300,87],[306,94],[315,94],
-      [320,89],[320,14],[343,-11],[343,-19]]), a,0,0, 9);
+    const end = group(g, side < 0 ? 'RackLeft' : 'RackRight', x+side*half);
+    box(end, aluminium, 0,-19,428, 12,16,256, 1.3);
+    for (const b of [315,541]) cyl(end, rubber, 0,-29,b, 6,4,'y',12);
+    section(end, black, upright, 0,0,z, 9);
+    section(end, black, polygon([[300,-19],[300,87],[306,94],[315,94],
+      [320,89],[320,14],[343,-11],[343,-19]]), 0,0,0, 9);
     for (const [h,b] of [[y,z],[guide.y,guide.z],[-19,310],[-19,423],[-19,493],[-19,546]]) {
       const r = h === y ? 9 : 5;
-      cyl(g, h > 0 ? red : steel, a+side*6,h,b, r,3,'x',20);
-      cyl(g, silver, a+side*7.6,h,b, r*.63,.5,'x',16);
-      cyl(g, rubber, a+side*7.9,h,b, r*.35,.2,'x',6);
+      cyl(end, h > 0 ? red : steel, side*6,h,b, r,3,'x',20);
+      cyl(end, silver, side*7.6,h,b, r*.63,.5,'x',16);
+      cyl(end, rubber, side*7.9,h,b, r*.35,.2,'x',6);
     }
   }
-  cyl(g, steel, x,y,z, 6,2*half,'x',24);
-  cyl(g, silver, x,guide.y,guide.z, 3,2*half,'x',20);
-  for (const b of [310,546]) box(g, aluminium, x,-19,b, 2*half-12,16,16);
+  const bars = group(g, 'RackBars', x);
+  cyl(bars, steel, 0,y,z, 6,2*half,'x',24);
+  cyl(bars, silver, 0,guide.y,guide.z, 3,2*half,'x',20);
+  for (const b of [310,546]) box(bars, aluminium, 0,-19,b, 2*half,16,16);
+  const tags = group(g, 'RackLabels');
   for (const lane of lanes) {
     const cx = worldX(lane.x);
-    box(g, black, cx,-19,554.2, 14,12,.6);
-    label(g, white, String(lane.slot), cx,-19,554.6, 8,6);
+    box(tags, black, cx,-19,554.2, 14,12,.6);
+    label(tags, white, String(lane.slot), cx,-19,554.6, 8,6);
   }
 }
 
@@ -127,10 +129,11 @@ function supply(rack, lane, i) {
   const angle = Math.asin((reelRadius+radius)/Math.hypot(dy,dz)) - Math.atan2(dy,dz);
   const length = dz*Math.cos(angle)-dy*Math.sin(angle);
   const carrier = lane.paper ? white : dark;
-  cyl(rack, steel, x,y,z, radius-.3,width+1,'x',24);
-  for (const s of sides) cyl(rack, black, x+s*(width/2+1),y,z, radius+1,1,'x',24);
-  box(rack, carrier, x,y-radius,305, width,.6,10);
-  box(rack, carrier, x,y-radius*Math.cos(angle/2)**2,z+radius*Math.sin(angle)/2,
+  const guideRoller = group(rack, 'Guide'+i, x);
+  cyl(guideRoller, steel, 0,y,z, radius-.3,width+1,'x',24);
+  for (const s of sides) cyl(guideRoller, black, s*(width/2+1),y,z, radius+1,1,'x',24);
+  box(guideRoller, carrier, 0,y-radius,305, width,.6,10);
+  box(guideRoller, carrier, 0,y-radius*Math.cos(angle/2)**2,z+radius*Math.sin(angle)/2,
     width,.6,2*radius*Math.sin(angle/2), 0,-angle/2);
   const run = group(rack, 'Tangent'+i, x,y-radius*Math.cos(angle),z+radius*Math.sin(angle));
   run.rotation.x = -angle;

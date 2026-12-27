@@ -15,8 +15,9 @@ the same window between the red pointers. The job pauses there. Choose
 advances 4 mm. Travel uses the selected speed. **Next pick** shows the
 descent, lift and feed at 1× even when time-lapse is selected.
 
-**Bank** shows all eight windows and the outgoing empty pockets. **Reels**
-shows the supply path. The red mark on each flange turns with the reel.
+**Bank** shows the installed feeders and the outgoing empty pockets.
+**Reels** shows the supply path. If both rails are in use, switch
+between **Front** and **Rear** to inspect either side. The red mark on each flange turns with the reel.
 The readout measures travel for one pick. **Resume** continues the job
 at the selected speed. On Practice, **Strip** shows the stationary tape.
 
@@ -123,6 +124,13 @@ feeders occupy two. The [v4.2 datasheet, page 4](https://cdn.shopify.com/s/files
 lists up to 110 distinct parts with two build plates, 50 powered feeders
 and 20 three-lane strip feeders using 8 mm tape.
 
+The simulator models all 50 positions with single-slot 8 and 12 mm
+feeders. It installs one per value and footprint and leaves unused slots
+empty. Looking from the front, [Opulo numbers the rails](https://docs.opulo.io/feeders/2-install-harness/feeder-blade/)
+1–25 from left to right on the front and 50–26 on the rear. A part
+picked from the rear starts rotated 180° on the nozzle. The alignment
+step accounts for that rotation before placement.
+
 ## Practice reference operation
 
 Select **Practice**, then **Work**. Choose **Start** to run the whole job or use **Step**
@@ -150,9 +158,11 @@ separate reels.
    moves to 22 and R4 (10 kΩ) moves to 23. The slot menus offer the same
    swaps. **Auto-assign** returns the reels to the suggested slots.
 3. Choose **Load board**, then **Feeders** to inspect the tape and reel
-   labels. **Setup → Edit feeder assignments** lets you change slots before
-   assembly. Saving keeps registration and resets pickup calibration and
-   simulated faults for the new reel layout.
+   labels. Open **Setup → Edit feeder assignments** and move U1 to slot
+   50. The 12 mm feeder moves to the rear rail with its reel. You can
+   also change assignments on Pulse 12 or after stopping a partial run.
+   Saving keeps placed parts and registration, and resets pickup
+   calibration and simulated faults for the new reel layout.
 4. Choose **Start**. After assembly, **View feeder assignments** shows
    which reel supplied each part. Select **Pulse 12** to bring back the blue
    board with its previous progress.
@@ -165,14 +175,16 @@ kicad-cli pcb export pos --side front --format csv --units mm --smd-only --exclu
 ```
 
 - Include `Ref,Val,Package,PosX,PosY,Rot,Side` with unique references,
-  angles in degrees and 1–42 top-side parts. The file limit is 64 KiB.
-- The seven 8 mm feeders in slots 16–20, 22 and 23 each take up to 12
-  parts from one reel of 0603 resistors, 0805 LEDs, 0805 capacitors, SOT-23
-  transistors or SOD-123 diodes. The 12 mm feeder in slot 21 takes up to
-  six SOIC-8 parts. These are the simulator's limits.
+  angles in degrees and at least one top-side placement. The CSV limit
+  is 64 KiB. There is no separate placement count limit.
+- Each simulated reel supplies every placement of one value and footprint.
+  Any slot can take 8 mm tape for 0603 resistors, 0805 LEDs, 0805
+  capacitors, SOT-23 transistors or SOD-123 diodes, or 12 mm tape for
+  SOIC-8 parts. Auto-assign prefers the default Pulse slots, then fills
+  the rest of the front rail before using the rear.
 - Choose a simulated substitute for any unrecognised footprint. The importer
-  keeps that choice when you use **Auto-assign**. If you run out of compatible
-  slots, split the CSV into smaller jobs.
+  keeps that choice when you use **Auto-assign**. A single job can use
+  up to 50 distinct value and footprint combinations.
 - The importer centres the placement origins on the 90 × 74 mm fixture
   without scaling or mirroring. Rotated packages must fit, clear the three
   fiducials and avoid each other. The workshop generates pads and labels.
@@ -343,8 +355,10 @@ guide the silhouette, finishes, belts, cable routing and controller.
 
 Pulse follows Opulo's [tape path](https://docs.opulo.io/feeders/6-loading-tape/loading-tape/)
 and uses a [fixed pick position](https://docs.opulo.io/feeders/7-setting-pick-position/setting-pick-position/)
-in each slot. The eight 7-inch reels sit on an illustrative tabletop stand
-to keep them in view. Opulo's [holder](https://www.opulo.io/products/reel-holder)
+in each slot. The simulated windows use a 15.6 mm spacing and nominal
+Y coordinates of 36 and 420 mm so both nozzles can reach every pocket.
+The 7-inch reels sit on illustrative tabletop stands that span the occupied
+slots on each rail. Opulo's [holder](https://www.opulo.io/products/reel-holder)
 mounts beneath the machine. The drive wheel advances one pitch over
 0.55 seconds after the tip lifts. The animated supply, peel gears and reel
 use that same travel distance. Winding radius stays at 62 mm over these

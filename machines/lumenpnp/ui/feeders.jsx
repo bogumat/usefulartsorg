@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { hasRail, railView, rearView } from '../simulation/feeder-views.js';
 import { problem } from '../simulation/recovery.js';
 
 const views = { Feeders: 'Bank', 'Pick window': 'Pick window', Reels: 'Reels' };
@@ -11,27 +12,37 @@ export function FeederControls({ model, view, select, redraw }) {
   const { type, ref } = placements[index];
   const { slot, pitch } = lanes.find(lane => lane.type === type);
   const t = model.teaching;
+  const follow = view === 'Pick window', rear = rearView(model);
+  const switchable = !follow && !t && hasRail(model.bank, !rear);
+  const choose = name => select(follow && name !== view ? railView(name, pockets[index].rear) : name);
   const travel = t ? Math.max(0, pitch + t.travel)
     : model.feedDistance(type) - pockets[index].offset - model.reels[type].skipped * pitch;
   const disabled = model.registering || (pulse ? !model.canPick : model.locked);
   const inspect = () => {
-    if (pulse) model.nextPick();
-    else model.selectBoard(model.mounted);
+    if (pulse) {
+      const next = model.nextMove('pick');
+      if (!follow && next && !!pockets[next.to.pickIndex].rear !== rear) select(railView(view, !rear));
+      model.nextPick();
+    } else model.selectBoard(model.mounted);
     redraw();
   };
   return <div className="pnp-feeders">
     {pulse && <div className="pnp-index" data-feeding={!!model.feeding}>
-      <span>Slot {slot} · {ref}</span>
+      <span>{pockets[index].rear ? 'Rear' : 'Front'} · Slot {slot} · {ref}</span>
       <progress aria-label="Tape advance" value={travel} max={pitch}/>
       <output aria-label="Feed travel">{travel.toFixed(1)} / {pitch} mm</output>
     </div>}
     <div className="row pnp-below">
       <div className="rocker" role="group" aria-label="Feeder views">
         {Object.entries(views).map(([name, label]) => <button key={name} aria-pressed={view === name}
-          onClick={() => select(name)}>{label}</button>)}
+          onClick={() => choose(name)}>{label}</button>)}
       </div>
+      {switchable && <div className="rocker" role="group" aria-label="Feeder rail">
+        <button aria-pressed={!rear} onClick={() => select(railView(view, false))}>Front</button>
+        <button aria-pressed={rear} onClick={() => select(railView(view, true))}>Rear</button>
+      </div>}
       {!t && <button className="primary" disabled={disabled} onClick={inspect}
-        title={!pulse ? model.locked ? 'Stop Practice first' : 'Use the eight powered feeders'
+        title={!pulse ? model.locked ? 'Stop Practice first' : 'Use the installed powered feeders'
           : model.running ? 'Pause the job first' : 'Watch one pick and tape advance at 1×, then pause'}>
         {pulse ? 'Next pick' : model.mounted === 'custom' ? 'Select import' : 'Select Pulse 12'}
       </button>}
@@ -64,7 +75,7 @@ export function ReelSetup({ model, select, redraw }) {
       <label>Next pick<select aria-label="Next pick" value={fault} disabled={loaded !== type} onChange={e => change(type, e.target.value)}>
         <option value="">Normal</option><option value="empty">Empty pocket</option><option value="miss">Missed pickup</option>
       </select></label>
-      <div className="row"><button onClick={() => select('Feeders')}>Inspect bank</button>
+      <div className="row"><button onClick={() => select(railView('Feeders', lane.rear))}>Inspect bank</button>
         <button disabled={!problem(model.reels, type)} onClick={() => change(type, '')}>Restore slot</button>
       </div>
     </fieldset>

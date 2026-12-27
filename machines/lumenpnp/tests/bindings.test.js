@@ -5,6 +5,7 @@ import { interactionFor, pausedInspection } from '../../../engine/interactions/i
 import { Box3, GLTFLoader, MeshoptDecoder, Raycaster, Vector3 } from '../../../engine/rendering/three.js';
 import { bind } from '../simulation/bindings.js';
 import spec from '../simulation/definition.js';
+import { importJob, parsePlacements } from '../simulation/import.js';
 import { boardZ, height, nozzles, partHeight, placements, pockets, stripZ, travelZ, worldX, worldZ } from '../simulation/layout.js';
 import { driveRadius, peelRadius, reelRadius } from '../simulation/pulse.js';
 import { centredFiducial } from '../simulation/vision.js';
@@ -411,6 +412,51 @@ test('An imported PCB swaps into the Pulse fixture without moving the populated 
   pose(original, site, boardZ);
 });
 
+test('Long KiCad jobs feed both widths past the end of the carrier mesh, even after a reload', () => {
+  const csv = [
+    'Ref,Val,Package,PosX,PosY,Rot,Side',
+    ...Array.from({ length: 48 }, (_, i) => `R${i + 1},10k,R_0603,${i % 12 * 4},${Math.floor(i / 12) * 4},0,top`),
+    ...Array.from({ length: 8 }, (_, i) => `U${i + 1},Timer,SOIC-8,${i * 9},24,0,top`),
+  ].join('\n');
+  const model = new spec.Model(spec), rig = bind(scene.clone(), model);
+  model.loadImport(importJob(parsePlacements(csv)));
+  rig.update();
+  const part = ref => rig.node('CustomPart:' + ref);
+  assert.ok(!part('R48').visible && !part('U8').visible);
+
+  const picks = model.job.moves.filter(move => move.descent !== undefined);
+  model.toggle();
+  for (const index of [47, 55]) {
+    const { ref, type } = model.board.placements[index];
+    const { pitch } = model.board.lanes.find(lane => lane.type === type);
+    const pocket = model.board.pockets[index], previous = picks[index - 1];
+    model.advance((previous.time + previous.end) / 2 - model.elapsed);
+    model.restore(JSON.parse(JSON.stringify(model.snapshot())));
+    rig.update();
+    assert.ok(part(ref).visible);
+    pose(part(ref), { x: pocket.x, y: pocket.y - pitch / 2 }, stripZ);
+
+    // Follow the last part to the pickup line, then check the vacated pocket.
+    model.toggle();
+    model.advance(previous.end - model.elapsed);
+    rig.update();
+    pose(part(ref), pocket, stripZ);
+    const tape = part(ref).parent;
+    const ray = new Raycaster(part(ref).localToWorld(new Vector3(0, .003, 0)), new Vector3(0, -1, 0));
+    model.advance(picks[index].time - model.elapsed);
+    rig.update();
+    const [seat] = ray.intersectObject(tape);
+    assert.ok(seat && Math.abs(seat.distance - .003) < .00003, ref);
+  }
+  model.advance(model.remaining);
+  assert.equal(model.placed, 56);
+  assert.equal(model.feedDistance('resistor'), 48 * 4);
+  assert.equal(model.feedDistance('ic'), 8 * 8);
+  assert.ok(model.undo());
+  rig.update();
+  assert.ok(!part('R48').visible && !part('U8').visible);
+});
+
 test('Changing a CSV slot moves its component, pocket and supply reel together', () => {
   const model = new spec.Model(spec), rig = bind(scene.clone(), model);
   const title = name => rig.targets.get(rig.node(name)).component.title;
@@ -429,7 +475,7 @@ test('Changing a CSV slot moves its component, pocket and supply reel together',
   pose(first, model.board.pockets[0], stripZ);
   assert.equal(first.parent, rig.node('Tape0'));
   assert.ok(Math.abs(web(0) - 1.31) < .03);
-  assert.equal(rig.node('Reel6').children.length, 0);
+  assert.ok(!rig.node('Reel6') && !rig.node('Slot22'));
 
   model.remapImport({ name: 'Filter.csv', placements: [{ ...chip, type: 'r680k' }] });
   rig.update();
@@ -438,7 +484,7 @@ test('Changing a CSV slot moves its component, pocket and supply reel together',
   pose(moved, model.board.pockets[0], stripZ);
   assert.equal(moved.parent, rig.node('Tape6'));
   assert.ok(Math.abs(web(6) - 1.31) < .03);
-  assert.equal(rig.node('Reel0').children.length, 0);
+  assert.ok(!rig.node('Reel0') && !rig.node('Slot16'));
   assert.ok(rig.node('Reel6').children.length > 0);
 
   model.selectBoard('pulse');
@@ -449,12 +495,42 @@ test('Changing a CSV slot moves its component, pocket and supply reel together',
   assert.ok(rig.node('Reel0').children.length > 0);
 });
 
+test('A rear SOIC reel faces the opposite way and indexes independently of its front twin', () => {
+  const model = new spec.Model(spec), rig = bind(scene.clone(), model);
+  const placements = ['slot50', 'slot1', 'slot50'].map((type, i) => ({
+    ref: 'U' + i, type, kind: 'ic', footprint: 'SOIC-8', value: type, x: 87 + i * 10, y: 257, angle: 90,
+  }));
+  model.loadImport({ name: 'Timers.csv', placements });
+  rig.update();
+  const part = i => rig.node('CustomPart:U' + i);
+  const [rear, front] = model.bank.pockets;
+  pose(part(0), { ...rear, angle: 180 }, stripZ);
+  pose(part(1), front, stripZ);
+  pose(part(2), { x: rear.x, y: rear.y + 8, angle: 180 }, stripZ);
+  pose(rig.node('PickWindow'), rear, stripZ);
+  const reel = rig.node('ReelSlot50'), twin = rig.node('ReelSlot1');
+  assert.equal(rig.targets.get(reel.parent).component.view, 'Rear reels');
+  assert.ok(reel.getWorldPosition(new Vector3()).z < 0 && twin.getWorldPosition(new Vector3()).z > 0);
+  const index = model.job.moves.find(m => m.descent !== undefined);
+  model.toggle();
+  model.advance((index.time + index.end) / 2);
+  rig.update();
+  pose(part(2), { x: rear.x, y: rear.y + 4, angle: 180 }, stripZ);
+  assert.ok(Math.abs(reel.rotation.x + 4 / reelRadius) < 1e-6);
+  assert.equal(Math.abs(twin.rotation.x), 0);
+  const drop = model.job.moves.find(m => m.to.placed === 1);
+  model.advance(drop.time + .02 - model.elapsed);
+  rig.update();
+  assert.equal(part(0).parent, rig.node('N1'));
+  pose(part(0), placements[0], boardZ);
+});
+
 test('Both tips land on the gold pads of a translated, rotated import', () => {
   const model = new spec.Model(spec);
   const rig = bind(scene.clone(), model);
   model.loadImport({ name: 'Controller.csv', placements: [
     { ref: 'Q3', type: 'capacitor', kind: 'transistor', footprint: 'SOT-23', value: 'FET', x: 76, y: 242, angle: -45 },
-    { ref: 'U7', type: 'ic', footprint: 'SOIC-8', value: 'Driver', x: 118, y: 272, angle: 90 },
+    { ref: 'U7', type: 'slot26', kind: 'ic', footprint: 'SOIC-8', value: 'Driver', x: 118, y: 272, angle: 90 },
   ] });
   const mount = { x: 1.2, y: -.8, angle: 1.5 };
   model.beginRegistration(mount);
@@ -472,7 +548,7 @@ test('Both tips land on the gold pads of a translated, rotated import', () => {
     const part = rig.node('CustomPart:' + site.ref), tip = rig.node(i ? 'N1' : 'N2');
     const lane = model.board.lanes.find(l => l.type === site.type);
     assert.ok(part.parent === tip);
-    pose(tip, site, boardZ + lane.height);
+    pose(tip, { ...site, angle: site.angle - (lane.rear ? 180 : 0) }, boardZ + lane.height);
     for (const [x, z] of contacts(lane)) {
       const at = y => part.localToWorld(new Vector3(x, y, z).multiplyScalar(.001));
       const [pin] = new Raycaster(at(-1), new Vector3(0, 1, 0)).intersectObject(part);

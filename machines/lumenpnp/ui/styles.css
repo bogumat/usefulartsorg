@@ -61,7 +61,7 @@
 .pnp-inventory small { font-size: 12px; }
 .pnp-inventory output { min-width: 5ch; text-align: right; }
 .pnp-inventory output, .pnp-material .section-readout output { color: var(--eu-mint); font: 14px var(--eva-mono); }
-.pnp-below { justify-content: center; gap: 14px; padding: 7px 0 var(--edge); }
+.pnp-below { flex-wrap: wrap; justify-content: center; gap: 14px; padding: 7px 0 var(--edge); }
 .pnp-lens-controls { flex-wrap: wrap; }
 /* Share the same grid cell with the WebGL canvas, including when the
    controls fold, so the reticle always remains on the optical axis. */
@@ -246,7 +246,7 @@ dialog:has(.pnp-map-body) { width: min(920px, 96vw); max-height: 94dvh; overflow
 .sheet:has(.pnp-map-body) h2 { font-size: 22px; }
 .pnp-map-body { overflow-y: auto; padding: 12px var(--pad) 17px; overscroll-behavior: contain; }
 .pnp-file, .pnp-map-action { display: flex; align-items: center; gap: 12px; }
-.pnp-file span:first-child, .pnp-part > *, .pnp-rail button span {
+.pnp-file span:first-child, .pnp-part > * {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -255,6 +255,8 @@ dialog:has(.pnp-map-body) { width: min(920px, 96vw); max-height: 94dvh; overflow
 .pnp-file span:first-child { flex: 1; }
 .pnp-file span + span { color: var(--eu-muted); }
 .pnp-layout { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: var(--pad); margin: 12px 0; }
+.pnp-list { max-height: clamp(184px, 47dvh, 430px); overflow-y: auto; scroll-padding-top: 30px; }
+.pnp-list .pnp-columns { position: sticky; top: 0; z-index: 1; background: var(--eu-surface); }
 .pnp-assignment {
   display: grid;
   align-items: center;
@@ -284,7 +286,7 @@ dialog:has(.pnp-map-body) { width: min(920px, 96vw); max-height: 94dvh; overflow
 .pnp-columns { min-height: 28px; font-size: 13px; color: var(--eu-muted); text-transform: uppercase; }
 .pnp-layout-detail { display: grid; align-content: start; gap: 10px; min-width: 0; }
 .pnp-diagram { background: #160f20; border: 1px solid #4d375c; padding: 12px; text-align: center; }
-.pnp-diagram svg { width: 100%; max-height: 253px; display: block; margin-bottom: 7px; }
+.pnp-diagram svg { width: 100%; max-height: clamp(125px, 27dvh, 235px); display: block; margin-bottom: 7px; }
 .pnp-mask { stroke: #ac83ce; stroke-width: .35; fill: #502a81; }
 .pnp-diagram circle { fill: #ffc163; stroke: #21142f; stroke-width: .7; }
 .pnp-diagram g { fill: #94fadb; stroke: #94fadb; stroke-width: .55; cursor: pointer; }
@@ -295,12 +297,34 @@ dialog:has(.pnp-map-body) { width: min(920px, 96vw); max-height: 94dvh; overflow
 .pnp-selected { display: grid; gap: 4px; min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
 .pnp-selected strong { color: #ffbf59; max-height: 5.2em; overflow: auto; }
 .pnp-selected span:last-child { color: var(--eu-muted); }
-.pnp-rail-caption { margin: 14px 0 6px; max-height: 4em; overflow: auto; font-size: 14px; overflow-wrap: anywhere; }
-.pnp-rail { display: grid; grid-template-columns: repeat(8,minmax(0,1fr)); gap: 5px; }
-.pnp-rail button { display: grid; grid-template-columns: minmax(0,1fr); gap: 4px; padding: 7px 4px; }
-.pnp-rail b { color: var(--eu-accent); }
-.pnp-rail button span { font: 14px/1.2 var(--eva-mono); letter-spacing: 0; text-transform: none; }
-.pnp-rail button[aria-pressed=true] { border-color: var(--eu-accent); opacity: 1; }
+.pnp-rail-caption { display: flex; align-items: center; gap: 12px; margin: 14px 0 8px; font-size: 14px; }
+.pnp-rail-caption span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pnp-rail-caption small { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.pnp-rail-caption small::before { content: ''; width: 9px; height: 9px; background: var(--eu-mint); }
+.pnp-rail-caption small:last-child::before { background: var(--eu-accent); }
+.pnp-rails { display: grid; gap: 5px; }
+.pnp-rail {
+  display: grid;
+  grid-template-columns: 54px repeat(25, minmax(0, 1fr));
+  gap: 3px;
+  align-items: center;
+}
+.pnp-rail > div { font: 700 15px/1 var(--eva-telop); text-transform: uppercase; letter-spacing: .055em; }
+.pnp-rail small { display: block; margin-top: 2px; font-size: 12px; letter-spacing: 0; }
+.pnp-rail button { padding: 0; min-height: 34px; font: 15px var(--eva-mono); color: var(--eu-muted); letter-spacing: 0; }
+.pnp-rail button[data-installed=true] {
+  color: var(--eu-mint);
+  border-color: var(--eu-mint);
+  box-shadow: inset 0 -3px var(--eu-mint);
+  background: #0b2117;
+}
+.pnp-rail button[aria-pressed=true] {
+  color: var(--eu-bg);
+  border-color: var(--eu-accent);
+  background: var(--eu-accent);
+  box-shadow: none;
+}
+.pnp-rail button:enabled:is(:hover, :focus-visible) { outline: 1px solid var(--eu-accent); outline-offset: 1px; }
 .pnp-map-action { border-top: 1px solid var(--line); padding: 13px var(--pad); }
 .pnp-map-action span { color: var(--eu-mint); font-size: 14px; margin-right: auto; overflow-wrap: anywhere; }
 .pnp-map-action span[role=alert] { max-height: 14dvh; overflow: auto; }
@@ -317,7 +341,14 @@ dialog:has(.pnp-map-body) { width: min(920px, 96vw); max-height: 94dvh; overflow
   .pnp-file button { margin-left: auto; }
   .pnp-assignment { grid-template-columns: minmax(0, 1.3fr) 23px minmax(0, 1fr) 54px; padding-inline: 6px; gap: 5px; font-size: 13px; }
   .pnp-assignment select { font-size: 14px; padding-inline: 3px; }
-  .pnp-rail { grid-template-columns: repeat(4, minmax(0,1fr)); }
+  .pnp-list { max-height: clamp(180px, 28dvh, 300px); }
+  .pnp-rail-caption { gap: 6px 12px; flex-wrap: wrap; font-size: 13px; }
+  .pnp-rail-caption span { flex-basis: 100%; white-space: normal; overflow-wrap: anywhere; max-height: 2.6em; }
+  .pnp-rails { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .pnp-rail { grid-template-columns: repeat(5, minmax(0,1fr)); }
+  .pnp-rail > div { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; padding-block: 3px; }
+  .pnp-rail small { margin: 0; }
+  .pnp-rail button { min-height: 36px; }
   .pnp-map-action { flex-wrap: wrap; justify-content: flex-end; padding-block: 9px; gap: 7px; }
   .pnp-map-action span { width: 100%; }
   .pnp-map-action .primary { flex: 1; padding-inline: 6px; }

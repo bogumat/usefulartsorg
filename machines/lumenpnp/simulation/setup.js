@@ -1,5 +1,6 @@
 import { boards } from './boards.js';
-import { lanes, nozzleAngle, packages, pickY } from './pulse.js';
+import { lanes, nozzleAngle, packages, packageType } from './pulse.js';
+import { slotFor } from './slots.js';
 import { defaultRegistration, transform, validRegistration } from './registration.js';
 import { validPickup } from './teaching.js';
 import { validateImport } from './import.js';
@@ -7,29 +8,46 @@ import { validateImport } from './import.js';
 /** @typedef {ReturnType<typeof emptySetup>['reels']} Reels */
 /** @typedef {{ placed: number, history: (number | {placed: number, reels: Reels})[] }} Material */
 
-// The uploaded job and Pulse 12 share the blue board's mounting station.
-// Their component allocations, workpiece and setup stay independent.
-export function importedBoard(job) {
-  const stock = new Map();
-  const pockets = job.placements.map(({ type }) => {
-    const lane = lanes.find(l => l.type === type);
+// Keep the fixed Pulse artwork, reference order, and timer test when moving
+// its feeders. Save only the slot keys rather than another copy of the PCB.
+export function pulseJob(board) {
+  const placements = boards.pulse.placements.map((p, i) => {
+    const { value } = lanes.find(l => l.type === p.type);
+    const kind = packageType(p.type);
+    return { ...p, type: board.placements[i].type, kind, value, footprint: packages[kind].replace(' ', '_') };
+  });
+  return { name: boards.pulse.label, placements };
+}
+
+export function pulseSlots(board) {
+  if (board === boards.pulse) return;
+  return Object.fromEntries(boards.pulse.placements.map((p, i) => [p.type, board.placements[i].type]));
+}
+
+function restorePulse(mapping) {
+  if (!mapping) return boards.pulse;
+  const job = pulseJob(boards.pulse);
+  for (const p of job.placements) p.type = mapping[p.type];
+  return importedBoard(validateImport(job), 'pulse');
+}
+
+// Only installed slots own tape, reels and pickup points. The chosen
+// package supplies the width, pitch and contact height anywhere on the rails.
+export function importedBoard(job, id = 'custom') {
+  const installed = new Map(), stock = new Map();
+  const pockets = job.placements.map(({ type, kind, value, ref }) => {
+    if (!installed.has(type)) {
+      const profile = lanes.find(l => l.type === kind);
+      const code = value || ref;
+      installed.set(type, { ...profile, ...slotFor(type), kind, value, code, label: code + ' · ' + packages[kind] });
+    }
+    const { x, y, rear, pitch } = installed.get(type);
     const offset = stock.get(type) ?? 0;
-    stock.set(type, offset + lane.pitch);
-    return { x: lane.x + .5, y: pickY, offset };
+    stock.set(type, offset + pitch);
+    return { x: x + (rear ? -.5 : .5), y, rear, offset };
   });
-  // A slot keeps its identity and position when loaded with a different
-  // package. The reel determines the part dimensions and contact height.
-  const assigned = lanes.map(lane => {
-    const part = job.placements.find(p => p.type === lane.type);
-    if (!part) return { ...lane, kind: '', value: '', code: '', label: 'Unused' };
-    const { kind, value } = part;
-    const profile = lanes.find(l => l.type === kind);
-    if (!profile) throw Error('Unknown package for ' + part.ref + '.');
-    const code = value || part.ref;
-    return { ...profile, type: lane.type, slot: lane.slot, x: lane.x,
-      kind, value, code, label: code + ' · ' + packages[kind] };
-  });
-  return { ...boards.pulse, id: 'custom', label: job.name, placements: job.placements, pockets, lanes: assigned,
+  const assigned = [...installed.values()].sort((a, b) => a.slot - b.slot);
+  return { ...boards.pulse, id, label: job.name, placements: job.placements, pockets, lanes: assigned,
     fiducials: job.artwork?.fiducials ?? boards.pulse.fiducials };
 }
 
@@ -45,12 +63,12 @@ export function sameLayout(a, b) {
   });
 }
 
-function newReels() {
-  return Object.fromEntries(lanes.map(({ type }) => [type, { loaded: type, fault: '', skipped: 0 }]));
+function newReels(available) {
+  return Object.fromEntries(available.map(({ type }) => [type, { loaded: type, fault: '', skipped: 0 }]));
 }
 
-export function emptySetup() {
-  return { registration: defaultRegistration(), reels: newReels(), pickups: {} };
+export function emptySetup(available = lanes) {
+  return { registration: defaultRegistration(), reels: newReels(available), pickups: {} };
 }
 
 // Use a rigid transform for placement coordinates. A registration never
@@ -71,7 +89,7 @@ export function correctedBoard(board, { correction }, pickups = {}) {
 // Rev B adds two timing resistor reels after the original six. Start those
 // at the pick window for older setups, including Undo and recovery snapshots.
 function readReels(saved, available) {
-  const reels = newReels();
+  const reels = newReels(available === revA.lanes ? lanes : available);
   for (const { type } of available) {
     const reel = saved?.[type];
     if (!reel || !available.some(l => l.type === reel.loaded) ||
@@ -115,12 +133,14 @@ export function restoreBoards(saved) {
   if (![undefined, 'A', 'B'].includes(saved.pulseRevision)) throw Error('Invalid LumenPnP revision');
   const pulse = saved.pulseRevision === 'B' ? boards.pulse : revA;
   const imported = saved.version === 4 && saved.imported ? validateImport(saved.imported) : null;
-  const fixtures = { ...boards, custom: imported && importedBoard(imported) };
+  const fixtures = { ...boards, pulse: restorePulse(saved.pulseSlots), custom: imported && importedBoard(imported) };
   /** @type {Record<string, ReturnType<typeof emptySetup>>} */
   const setups = {};
   /** @type {Record<string, Material>} */
   const materials = {};
   for (const id of Object.keys(fixtures)) {
+    const available = id === 'practice' || !fixtures[id] || id === 'pulse' && pulse === revA
+      ? pulse.lanes : fixtures[id].lanes;
     const savedMaterial = saved.version === 1
       ? id === 'practice' ? saved : { placed: 0, history: [] }
       : saved.materials?.[id];
@@ -134,16 +154,17 @@ export function restoreBoards(saved) {
       if (valid(entry)) return entry;
       if (saved.version !== 4 || id === 'practice' || !valid(entry?.placed))
         throw Error('Invalid LumenPnP inventory');
-      return { placed: entry.placed, reels: readReels(entry.reels, pulse.lanes) };
+      return { placed: entry.placed, reels: readReels(entry.reels, available) };
     });
     materials[id] = { placed: material.placed, history };
-    setups[id] = saved.version === 4 ? readSetup(saved.setups?.[id], pulse.lanes) : emptySetup();
+    setups[id] = saved.version === 4 ? readSetup(saved.setups?.[id], available) : emptySetup();
   }
   const mounted = saved.version === 4 ? saved.mounted : 'pulse';
   if (mounted !== 'pulse' && !(mounted === 'custom' && imported) ||
       saved.boardId && saved.boardId !== 'practice' && mounted !== saved.boardId)
     throw Error('Invalid LumenPnP fixture');
-  const beforeRecovery = saved.version === 4 && saved.beforeRecovery ? readReels(saved.beforeRecovery, pulse.lanes) : null;
+  const active = mounted === 'pulse' && pulse === revA ? pulse.lanes : fixtures[mounted].lanes;
+  const beforeRecovery = saved.version === 4 && saved.beforeRecovery ? readReels(saved.beforeRecovery, active) : null;
   if (beforeRecovery && (!saved.locked || saved.boardId === 'practice')) throw Error('Invalid LumenPnP recovery');
   return { imported, fixtures, setups, materials, mounted, beforeRecovery };
 }

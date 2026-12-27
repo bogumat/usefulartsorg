@@ -1,11 +1,11 @@
-import { lanes, nozzleAngle, packages, packageType, pulseBoard, pulseFiducials, pulsePlacements } from './pulse.js';
+import { lanes, nozzleAngle, packages, packageType, pulseBoard, pulseFiducials } from './pulse.js';
 import { artworkContains, validateArtwork } from './artwork.js';
-import { autoAssign, compatibleLanes, feederGroups, feederLimit, groupKey } from './assignments.js';
+import { autoAssign, feederGroups, groupKey } from './assignments.js';
+import { slotFor, slots } from './slots.js';
 
-export { assignFeeder, autoAssign, compatibleLanes, feederGroups, feederLimit, groupKey } from './assignments.js';
+export { assignFeeder, autoAssign, compatibleLanes, feederGroups, groupKey } from './assignments.js';
 
 export const maxFileSize = 64 * 1024;
-const maxParts = pulsePlacements.length;
 const columns = ['Ref', 'Val', 'Package', 'PosX', 'PosY', 'Rot', 'Side'];
 
 // KiCad exports quoted fields, including commas and doubled quotes in values.
@@ -68,10 +68,8 @@ function checkPart(p, refs) {
   }
 }
 
-function checkCount(parts) {
-  if (!Array.isArray(parts) || !parts.length || parts.length > maxParts) {
-    throw Error('Choose a CSV with 1–' + maxParts + ' top-side parts.');
-  }
+function requireParts(parts) {
+  if (!Array.isArray(parts) || !parts.length) throw Error('Include at least one top-side placement.');
 }
 
 export function parsePlacements(text) {
@@ -82,7 +80,7 @@ export function parsePlacements(text) {
   if (indices.includes(-1) || new Set(names).size !== names.length) {
     throw Error('Expected KiCad columns ' + columns.join(', ') + '.');
   }
-  checkCount(records);
+  requireParts(records);
   const refs = new Set();
   return records.map((fields, i) => {
     if (fields.length !== header.length) throw Error('Check the column count in row ' + (i + 2) + '.');
@@ -108,13 +106,17 @@ export function importRows(job) {
 // A placement file has no board outline. Preserve the original spacing and
 // centre the placement origins on the fixture, without scaling or mirroring.
 export function importJob(rows, mapping = {}, name = 'Placements.csv', artwork = undefined) {
-  checkCount(rows);
+  requireParts(rows);
   function offset(key) {
     const values = rows.map(p => p[key]);
     return pulseBoard[key] - (Math.min(...values) + Math.max(...values)) / 2;
   }
   const dx = artwork?.offsetX ?? offset('x'), dy = artwork?.offsetY ?? offset('y');
-  const automatic = autoAssign(feederGroups(rows));
+  const groups = feederGroups(rows);
+  if (groups.length > slots.length) {
+    throw Error('This job needs ' + groups.length + ' feeders. Both rails together have ' + slots.length + ' slots.');
+  }
+  const automatic = autoAssign(groups);
   return validateImport({ name, artwork, placements: rows.map(p => {
     const choice = mapping[p.group] ?? automatic[p.group];
     const { type, kind } = typeof choice === 'string'
@@ -130,8 +132,9 @@ function checkFit(part, lane, others, artwork) {
   const u = [Math.cos(a), Math.sin(a)], v = [-u[1], u[0]];
   const dot = ([x, y], [dx, dy]) => x * dx + y * dy;
   const radius = axis => (Math.abs(dot(u, axis)) * lane.length + Math.abs(dot(v, axis)) * lane.depth) / 2;
-  if (Math.abs(part.x - pulseBoard.x) + radius([1, 0]) > pulseBoard.width / 2 ||
-      Math.abs(part.y - pulseBoard.y) + radius([0, 1]) > pulseBoard.depth / 2) {
+  const rx = radius([1, 0]), ry = radius([0, 1]);
+  if (Math.abs(part.x - pulseBoard.x) + rx > pulseBoard.width / 2 ||
+      Math.abs(part.y - pulseBoard.y) + ry > pulseBoard.depth / 2) {
     throw Error(part.ref + ' extends beyond the 90 × 74 mm fixture. Check the export units.');
   }
   const delta = p => [p.x - part.x, p.y - part.y];
@@ -151,20 +154,22 @@ function checkFit(part, lane, others, artwork) {
     if (Math.hypot(gap(u), gap(v)) < 1.7) throw Error(part.ref + ' covers a fiducial.');
   }
   for (const other of others) {
+    // Most pairs on a large board can be ruled out without projecting all four axes.
+    if (Math.abs(other.part.x - part.x) >= rx + other.rx || Math.abs(other.part.y - part.y) >= ry + other.ry) continue;
     const d = delta(other.part);
     if ([u, v, ...other.axes].every(axis => Math.abs(dot(d, axis)) + 1e-8 < radius(axis) + other.radius(axis))) {
       throw Error(part.ref + ' overlaps ' + other.part.ref + '. Check positions and units.');
     }
   }
-  others.push({ part, radius, axes: [u, v] });
+  others.push({ part, rx, ry, radius, axes: [u, v] });
 }
 
 // Apply exactly the same checks when restoring a saved job as when importing.
 export function validateImport(job) {
-  checkCount(job?.placements);
+  requireParts(job?.placements);
   if (!validText(job.name) || !job.name.trim()) throw Error('Check the board file name.');
   const artwork = job.artwork == null ? undefined : validateArtwork(job.artwork);
-  const refs = new Set(), slots = new Map(), groups = new Map(), others = [];
+  const refs = new Set(), installed = new Map(), groups = new Map(), others = [];
   const placements = job.placements.map(p => {
     checkPart(p, refs);
     // Older jobs used one fixed package per slot and stored only the slot.
@@ -173,23 +178,15 @@ export function validateImport(job) {
     if (typeof kind !== 'string' || !Object.hasOwn(packages, kind)) throw Error('Choose a package for ' + ref + '.');
     if (expected && expected !== kind) throw Error(ref + ' needs ' + packages[expected] + '.');
     const profile = lanes.find(l => l.type === kind);
-    const lane = lanes.find(l => l.type === type);
-    if (!lane) throw Error('Choose ' + (profile.width === 8 ? 'an 8' : 'a 12') + ' mm feeder for ' + ref + '.');
-    if (profile.width !== lane.width) {
-      const slots = compatibleLanes(kind).map(l => l.slot);
-      const options = slots.length === 1 ? 'slot ' + slots[0] : 'one of slots ' + slots.join(', ');
-      throw Error(ref + ' needs ' + profile.width + ' mm tape. Choose ' + options + '.');
-    }
+    const slot = slotFor(type);
+    if (!slot) throw Error('Choose a feeder slot for ' + ref + '.');
     const group = groupKey(p);
-    const prev = slots.get(type);
+    const prev = installed.get(type);
     if (prev && (prev.group !== group || prev.kind !== kind)) {
-      throw Error('Slot ' + lane.slot + ' can supply only one value and package.');
+      throw Error('Slot ' + slot.slot + ' can supply only one value and package.');
     }
     if (groups.has(group) && groups.get(group) !== type) throw Error('Use a single feeder for ' + value + ' · ' + footprint + '.');
-    const count = (prev?.count ?? 0) + 1;
-    const limit = feederLimit(lane);
-    if (count > limit) throw Error('Slot ' + lane.slot + ' holds up to ' + limit + ' parts per job.');
-    slots.set(type, { group, kind, count });
+    installed.set(type, { group, kind });
     groups.set(group, type);
     checkFit(p, profile, others, artwork);
     return { ref, value, footprint, x, y, angle, type, kind };

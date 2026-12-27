@@ -1,13 +1,14 @@
-import { lanes, packageType } from './pulse.js';
+import { lanes, packages, packageType } from './pulse.js';
+import { slotFor, slots } from './slots.js';
 
 // A job groups components by value and footprint. The slot key (type) tells
 // the machine where to pick. The package (kind) determines what it picks.
 export const groupKey = ({ footprint, value }) => JSON.stringify([footprint, value]);
-export const feederLimit = lane => lane.width === 12 ? 6 : 12;
 
 export function compatibleLanes(kind) {
-  const sample = lanes.find(lane => packageType(lane.type) === kind);
-  return sample ? lanes.filter(lane => lane.width === sample.width) : [];
+  // The package determines which feeder is installed. Both 8 and 12 mm
+  // feeders occupy a single slot anywhere on either rail.
+  return Object.hasOwn(packages, kind) ? slots : [];
 }
 
 export function feederGroups(rows) {
@@ -35,9 +36,9 @@ export function autoAssign(groups, previous = {}) {
   const mapping = Object.fromEntries(groups.map(({ group, suggested }) => [
     group, { kind: suggested || previous[group]?.kind || '', type: '' },
   ]));
-  const free = new Set(lanes);
-  // Reserve the original parts first, then favour matching packages.
-  // Only then use another available feeder of the same tape width.
+  // Keep familiar Pulse assignments first. Fill remaining front slots
+  // before installing feeders along the rear rail.
+  const free = new Set(slots.map(slot => slot.type));
   const samePackage = (lane, kind) => packageType(lane.type) === kind;
   for (const prefer of [
     (lane, kind, value) => samePackage(lane, kind) && nominalValue(kind, lane.value) === nominalValue(kind, value),
@@ -46,13 +47,22 @@ export function autoAssign(groups, previous = {}) {
   ]) {
     for (const g of groups) {
       const slot = mapping[g.group];
-      if (!slot.kind || slot.type) continue;
-      const lane = compatibleLanes(slot.kind).find(l => free.has(l) && prefer(l, slot.kind, g.value));
+      if (slot.type || !compatibleLanes(slot.kind).length) continue;
+      const lane = lanes.find(l => free.has(l.type) && prefer(l, slot.kind, g.value));
       if (lane) {
         slot.type = lane.type;
-        free.delete(lane);
+        free.delete(lane.type);
       }
     }
+  }
+  // Expand outwards from the stock bank, keeping short jobs compact.
+  const distance = type => {
+    const { rear, slot } = slotFor(type);
+    return rear ? slot : Math.abs(slot - (lanes[0].slot + lanes.at(-1).slot) / 2);
+  };
+  const remaining = [...free].sort((a, b) => distance(a) - distance(b)).values();
+  for (const slot of Object.values(mapping)) {
+    if (!slot.type && compatibleLanes(slot.kind).length) slot.type = remaining.next().value ?? '';
   }
   return mapping;
 }
@@ -76,8 +86,8 @@ export function assignFeeder(groups, mapping, key, change) {
   const updated = { ...mapping, [key]: { type, kind } };
   const other = type && owner(type);
   if (other) {
-    // Explicitly choosing an occupied slot swaps the two reels. A group
-    // without a previous compatible slot leaves the displaced reel unmapped.
+    // Swap the whole installation, including its tape width and reel.
+    // A group without a previous slot leaves the displaced group unmapped.
     const previous = fits(current.type) ? current.type : '';
     updated[other.group] = { ...mapping[other.group], type: previous };
   }

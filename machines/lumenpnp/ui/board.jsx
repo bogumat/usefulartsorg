@@ -49,7 +49,7 @@ export function Job({ model, select, redraw, view }) {
     if (!model.selectBoard(id)) return;
     if (['Strip', 'Practice strip'].includes(view) || isFeederView(view)) {
       if (id === 'practice') select('Strip');
-      else if (!isFeederView(view)) select('Feeders');
+      else select(isFeederView(view) ? view : 'Feeders');
     }
     else if (view === 'Work view') select(view);
     else if (['PCB', 'Practice PCB', 'Pulse PCB'].includes(view)) select('PCB');

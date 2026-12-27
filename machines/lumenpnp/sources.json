@@ -51,7 +51,12 @@
     {
       "title": "Opulo feeder overview",
       "url": "https://docs.opulo.io/feeders/1-overview/feeder-overview/",
-      "basis": "Powered feeder slot usage by tape width, drive and peel mechanisms. The eight powered feeders in front slots 16 through 23 supply Pulse 12."
+      "basis": "Powered feeder slot usage by tape width, drive and peel mechanisms. Each of the 50 slots can hold an 8 or 12 mm feeder. Pulse 12 defaults to front slots 16 through 23."
+    },
+    {
+      "title": "Opulo feeder slot blade installation",
+      "url": "https://docs.opulo.io/feeders/2-install-harness/feeder-blade/",
+      "basis": "Front and rear blade orientation and slot numbering. The simulator uses estimated 15.6 mm spacing and pick lines at Y 36 and 420 mm."
     },
     {
       "title": "Opulo loading instructions for 8 and 12 mm tape",
@@ -66,7 +71,7 @@
     {
       "title": "Opulo reel holder",
       "url": "https://www.opulo.io/products/reel-holder",
-      "basis": "7-inch reels. The separate eight-reel tabletop stand, spoked flanges and illustrative winding radius are original to this simulation."
+      "basis": "7-inch reels. The adjustable tabletop stands, spoked flanges and illustrative winding radius are original to this simulation."
     },
     {
       "title": "Pulse 12 Rev B",
@@ -89,7 +94,7 @@
     },
     {
       "title": "Imported board and setup exercises",
-      "basis": "CSV-only imports use generated violet boards. The optional Gerber and drill reader uses the supplied outline and front artwork with an illustrative green finish. Surrogate fiducial tabs, reel limits, teaching movements, registration and inspection thresholds, defect poses and rework are simulation choices."
+      "basis": "CSV-only imports use generated violet boards. The optional Gerber and drill reader uses the supplied outline and front artwork with an illustrative green finish. Surrogate fiducial tabs, teaching movements, registration and inspection thresholds, defect poses and rework are simulation choices."
     },
     {
       "title": "Opulo part identification pipeline",

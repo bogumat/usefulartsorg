@@ -1,8 +1,8 @@
 // @ts-check
 import { travel } from '../../../engine/mechanics/mechanics.js';
 import { LumenPnP } from './job.js';
-import { start, maxX, maxY, worldX } from './layout.js';
-import { lanes, reelCentre } from './pulse.js';
+import { start, maxX, maxY } from './layout.js';
+import { feederView, hasRail, prepareRail } from './feeder-views.js';
 import { interactions } from './interactions.js';
 
 /** @typedef {import('../../../engine/simulation/contracts.js').CameraView<LumenPnP>} Preset */
@@ -12,7 +12,6 @@ const fixtures = {
   'Practice strip': { angles: [9, 57], node: 'Feeder', frame: [50, 65] },
   'Pulse PCB': { angles: [0, 73], node: 'PulseBoard', frame: [105, 84] },
 };
-const bankX = worldX((lanes[0].x + lanes[lanes.length - 1].x) / 2);
 
 /** @satisfies {import('../../../engine/simulation/contracts.js').MachineDefinition<LumenPnP>} */
 const spec = {
@@ -24,17 +23,22 @@ const spec = {
   ],
   cameras: {
     margin: 1.12,
+    prepare: prepareRail,
     views: {
       ...fixtures,
-      'Work view': m => m.boardId !== 'practice'
-        ? { angles: [5, 51], target: [-6, 85, 128], frame: [465, 368] }
-        : { angles: [2, 48], target: [-6, 86, 19], frame: [456, 240] },
+      'Work view': m => {
+        if (m.boardId === 'practice') return { angles: [2, 48], target: [-6, 86, 19], frame: [456, 240] };
+        if (hasRail(m.bank, true)) return { angles: [3, 58], target: [0, 85, 2], frame: [465, 500] };
+        return { angles: [5, 51], target: [-6, 85, 128], frame: [465, 368] };
+      },
       Nozzles: { angles: [7, 26], node: 'Head', target: [0, 91, 65], frame: [94, 61], follow: true },
       PCB: m => fixtures[m.boardId !== 'practice' ? 'Pulse PCB' : 'Practice PCB'],
       Strip: fixtures['Practice strip'],
-      Feeders: { angles: [6, 46], node: 'PulseFeeder', target: [bankX, 4, 27], frame: [143, 99] },
-      'Pick window': { angles: [-14, 41], node: 'PickWindow', target: [0, 4, 2], frame: [32, 23], follow: true },
-      Reels: { angles: [59, 29], target: [bankX, reelCentre.y, reelCentre.z - 77], frame: [464, 255] },
+      Feeders: m => feederView(m),
+      // The head sits behind the nozzles on both rails. Keep a clear
+      // sightline from the front while the pick window follows the job.
+      'Pick window': { angles: [-14, 41], node: 'PickWindow', target: [0, 4, 0], frame: [32, 23], follow: true },
+      Reels: m => feederView(m, true),
       Cameras: { angles: [-16, 28], node: 'BottomCamera', offset: [0, 13, 0], frame: [85, 59] },
       'Up camera': { monitor: true },
       'Down camera': { monitor: true },

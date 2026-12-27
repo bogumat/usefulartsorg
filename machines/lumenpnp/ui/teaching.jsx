@@ -1,4 +1,5 @@
 import { ControlSection } from '../../../engine/ui/control-section.jsx';
+import { railView } from '../simulation/feeder-views.js';
 import { height, nozzles, stripZ } from '../simulation/layout.js';
 import { downHeight, fieldAt } from '../simulation/vision.js';
 import {
@@ -66,7 +67,7 @@ export function Teaching({ model, select, redraw, view }) {
   const saved = model.setups[model.boardId].pickups;
   function begin(type) {
     if (!beginTeaching(model, type)) return;
-    select('Reels');
+    select(railView('Reels', model.teaching.lane.rear));
     redraw();
   }
   const t = model.teaching;
@@ -82,7 +83,7 @@ export function Teaching({ model, select, redraw, view }) {
 
   const { lane, type, tip, ref, stage, moving, pocket, offset } = t;
   const [step] = steps[stage];
-  return <ControlSection title="Teach feeder" readout={<small>Slot {lane.slot}</small>}>
+  return <ControlSection title="Teach feeder" readout={<small>{lane.rear ? 'Rear' : 'Front'} · Slot {lane.slot}</small>}>
     <div className="pnp-teach">
       <div className="pnp-steps">
         {['Mount', 'Thread', 'Index', 'Teach', 'Test'].map((label, i) =>
@@ -92,7 +93,7 @@ export function Teaching({ model, select, redraw, view }) {
         <select aria-label="Reel to mount" value={type} disabled={moving || stage !== 'mount'}
           onChange={e => begin(e.target.value)}>
           {slots.map(l => <option key={l.type} value={l.type}>
-            {l.slot} · {l.label}{saved[l.type] && ' · Taught'}
+            {l.slot} · {l.rear ? 'Rear' : 'Front'} · {l.label}{saved[l.type] && ' · Taught'}
           </option>)}
         </select>
       </label>

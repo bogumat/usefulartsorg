@@ -264,11 +264,15 @@ export async function files({ page, button, state, speed }) {
   await picker.setFiles({
     name: example.suggestedFilename(), mimeType: 'text/csv', buffer: await readFile(await example.path()),
   });
-  // C1 and C2 both use 0805 tape, but their values require separate reels.
+  // Tape width follows the group. Swapping an IC and capacitor moves both feeders.
   const feeder = ref => page.getByLabel('Feeder for ' + ref, { exact: true });
   await feeder('U1').waitFor();
-  assert.equal(await feeder('U1').locator('option').count(), 1, 'SOIC-8 requires slot 21');
-  assert.equal(await feeder('C2').locator('option').count(), 7, '8 mm tape excludes slot 21');
+  assert.equal(await feeder('U1').locator('option').count(), 50);
+  assert.equal(await feeder('C2').locator('option').count(), 50);
+  await feeder('U1').selectOption('capacitor');
+  assert.equal(await feeder('C1').inputValue(), 'ic');
+  await button('Auto-assign').click();
+  assert.equal(await feeder('U1').inputValue(), 'ic');
   assert.equal(await feeder('C1').inputValue(), 'capacitor');
   assert.equal(await feeder('C2').inputValue(), 'r1m');
   await feeder('C2').selectOption('r680k');
@@ -303,15 +307,26 @@ export async function files({ page, button, state, speed }) {
   await button('Slot 23 · 10k').click();
   assert.equal(await feeder('C2').inputValue(), 'r1m');
   assert.equal(await feeder('R4').inputValue(), 'r680k');
+  await feeder('U1').focus();
+  await button('Slot 50 · Free').click();
+  assert.equal(await feeder('U1').inputValue(), 'slot50');
   await button('Save assignments').click();
+  await page.getByLabel('Slot 50 inventory').waitFor();
+  const rail = name => page.getByRole('button', { name, exact: true, pressed: true }).waitFor();
+  await rail('Rear');
+  await button('Front').click();
+  await rail('Front');
+  await button('Reels').click();
+  await button('Rear').click();
+  await rail('Rear');
   await button('Pickup variation').click();
   await speed.press('End');
   await page.locator('.pnp-reels summary').click();
-  await page.getByLabel('Feeder slot', { exact: true }).selectOption('ic');
+  await page.getByLabel('Feeder slot', { exact: true }).selectOption('slot50');
   await page.getByLabel('Next pick', { exact: true }).selectOption('empty');
   await button('Pick window').click();
   await button('Next pick').click();
-  await page.getByRole('alert').filter({ hasText: 'Empty pocket · Slot 21 · U1' }).waitFor();
+  await page.getByRole('alert').filter({ hasText: 'Empty pocket · Slot 50 · U1' }).waitFor();
   const stock = page.getByLabel('Parts in feeders');
   assert.equal(await stock.textContent(), '12 left', 'empty pocket does not consume U1');
   await button('Advance tape').click();
@@ -329,6 +344,7 @@ export async function files({ page, button, state, speed }) {
   assert.equal(await stock.textContent(), '0 left');
   await button('View feeder assignments').click();
   assert.ok(await feeder('C2').isDisabled());
+  assert.equal(await feeder('U1').inputValue(), 'slot50');
   await button('Done').click();
 
   await button('Inspect board').click();
@@ -373,7 +389,7 @@ export async function files({ page, button, state, speed }) {
   await page.getByText('1 taught', { exact: true }).waitFor();
   assert.equal(await stock.textContent(), '42 left', 'test pick returned U1 to the tape');
 
-  // Imported jobs can use fewer reels than the eight physical slots.
+  // Only the two reels required by the new board should remain installed.
   await page.getByLabel('Placement CSV or board ZIP').setInputFiles({
     name: 'pair.csv', mimeType: 'text/csv',
     buffer: Buffer.from('Ref,Val,Package,PosX,PosY,Rot,Side\nR1,10k,R_0603,0,0,0,top\nQ1,BSS138,SOT-23,6,0,0,top\n'),

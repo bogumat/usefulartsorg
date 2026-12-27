@@ -19,7 +19,8 @@ export function centredPart(model) {
     if (!alignment && Math.hypot(dx, dy) > .001) continue;
     const part = model.board.placements[index];
     const lane = model.board.lanes.find(l => l.type === part.type);
-    return { tip, part, lane, angle: model.angles[tip] + (alignment?.measured.angle ?? 0), alignment };
+    return { tip, part, lane, angle: model.angles[tip] + (lane.rear ? 180 : 0) +
+      (alignment?.measured.angle ?? 0), alignment };
   }
 }
 

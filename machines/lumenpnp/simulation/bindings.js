@@ -4,8 +4,8 @@ import { AdditiveBlending, CanvasTexture, Object3D, Sprite, SpriteMaterial } fro
 import { carriers, poseChain } from './chains.js';
 import { boardZ, height, nozzles, stripZ, travelZ, worldX, worldZ } from './layout.js';
 import { boards } from './boards.js';
-import { driveRadius, peelRadius, reelRadius, lanes, pulsePlacements } from './pulse.js';
-import { feederVisuals } from './feeder-visuals.js';
+import { pulsePlacements } from './pulse.js';
+import { coveredPocket, feederVisuals } from './feeder-visuals.js';
 import { customBoard } from './custom-board.js';
 import { transform } from './registration.js';
 import { observedSite } from './inspection.js';
@@ -45,12 +45,9 @@ export function bind(scene, model) {
 
   const pickWindow = new Object3D();
   pickWindow.name = 'PickWindow';
-  node('PulseFeeder').add(pickWindow);
-  const feeds = lanes.map(({ type, pitch }, i) => ({
-    type, pitch, tape: node('Tape' + i), reel: node('Reel' + i), drive: node('Drive' + i),
-    upper: node('UpperPeel' + i), lower: node('LowerPeel' + i), supply: node('Supply' + i),
-  }));
-  const showReel = feederVisuals(feeds);
+  base.add(pickWindow);
+  const updateFeeders = feederVisuals(node, model, station);
+  let feeds = updateFeeders(), installed = model.bank;
   const tips = nozzles.map((_, i) => ({ slide: node('Slide' + (i + 1)), shaft: node('N' + (i + 1)) }));
   const practice = node('Board'), pulse = node('PulseBoard');
   const practiceParts = boards.practice.placements.map(p => node(p.ref));
@@ -108,13 +105,17 @@ export function bind(scene, model) {
         if (part.parent !== shaft) shaft.add(part);
         const offset = model.teaching?.offset ?? model.board.pockets[index].calibrated;
         part.position.set((error.x - (offset?.x ?? 0)) * mm, -lane.height * mm, ((offset?.y ?? 0) - error.y) * mm);
-        part.rotation.y = radians(error.angle);
+        part.rotation.y = radians(error.angle + (lane.rear ? 180 : 0));
       } else if (id !== 'practice' && !placed) {
-        const { tape } = feeds.find(f => f.type === site.type);
+        const { tape, shift } = feeds.get(site.type);
         const reel = model.reels[site.type];
         const gap = reel.fault === 'empty' ? lane.pitch : 0;
         if (part.parent !== tape) tape.add(part);
-        part.position.set((.5 + error.x) * mm, 0, (pocket.offset + gap - error.y) * mm);
+        const z = pocket.offset + gap - shift;
+        // Only draw pockets on the exposed carrier and just inside its housing.
+        part.visible = z * mm + tape.position.z <= coveredPocket * mm;
+        const sign = lane.rear ? -1 : 1;
+        part.position.set((.5 + sign * error.x) * mm, 0, (z - sign * error.y) * mm);
         part.rotation.y = radians(error.angle);
       } else {
         if (part.parent !== base) base.add(part);
@@ -144,9 +145,13 @@ export function bind(scene, model) {
       slide.position.y = height(i === 0 ? model.z : 2 * travelZ - model.z) * mm;
       shaft.rotation.y = radians(model.angles[i]);
     });
-    // After each gap clears, rebase the repeating carrier and its parts
-    // together by one pitch. Keep full travel on the reel and gears.
+    if (installed !== model.bank) {
+      // Retain the original Pulse packages as templates for every import.
+      for (const part of pulseParts) base.add(part);
+      installed = model.bank;
+    }
     swapFixture();
+    feeds = updateFeeders();
     pulse.visible = model.mounted === 'pulse';
     handParts.visible = model.testing;
 
@@ -168,19 +173,8 @@ export function bind(scene, model) {
       custom.board.visible = !pulse.visible;
       mountBoard(custom.board, 'custom', custom.parts);
     }
-    pickWindow.position.x = worldX(model.bank.pockets[model.pickIndex].x) * mm;
-    feeds.forEach(({ type, pitch, tape, drive, reel, supply, upper, lower }, i) => {
-      const distance = model.feedDistance(type) + (model.teaching?.type === type ? model.teaching.travel : 0);
-      tape.position.z = -(distance - model.reels[type].skipped * pitch) * mm;
-      supply.position.z = -(distance % pitch) * mm;
-      drive.rotation.x = -distance / driveRadius;
-      reel.rotation.x = -distance / reelRadius;
-      showReel(i, pulse.visible ? undefined : model.bank.lanes[i], model.reels[type].loaded !== type, model.teaching);
-      upper.rotation.x = -distance / peelRadius;
-      lower.rotation.x = distance / peelRadius;
-      const bad = model.fault?.type === type;
-      leds['Feed ' + i + ' LEDs'].emissive.setHex(bad ? 0xff3820 : model.feeding === type ? 0x32ffb1 : 0);
-    });
+    const pick = model.bank.pockets[model.pickIndex];
+    pickWindow.position.set(worldX(pick.x) * mm, height(stripZ) * mm, worldZ(pick.y) * mm);
     leds['Top LEDs'].emissive.setHex(model.manual || model.action === 'locate' ? 0xfff4cf : 0);
     leds['Bottom LEDs'].emissive.setHex(model.action === 'align' ? 0xfff4cf : 0);
     scene.updateMatrixWorld(true);

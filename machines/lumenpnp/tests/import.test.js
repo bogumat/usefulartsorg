@@ -4,9 +4,10 @@ import { zipSync } from 'three/addons/libs/fflate.module.js';
 import { readBoardFile } from '../simulation/board-file.js';
 import { readFile } from 'node:fs/promises';
 import {
-  assignFeeder, autoAssign, feederGroups, importJob, importRows, parsePlacements, validateImport,
+  assignFeeder, autoAssign, compatibleLanes, feederGroups, importJob, importRows, parsePlacements, validateImport,
 } from '../simulation/import.js';
-import { pulseBoard, pulsePlacements } from '../simulation/pulse.js';
+import { lanes, pulseBoard, pulsePlacements } from '../simulation/pulse.js';
+import { slots, slotFor } from '../simulation/slots.js';
 
 const header = 'Ref,Val,Package,PosX,PosY,Rot,Side';
 const parse = (...lines) => parsePlacements([header, ...lines].join('\n'));
@@ -25,7 +26,7 @@ test('KiCad placements preserve spacing, rotation and quoted values when centred
   assert.deepEqual(validateImport(JSON.parse(JSON.stringify(job))), job);
 });
 
-test('Feeder mapping applies to a whole group and rejects incompatible or overloaded reels', () => {
+test('Feeder mapping applies to a whole group and rejects invalid slots and shared reels', () => {
   const rows = parse('D1,Amber,StatusLight,0,0,0,top', 'D2,Amber,StatusLight,0,9,0,top');
   assert.throws(() => importJob(rows), /Choose a package/);
   const sizes = parse('C1,100n,0603,0,0,0,top', 'R1,330R,0603,5,0,0,top');
@@ -33,13 +34,12 @@ test('Feeder mapping applies to a whole group and rejects incompatible or overlo
   const job = importJob(rows, { [rows[0].group]: 'led' });
   assert.deepEqual(job.placements.map(p => p.type), ['led', 'led']);
   const resistors = parse('R1,100,R_0603,0,0,0,top', 'R2,330,R_0603,3,0,0,top');
-  assert.throws(() => importJob(resistors, { [resistors[0].group]: 'ic' }), /R1 needs 8 mm/);
+  assert.throws(() => importJob(resistors, { [resistors[0].group]: 'slot51' }), /feeder slot for R1/);
   assert.throws(() => importJob(resistors, { [resistors[0].group]: 'resistor', [resistors[1].group]: 'resistor' }), /one value/);
-  const tooMany = parse(...Array.from({ length: 7 }, (_, i) => 'U' + i + ',A,SOIC-8,' + i * 8 + ',0,0,top'));
-  assert.throws(() => importJob(tooMany), /slot 21 holds up to 6/i);
 });
 
 test('CSV and restored jobs reject ambiguous rows, unsupported sides and unreachable placements', () => {
+  assert.throws(() => parse(), /at least one/);
   assert.throws(() => parse('R1,A,R_0603,0,0,0,bottom'), /top side/);
   assert.throws(() => parse('R1,A,R_0603,,0,0,top'), /Invalid position/);
   assert.throws(() => parse('R1,"A,R_0603,0,0,0,top'), /closing quote/);
@@ -60,9 +60,11 @@ test('0603 values select separate reels and old jobs can keep their original slo
   const { kind, ...oldPart } = job.placements[1];
   const legacy = { name: job.name, placements: [{ ...oldPart, type: 'resistor' }] };
   assert.deepEqual(validateImport(legacy).placements[0], { ...legacy.placements[0], kind });
+  legacy.placements[0].type = 'slot50';
+  assert.throws(() => validateImport(legacy), /Choose a package/);
 });
 
-test('Group assignments reserve Pulse values and swap complete reels on compatible slots', () => {
+test('Group assignments reserve Pulse values and swap complete feeders across widths and rails', () => {
   const rows = parse('C1,100n,C_0805,0,0,0,top', 'C2,1uF,C_0805,5,0,0,top', 'C3,100n,C_0805,10,0,0,top',
     'R1,47R,R_0603,15,0,0,top', 'R2,330R,R_0603,20,0,0,top', 'U1,Timer,SOIC-8,30,0,0,top');
   const groups = feederGroups(rows);
@@ -80,9 +82,17 @@ test('Group assignments reserve Pulse values and swap complete reels on compatib
     assert.equal(job.placements[i].kind, 'capacitor');
   }
   assert.deepEqual(validateImport(JSON.parse(JSON.stringify(job))), job);
-  assert.equal(assignFeeder(groups, swap, bypass.group, { type: 'ic' }), swap);
+  const rear = assignFeeder(groups, swap, bypass.group, { type: 'slot50' });
+  const exchanged = assignFeeder(groups, rear, bypass.group, { type: 'ic' });
+  const moved = importJob(rows, exchanged);
+  assert.deepEqual(moved.placements.at(-1), { ...job.placements.at(-1), type: 'slot50' });
+  for (const i of [0, 2]) {
+    assert.deepEqual(moved.placements[i], { ...job.placements[i], type: 'ic' });
+  }
+  assert.deepEqual(importJob(importRows(moved), exchanged), moved);
+  assert.equal(assignFeeder(groups, swap, bypass.group, { type: 'slot51' }), swap);
   const empty = assignFeeder(groups, swap, bypass.group, { type: '' });
-  assert.throws(() => importJob(rows, empty), /8 mm feeder for C1/);
+  assert.throws(() => importJob(rows, empty), /feeder slot for C1/);
 });
 
 test('Changing a substitute preserves KiCad rotation and uses the new package size and tape', () => {
@@ -100,21 +110,44 @@ test('Changing a substitute preserves KiCad rotation and uses the new package si
   const resistor = assignFeeder(groups, swapped, key, { kind: 'resistor' });
   assert.equal(importJob(reopened, resistor).placements[0].angle, 180);
   const ic = assignFeeder(groups, swapped, key, { kind: 'ic' });
-  assert.equal(ic[key].type, 'ic');
+  assert.equal(ic[key].type, 'r1m', 'changing the installed width preserves a manually chosen slot');
   assert.throws(() => importJob(reopened, ic), /overlaps/);
 });
 
-test('Excess groups remain unassigned without displacing a reel or crossing tape widths', () => {
-  const rows = parse(...Array.from({ length: 8 }, (_, i) => 'R' + i + ',' + i + ',R_0603,' + i * 5 + ',0,0,top'));
+test('The two 25-position blades are mirrored and preserve the original Pulse slot keys', () => {
+  assert.equal(slots.length, 50);
+  for (let i = 0; i < 25; i++) {
+    const front = slots[i], rear = slots[i + 25];
+    assert.deepEqual([front.slot, front.rear, front.y], [i + 1, false, 36]);
+    assert.deepEqual([rear.slot, rear.rear, rear.y], [i + 26, true, 420]);
+    assert.ok(Math.abs(front.x - (30.8 + i * 15.6)) < 1e-8);
+    assert.equal(rear.x, slots[24 - i].x);
+  }
+  for (const lane of lanes) {
+    assert.equal(slotFor(lane.type).slot, lane.slot);
+    assert.equal(slotFor(lane.type).x, lane.x);
+  }
+  assert.deepEqual(compatibleLanes('resistor'), slots);
+  assert.deepEqual(compatibleLanes('ic'), slots);
+  assert.deepEqual(compatibleLanes('unknown'), []);
+});
+
+test('Both rails accept 50 distinct SOIC reels and reject a 51st group', () => {
+  const rows = parse(...Array.from({ length: 51 }, (_, i) =>
+    `U${i + 1},IC${i + 1},SOIC-8,${i % 10 * 8},${Math.floor(i / 10) * 8},0,top`));
+  const job = importJob(rows.slice(0, 50));
+  const assigned = job.placements.map(p => slotFor(p.type));
+  assert.equal(new Set(assigned).size, 50);
+  assert.ok(assigned.slice(0, 25).every(slot => !slot.rear));
+  assert.ok(assigned.slice(25).every(slot => slot.rear));
+  assert.deepEqual(validateImport(JSON.parse(JSON.stringify(job))), job);
   const groups = feederGroups(rows);
   const mapping = autoAssign(groups);
-  const last = groups[7].group, first = groups[0].group;
-  assert.deepEqual(mapping[last], { type: '', kind: 'resistor' });
+  const last = groups[50].group, first = groups[0].group;
+  assert.deepEqual(mapping[last], { type: '', kind: 'ic' });
   const changed = assignFeeder(groups, mapping, last, { type: mapping[first].type });
   assert.equal(changed[first].type, '');
-  assert.throws(() => importJob(rows, changed), /8 mm feeder for R0/);
-  const dual = parse('U1,A,SOIC-8,0,0,0,top', 'U2,B,SOIC-8,9,0,0,top');
-  assert.throws(() => importJob(dual), /12 mm feeder for U2/);
+  assert.throws(() => importJob(rows, changed), /51 feeders.*50 slots/);
 });
 
 test('The downloadable KiCad job lands all 42 parts in the built-in board’s nozzle frame', async () => {
