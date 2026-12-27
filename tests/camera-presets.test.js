@@ -52,6 +52,17 @@ test('inspection and custom rigs can reuse view names without implementing machi
   }
 });
 
+test('Fit measures a translated and scaled assembly in the camera orientation', () => {
+  const { rig, select, target, span } = stage({ spec: { camera: [30, 0] } });
+  rig.base.position.set(.7, .1, -.3);
+  rig.base.rotation.y = Math.PI / 6;
+  rig.base.scale.set(.5, 1, 2);
+  select('Fit');
+  near(target.distanceTo(rig.base.position), 0);
+  // The 0.8 m depth points along the camera axis. Only the 0.5 m height sets the fit.
+  near(span(), .5 * 1.27);
+});
+
 test('D1 frames one blank or the whole bed and stops following the moving head after manual zoom', () => {
   const m = new laser.Model(laser);
   const { add, select, span, target, presets, navigation } = stage(m);

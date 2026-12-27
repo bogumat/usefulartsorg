@@ -247,7 +247,7 @@ h2 {
   h2 { font-size: 12vw; }
 }
 @media (prefers-reduced-motion: reduce) {
-  html { scroll-behavior: auto; }
+  :root { scroll-behavior: auto; }
   .down svg { animation: none; }
   .machine { transition: none; }
 }

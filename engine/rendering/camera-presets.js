@@ -1,4 +1,4 @@
-import { Box3, Vector3 } from './three.js';
+import { Box3, Matrix4, Vector3 } from './three.js';
 import { mm, tau } from '../mechanics/mechanics.js';
 
 const standardAngles = { Front: [0, 0], Right: [90, 0], Top: [0, 89.95] };
@@ -8,12 +8,15 @@ const degrees = angle => tau * angle / 360;
 // more than one pose here to keep moving assemblies in the overview.
 function projectedBounds(camera, machine, rig, scene) {
   const bounds = new Box3(), point = new Vector3();
-  const inverse = camera.quaternion.clone().invert();
+  const inverse = new Matrix4().makeRotationFromQuaternion(camera.quaternion.clone().invert());
+  const pose = new Matrix4();
   function expand(child) {
     if (!child.isMesh || child.isInstancedMesh) return;
     const attr = child.geometry.attributes.position;
+    // Compose the camera rotation with each mesh's pose once per mesh.
+    pose.multiplyMatrices(inverse, child.matrixWorld);
     for (let i = 0; i < attr.count; i++) {
-      point.fromBufferAttribute(attr, i).applyMatrix4(child.matrixWorld).applyQuaternion(inverse);
+      point.fromBufferAttribute(attr, i).applyMatrix4(pose);
       bounds.expandByPoint(point);
     }
   }

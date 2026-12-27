@@ -3,10 +3,10 @@ import { useEffect, useRef, useState } from 'react';
 import { observeTerrain } from '../topography.js';
 import { machines } from 'machine-catalogue';
 import { workshops } from 'machine-registry';
+import { prefetchWorkshops } from '../models.js';
 import { AxisColumn } from '../components/axis.jsx';
 import { Modal } from '../components/modal.jsx';
-import { BlankForm } from './cutting.jsx';
-import { clearSession, loadSnapshot, restoreSession, saveSession } from './session.js';
+import { clearSession, loadSnapshot } from './session-store.js';
 import { createViewer } from './viewer.js';
 import { Camera, RunPanel, Utilities, ResetOptions, Shortcuts } from './toolbar.jsx';
 import { SimulationClock } from '../../engine/simulation/clock.js';
@@ -104,11 +104,34 @@ function Credits({ entry }) {
     target="_blank" rel="noopener noreferrer">Model notes{entry.authors?.length ? ' · ' + entry.authors.join(', ') : ''} ↗</a>;
 }
 
+function useBackgroundFiles(id, ready, physicsReady) {
+  useEffect(() => {
+    if (!ready || navigator.connection?.saveData) return;
+    let controller;
+    function refresh() {
+      controller?.abort();
+      if (document.hidden) return;
+      controller = new AbortController();
+      // The build supplies the versioned files for each catalogue entry.
+      prefetchWorkshops(WORKSHOP_FILES, id, controller.signal, physicsReady);
+    }
+    refresh();
+    document.addEventListener('visibilitychange', refresh);
+    document.addEventListener('musicloadstart', refresh);
+    return () => {
+      controller?.abort();
+      document.removeEventListener('visibilitychange', refresh);
+      document.removeEventListener('musicloadstart', refresh);
+    };
+  }, [id, ready, physicsReady]);
+}
+
 // A new catalogue entry can be inspected before it has a working rig.
 function Inspection({ entry }) {
   const stage = useRef(), viewer = useRef();
   const [view, setView] = useState('Machine');
   const [status, setStatus] = useState('Loading model…');
+  useBackgroundFiles(entry.id, !status);
   useEffect(() => {
     document.title = entry.model + ' · Useful Arts';
     const preview = { asset: entry.id, camera: [entry.azimuth ?? 30, entry.elevation ?? 18] };
@@ -145,7 +168,7 @@ function ControlsTab({ open, onClick }) {
 }
 
 function Workshop({ entry, workshop, restart, saved }) {
-  const { spec, bind, Controls, Guide, Hardware, Run, machineStatus } = workshop;
+  const { spec, bind, Controls, Guide, Hardware, Run, machineStatus, BlankForm, saveSession, restoreSession } = workshop;
   const caps = spec.capabilities ?? {};
   const selected = entry.id;
   const [model] = useState(() => restoreSession(selected, spec, saved.data));
@@ -162,6 +185,9 @@ function Workshop({ entry, workshop, restart, saved }) {
   const [dialog, setDialog] = useState(null);
   const [part, setPart] = useState(null);
   const [ready, setReady] = useState(false);
+  // Releasing a part can start the physics download after the viewer is ready.
+  // Yield the connection while it loads, including on a restored workpiece.
+  useBackgroundFiles(selected, ready, model.parts?.ready);
   const [error, setError] = useState('');
   const [, render] = useState(0);
   const redraw = () => schedule.current();

@@ -1,8 +1,4 @@
-import { createRoot } from 'react-dom/client';
-import { EvaHexField } from '../evangelion/hex-field';
+import { mountHexField } from '../evangelion/field-canvas';
 
-// Only the live instrument needs React in the browser.
-createRoot(document.getElementById('field')).render(
-  <EvaHexField mode="operation" label={false} bands={false} frame={false}
-    pointerTarget={document.querySelector('.catalogue')} />
-);
+// The build renders EvaHexField. Only its canvas needs to run in the catalogue.
+mountHexField(document.querySelector('#field .eu-atf'), document.querySelector('.catalogue'));

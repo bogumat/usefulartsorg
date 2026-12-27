@@ -1,4 +1,4 @@
-import { modelUrl } from '../../engine/rendering/model-assets.js';
+import { loadModel } from '../models.js';
 import { cacheShadows } from '../../engine/rendering/depth-cache.js';
 import { workshopCamera } from '../../engine/rendering/workshop-camera.js';
 import { cameraPresets } from '../../engine/rendering/camera-presets.js';
@@ -73,7 +73,7 @@ export async function createViewer(container, machine, actions, bind) {
   const canvas = container.querySelector('canvas');
   const scene = new Scene();
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  const { scene: model } = await loader.loadAsync(modelUrl(spec.asset));
+  const { scene: model } = await loadModel(loader, spec.asset);
   // The visitor may have returned to the catalogue while the GLB was in flight.
   if (!container.isConnected) return;
   const rig = bind ? bind(model, machine)
@@ -116,9 +116,11 @@ export async function createViewer(container, machine, actions, bind) {
 
   let resizePending = false;
   function resize() {
-    width = Math.max(1, container.clientWidth);
-    height = Math.max(1, container.clientHeight);
-    resizePending = true;
+    const w = Math.max(1, container.clientWidth), h = Math.max(1, container.clientHeight);
+    // A new preset needs a fresh projection even if the drawing buffer still fits.
+    resizePending ||= width !== w || height !== h;
+    width = w;
+    height = h;
     presets.resize(width / height);
     repaint();
   }

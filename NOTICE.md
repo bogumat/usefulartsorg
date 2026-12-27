@@ -13,6 +13,9 @@ change ownership of a reference design or of an input to a generator.
   [component licence](website/evangelion/LICENSE).
 - [Three.js and Meshoptimizer](website/assets/vendor/LICENSE.txt). The build
   also copies React, Rapier and individual Fontsource notices from the installed packages.
+- The [Japanese heading font](website/assets/shippori-headings.woff2) is an
+  eight-character subset of Shippori Mincho B1 ExtraBold by the Shippori
+  Mincho Project Authors, distributed under the [SIL Open Font License 1.1](website/assets/vendor/shippori-mincho-b1-LICENSE.txt).
 - The D1 vector reader uses [saxes](website/assets/vendor/saxes-LICENSE.txt),
   svgpath and xmlchars. The build includes their notices in the vendor directory.
 - Machine references and sample-file credits are recorded in each

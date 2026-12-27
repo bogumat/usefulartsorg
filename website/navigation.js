@@ -7,6 +7,16 @@ const shopStyle = document.querySelector('#shop-style');
 const modules = document.querySelector('script[data-workshop]').dataset;
 let current, unmount;
 
+async function warmWorkshop(gallery) {
+  if (navigator.connection?.saveData || !window.WebGL2RenderingContext) return;
+  // Use the quiet time on the intro for code shared by every machine.
+  // Never make an explicit visit wait for this background work.
+  await gallery.readyFor3D;
+  await new Promise(requestAnimationFrame);
+  await document.fonts.ready;
+  if (!document.hidden && !landing.hidden && !window.scrollY) await import(modules.workshop);
+}
+
 // Keep an ordinary way back even if the shared workshop or a rig fails to
 // download. A full retry gets fresh entry URLs after a Pages deployment.
 function workshopMessage(failed = false) {
@@ -63,7 +73,8 @@ async function showView() {
       workshopMessage(true);
     }
   } else {
-    await Promise.all([import(modules.gallery), import(modules.field)]);
+    const [gallery] = await Promise.all([import(modules.gallery), import(modules.field)]);
+    if (initial) warmWorkshop(gallery).catch(error => console.warn('Workshop warmup skipped', error));
   }
 }
 

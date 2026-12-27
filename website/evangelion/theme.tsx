@@ -1,6 +1,8 @@
 "use client";
 
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
+import { ORIGINAL_FIELD_SKIN, type FieldSkin } from "./field-skin";
+export type { FieldSkin } from "./field-skin";
 
 /**
  * Three looks for one set of components. The components, their markup and
@@ -31,41 +33,8 @@ export const EVA_THEMES: { id: EvaTheme; label: string }[] = [
  * every theme; a skin only supplies colours, stroke weights and the label face.
  * The `original` entries are the values the canvases shipped with.
  */
-export type FieldSkin = {
-  /** "spread" mode: flat ground and the neutral mesh */
-  spreadBg: string;
-  spreadWire: string;
-  bg: [string, string, string];
-  wire: [string, string, string, string];
-  wireWidth: number;
-  wireAlpha: number;
-  /** hot, mid, low cell fills */
-  operation: [string, string, string];
-  breach: [string, string, string];
-  /** r, g, b of the additive bloom, and its peak alpha */
-  bloomOperation: [string, number];
-  bloomBreach: [string, number];
-  rulerWidth: number;
-  rulerAlpha: number;
-  grille: [number, number];
-};
-
 export const FIELD_SKIN: Record<EvaTheme, FieldSkin> = {
-  original: {
-    spreadBg: "#050506",
-    spreadWire: "rgba(132, 138, 150, 0.5)",
-    bg: ["#08051a", "#04080b", "#051408"],
-    wire: ["#2f3ac2", "#1f6192", "#1e8e62", "#2ac448"],
-    wireWidth: 1.05,
-    wireAlpha: 0.72,
-    operation: ["rgba(244, 102, 42, 0.94)", "rgba(186, 58, 30, 0.72)", "rgba(96, 28, 18, 0.44)"],
-    breach: ["rgba(242, 50, 44, 0.95)", "rgba(164, 30, 26, 0.76)", "rgba(76, 17, 17, 0.5)"],
-    bloomOperation: ["244, 108, 42", 0.22],
-    bloomBreach: ["235, 42, 34", 0.24],
-    rulerWidth: 1.5,
-    rulerAlpha: 0.92,
-    grille: [0.2, 0.1],
-  },
+  original: ORIGINAL_FIELD_SKIN,
   // the field sits on the card (no black well): zinc card behind, the grid in
   // EVA-UI blue, amber live cells cooling to vermilion, vermilion on breach
   modern: {

@@ -1,14 +1,45 @@
 import { build, transform } from 'esbuild';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { relative, resolve, sep } from 'node:path';
-import { rigs } from './catalogue.js';
+import { basename, relative, resolve, sep } from 'node:path';
+import { machines, rigs } from './catalogue.js';
+import { definitions } from './definitions.js';
+
+export const browserEntries = {
+  field: 'website/components/field.jsx',
+  workshop: 'website/workshop/app.jsx',
+  gallery: 'website/gallery/gallery.js',
+  music: 'website/music.js',
+};
 
 // A literal import per rig lets esbuild split shared dependencies without
 // importing the rest of the fleet when a visitor opens one workshop.
 function registry() {
   const loaders = rigs.map(id => `['${id}', () => import('rig:${id}')]`);
   return 'export const workshops = new Map([' + loaders.join(',\n') + ']);';
+}
+
+// Include bundled workers, but leave optional dynamic imports (e.g. upload
+// parsers) on demand. Paths refer to the final fingerprinted build outputs.
+export function workshopFiles(outputs, shell) {
+  function scripts(entry) {
+    const files = new Set([entry]);
+    for (const file of files) {
+      for (const { path, kind, external } of outputs[file].imports) {
+        if (!external && path.endsWith('.js') && (kind === 'import-statement' || kind === 'file-loader')) {
+          files.add(path);
+        }
+      }
+    }
+    return files;
+  }
+  const shared = scripts(shell);
+  const entries = new Map(Object.entries(outputs).map(([path, file]) => [file.entryPoint, path]));
+  return machines.map(({ id }) => {
+    const entry = entries.get('rig:' + id);
+    const files = entry ? [...scripts(entry)].filter(file => !shared.has(file)) : [];
+    return { id, model: definitions[id]?.asset ?? id, scripts: files.map(file => './assets/' + basename(file)) };
+  });
 }
 
 async function rigModule(id) {
@@ -23,8 +54,13 @@ async function rigModule(id) {
     });
     styles = code;
   }
+  // The generic cutting simulation and blank editor belong to process rigs.
+  // A custom Model provides its own snapshot and restore methods.
+  const custom = !!definitions[id].Model;
   return `export { default as spec } from '${dir}/simulation/definition.js';
           export * from '${dir}/ui/controls.jsx';
+          export { saveSession, restoreSession } from './website/workshop/${custom ? 'model-session' : 'session'}.js';
+          ${custom ? '' : "export { BlankForm } from './website/workshop/cutting.jsx';"}
           export const styles = ${JSON.stringify(styles)};`;
 }
 

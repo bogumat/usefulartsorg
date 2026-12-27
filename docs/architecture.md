@@ -12,7 +12,14 @@ bounds and versions the assets. It renders two HTML entry points with React
 and bundles the browser modules with esbuild. The machine registry provides
 a [lazy module](machine-assets.md) for each directory with a definition and a UI.
 Navigation waits for the selected module before mounting it and discards
-stale requests when you leave. The gallery needs only metadata.
+stale requests when you leave. The build includes the shared machining
+simulation, blank editor and stock session code with cutting rigs.
+
+The opening page uses the pre-rendered hex field and its canvas renderer.
+React is part of the shared workshop code. The Japanese headings
+use a [font subset](../tools/build/subset-headings.py) from the installed
+Shippori Mincho B1 package. The build automatically includes the original
+Fontsource files for any additional Han characters.
 
 GitHub Pages uses GitHub Actions as its publishing source. Both entry points,
 the custom domain file and browser assets are published from the same checked
@@ -30,9 +37,32 @@ check must pass before deployment.
   one [Web Audio context](../website/audio-device.js) per tab. Each has its
   own gain and mute preference. Leaving a workshop stops its voices and
   keeps the 75-second music loop in place. The device sleeps when both are idle.
-- The [gallery](../website/gallery/) uses a shared WebGL renderer, lazy loading,
-  still posters and batched geometry. The [workshop](../website/workshop/)
+  Visible, unmuted pages fetch and decode the loop immediately. If autoplay is
+  blocked, the player holds the decoded audio until the browser permits playback.
+  Both pages preload the track using the same URL
+  and mute preference as the player. The viewer requests the model when ready.
+  If the visitor is still on the intro after the music and fonts are ready,
+  navigation imports the shared workshop code. No machine is selected or
+  mounted during this step. Explicit navigation never waits for the music.
+- The [gallery](../website/gallery/) starts the first poster on hover or focus
+  of the down arrow, or as the section enters view. The browser lazy-loads
+  subsequent posters. Automatic 3D previews wait for the initial audio load
+  to finish or fail, even if the browser requires a gesture for playback.
+  Visible cards load one 3D model at a time. A hovered
+  or focused card goes next, then the smallest file by build-time GLB size.
+  Opening a workshop stops new previews. The active request can finish and
+  be reused if its URL matches. Data Saver skips both the automatic workshop
+  import and the 3D previews.
+  The previews share a WebGL renderer and use batched geometry. The [workshop](../website/workshop/)
   loads the articulated model. Both use the same Three.js module and terrain.
+- Once the workshop is ready and music preparation has settled, the browser
+  [prefetches the other workshops](../website/models.js) one file at a time.
+  It finishes all models first, then fetches each machine's scripts in
+  catalogue order. Files already loaded in the tab are skipped. The browser
+  caches the bytes and waits until the workshop opens to decode the model
+  and run the code. Leaving the workshop, hiding the tab, starting music or
+  loading physics cancels the background transfer. A visible workshop resumes
+  with the first unfinished file when ready. Data Saver disables these downloads.
 - The [workshop toolbar](../website/workshop/toolbar.jsx) reads each
   definition's [capabilities](simulation-api.md#capabilities) to offer views,
   configuration, playback and reset options. Each rig supplies its status,

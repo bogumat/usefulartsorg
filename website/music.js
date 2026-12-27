@@ -2,11 +2,12 @@ import { audioDevice } from './audio-device.js';
 
 const control = document.querySelector('.music');
 const button = control.querySelector('button');
-const url = document.querySelector('script[data-loop]').dataset.loop;
-const preference = 'usefularts:music-muted';
+const { loop: url, preference } = document.querySelector('script[data-loop]').dataset;
 const level = .06;
-let context, gain, source, loading, sleepTimer;
+let context, gain, source, buffer, loading, sleepTimer;
 let muted = false, failed = false;
+// Also track preparation that starts later, e.g. after a saved mute.
+export let prepared;
 try { muted = localStorage.getItem(preference) === 'true'; } catch {}
 
 function isPlaying() {
@@ -19,7 +20,7 @@ function update() {
   button.setAttribute('aria-label', playing ? 'Mute music' : muted ? 'Unmute music' : 'Play music');
 }
 
-async function start(resume = false) {
+function start(resume = false) {
   if (muted || failed || document.hidden) return;
   if (!context) {
     try { context = audioDevice.open(); }
@@ -35,24 +36,33 @@ async function start(resume = false) {
       update();
     };
   }
-  // A blocked page can remain suspended until a real click, tap or keystroke.
+  // A gesture can unlock playback while the first download is still in flight.
   clearTimeout(sleepTimer);
   audioDevice.wake(gain, resume);
-  if (context.state !== 'running') return;
   if (source || loading) return;
+  prepared = prepareLoop();
+}
+
+async function prepareLoop() {
   loading = true;
   update();
   try {
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(response.statusText);
-    const buffer = await context.decodeAudioData(await response.arrayBuffer());
+    // Prepare the loop on arrival, even if autoplay has to wait for a gesture.
+    if (!buffer) {
+      // Unmuting can start the download after the workshop is already in use.
+      document.dispatchEvent(new Event('musicloadstart'));
+      const response = await fetch(url, { priority: 'high' });
+      if (!response.ok) throw new Error(response.statusText);
+      buffer = await context.decodeAudioData(await response.arrayBuffer());
+    }
+    if (context.state !== 'running' || muted || document.hidden) return;
     source = context.createBufferSource();
     source.buffer = buffer;
     source.loop = true;
     source.loopEnd = 75; // 40 bars at 128 BPM, excluding any encoder padding
     source.connect(gain);
     source.start();
-    if (!muted && !document.hidden) gain.gain.setTargetAtTime(level, context.currentTime, .12);
+    gain.gain.setTargetAtTime(level, context.currentTime, .12);
   } catch (error) {
     source = null;
     // An unavailable file or decoder mustn't keep the machine awake,

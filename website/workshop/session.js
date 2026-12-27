@@ -3,7 +3,8 @@ import { materials } from '../../engine/materials/materials.js';
 
 // Per-tab snapshots. Store the sampled surface, not a replay of frame-dependent
 // pointer events. Keep the most recent undo across navigation to bound storage.
-import { readSnapshot, saveSnapshot } from './session-store.js';
+import { readSnapshot } from './session-store.js';
+import { saveSession as saveModel, restoreSession as restoreModel } from './model-session.js';
 export { clearSession, loadSnapshot } from './session-store.js';
 const mapParts = (parts, read) => Object.fromEntries(Object.entries(parts).map(([id, part]) => [id, read(part)]));
 
@@ -40,11 +41,7 @@ function decode({ data, back, volume, bore, backBore, flipped, parted, released 
 }
 
 export function saveSession(id, model) {
-  try {
-    return saveSnapshot(id, model.spec.Model ? model.snapshot() : cuttingSnapshot(model));
-  } catch {
-    return 'Unable to save this work. Keep this tab open and retry.';
-  }
+  return saveModel(id, model, model.spec.Model ? undefined : cuttingSnapshot);
 }
 
 function cuttingSnapshot(model) {
@@ -70,14 +67,11 @@ function cuttingSnapshot(model) {
 }
 
 export function restoreSession(id, spec, data) {
-  const create = () => new (spec.Model ?? Machine)(spec);
+  if (spec.Model) return restoreModel(id, spec, data);
+  const create = () => new Machine(spec);
   const model = create();
   try {
     const saved = data === undefined ? readSnapshot(id) : data;
-    if (spec.Model) {
-      model.restore(saved);
-      return model;
-    }
     if (!saved || !Object.hasOwn(materials, saved.blank.material)) return model;
     model.setCnc(!!saved.cnc);
     if (spec.capabilities?.speeds?.includes(saved.playback)) model.playback = saved.playback;
