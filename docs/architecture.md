@@ -56,12 +56,13 @@ check must pass before deployment.
   The previews share a WebGL renderer and use batched geometry. The [workshop](../website/workshop/)
   loads the articulated model. Both use the same Three.js module and terrain.
 - Once the workshop is ready and music preparation has settled, the browser
-  [downloads other workshop models](../website/models.js) into its HTTP cache,
-  one at a time in catalogue order. This skips models already loaded in the
-  tab and leaves decoding and machine code until needed. Leaving the workshop,
-  hiding the tab, starting music or loading physics cancels the background
-  transfer. A visible workshop resumes with the first unfinished file when
-  ready. Data Saver disables these downloads.
+  [prefetches the other workshops](../website/models.js) one file at a time.
+  It finishes all models first, then fetches each machine's scripts in
+  catalogue order. Files already loaded in the tab are skipped. The browser
+  caches the bytes and waits until the workshop opens to decode the model
+  and run the code. Leaving the workshop, hiding the tab, starting music or
+  loading physics cancels the background transfer. A visible workshop resumes
+  with the first unfinished file when ready. Data Saver disables these downloads.
 - The [workshop toolbar](../website/workshop/toolbar.jsx) reads each
   definition's [capabilities](simulation-api.md#capabilities) to offer views,
   configuration, playback and reset options. Each rig supplies its status,

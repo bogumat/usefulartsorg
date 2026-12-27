@@ -39,13 +39,18 @@ async function checkPreviewPriority(browser, origin) {
   }
 }
 
-async function checkBackgroundModels(browser, origin, id) {
+const chunk = id => new RegExp('/assets/shared-' + id + '-[A-Z0-9]{8}\\.js$');
+
+async function checkBackgroundFiles(browser, origin, id) {
   const page = await browser.newPage();
   const music = Promise.withResolvers();
   const models = [];
+  const scripts = [];
   page.on('request', request => {
     const path = new URL(request.url()).pathname;
     if (path.endsWith('.glb')) models.push(path.split('/').pop());
+    const rig = rigs.find(id => chunk(id).test(path));
+    if (rig) scripts.push([rig, request.resourceType()]);
   });
   try {
     await page.route(/\.mp3(?:\?|$)/, async route => {
@@ -56,16 +61,25 @@ async function checkBackgroundModels(browser, origin, id) {
     await page.locator('.world canvas').waitFor();
     await page.locator('.loading').waitFor({ state: 'detached' });
     assert.deepEqual(models, [definitions[id].asset + '.glb'], 'wait for music before fetching other models');
+    assert.deepEqual(scripts, [[id, 'script']], 'wait for music before fetching other scripts');
     music.resolve();
     await page.waitForLoadState('networkidle');
     const expected = new Set(machines.map(({ id }) => (definitions[id]?.asset ?? id) + '.glb'));
     assert.deepEqual(models.sort(), [...expected].sort(), 'fetch each workshop model exactly once');
-    const serial = await page.evaluate(() => {
+    const others = machines.filter(m => m.id !== id && definitions[m.id]);
+    assert.deepEqual(scripts, [[id, 'script'], ...others.map(m => [m.id, 'fetch'])],
+      'fetch the other rigs in catalogue order without importing them');
+    const { serial, firstScript } = await page.evaluate(() => {
       const files = performance.getEntriesByType('resource');
       const track = files.find(r => r.name.includes('.mp3'));
-      const models = files.filter(r => r.name.includes('.glb'));
-      return models.slice(1).every((r, i) => r.startTime >= Math.max(track.responseEnd, models[i].responseEnd));
+      const queue = files.filter(r => r.name.includes('.glb') ||
+        (r.initiatorType === 'fetch' && r.name.endsWith('.js')));
+      return {
+        serial: queue.slice(1).every((r, i) => r.startTime >= Math.max(track.responseEnd, queue[i].responseEnd)),
+        firstScript: queue.findIndex(r => r.name.endsWith('.js')),
+      };
     });
+    if (others.length) assert.equal(firstScript, expected.size, 'finish all models before prefetching scripts');
     assert.ok(serial, 'each background request must wait for the previous body');
     console.log('Verified music priority and sequential workshop downloads');
   } finally {
@@ -80,11 +94,10 @@ export async function checkIsolation(browser, origin) {
   if (!rigs.length) return;
   if (rigs.length > 1) await checkPreviewPriority(browser, origin);
   const [first, next] = rigs;
-  await checkBackgroundModels(browser, origin, first);
+  await checkBackgroundFiles(browser, origin, first);
   const page = await browser.newPage({ reducedMotion: 'reduce' });
   // Data Saver should leave every card usable without downloading previews.
   await page.addInitScript(() => Object.defineProperty(navigator, 'connection', { value: { saveData: true } }));
-  const chunk = id => new RegExp('/assets/shared-' + id + '-[A-Z0-9]{8}\\.js$');
   const requests = new Set();
   page.on('request', request => {
     for (const id of rigs) if (chunk(id).test(request.url())) requests.add(id);
@@ -98,6 +111,7 @@ export async function checkIsolation(browser, origin) {
     assert.deepEqual([...requests], [first], 'opening a workshop must only fetch the selected rig');
     await page.locator('.loading').waitFor({ state: 'detached' });
     await page.waitForLoadState('networkidle');
+    assert.deepEqual([...requests], [first], 'Data Saver skips background scripts');
     assert.equal(await page.evaluate(() => performance.getEntriesByType('resource')
       .filter(r => r.name.includes('.glb')).length), 1, 'Data Saver skips background models');
     await page.locator('#workshop .back').click();

@@ -2,8 +2,8 @@ import { createRoot } from 'react-dom/client';
 import { useEffect, useRef, useState } from 'react';
 import { observeTerrain } from '../topography.js';
 import { machines } from 'machine-catalogue';
-import { workshops, workshopAssets } from 'machine-registry';
-import { prefetchModels } from '../models.js';
+import { workshops } from 'machine-registry';
+import { prefetchWorkshops } from '../models.js';
 import { AxisColumn } from '../components/axis.jsx';
 import { Modal } from '../components/modal.jsx';
 import { clearSession, loadSnapshot } from './session-store.js';
@@ -104,7 +104,7 @@ function Credits({ entry }) {
     target="_blank" rel="noopener noreferrer">Model notes{entry.authors?.length ? ' · ' + entry.authors.join(', ') : ''} ↗</a>;
 }
 
-function useBackgroundModels(ready, physicsReady) {
+function useBackgroundFiles(id, ready, physicsReady) {
   useEffect(() => {
     if (!ready || navigator.connection?.saveData) return;
     let controller;
@@ -112,7 +112,8 @@ function useBackgroundModels(ready, physicsReady) {
       controller?.abort();
       if (document.hidden) return;
       controller = new AbortController();
-      prefetchModels(workshopAssets, controller.signal, physicsReady);
+      // The build supplies the versioned files for each catalogue entry.
+      prefetchWorkshops(WORKSHOP_FILES, id, controller.signal, physicsReady);
     }
     refresh();
     document.addEventListener('visibilitychange', refresh);
@@ -122,7 +123,7 @@ function useBackgroundModels(ready, physicsReady) {
       document.removeEventListener('visibilitychange', refresh);
       document.removeEventListener('musicloadstart', refresh);
     };
-  }, [ready, physicsReady]);
+  }, [id, ready, physicsReady]);
 }
 
 // A new catalogue entry can be inspected before it has a working rig.
@@ -130,7 +131,7 @@ function Inspection({ entry }) {
   const stage = useRef(), viewer = useRef();
   const [view, setView] = useState('Machine');
   const [status, setStatus] = useState('Loading model…');
-  useBackgroundModels(!status);
+  useBackgroundFiles(entry.id, !status);
   useEffect(() => {
     document.title = entry.model + ' · Useful Arts';
     const preview = { asset: entry.id, camera: [entry.azimuth ?? 30, entry.elevation ?? 18] };
@@ -186,7 +187,7 @@ function Workshop({ entry, workshop, restart, saved }) {
   const [ready, setReady] = useState(false);
   // Releasing a part can start the physics download after the viewer is ready.
   // Yield the connection while it loads, including on a restored workpiece.
-  useBackgroundModels(ready, model.parts?.ready);
+  useBackgroundFiles(selected, ready, model.parts?.ready);
   const [error, setError] = useState('');
   const [, render] = useState(0);
   const redraw = () => schedule.current();

@@ -5,7 +5,7 @@ import test from 'node:test';
 import { build } from 'esbuild';
 import { rigs } from '../tools/build/catalogue.js';
 import { definitions } from '../tools/build/definitions.js';
-import { browserEntries, checkMachineImports, sharedModules } from '../tools/build/modules.js';
+import { browserEntries, checkMachineImports, sharedModules, workshopFiles } from '../tools/build/modules.js';
 
 // Follow the static chunk graph that the browser downloads on import.
 function dependencies(outputs, entry) {
@@ -40,10 +40,14 @@ test('every operable machine and its local styles load on demand', async () => {
   assert.ok(loaders.every(i => i.kind === 'dynamic-import'));
   const cutting = ['engine/mechanics/machine.js', 'website/workshop/cutting.jsx'];
   const shared = dependencies(metafile.outputs, 'dist/assets/workshop.js');
+  const prefetch = workshopFiles(metafile.outputs, 'dist/assets/workshop.js');
   for (const file of cutting) assert.ok(!shared.has(file), 'workshop shell loads ' + file);
   for (const id of rigs) {
     const [path] = Object.entries(metafile.outputs).find(([, file]) => file.entryPoint === 'rig:' + id) ?? [];
     assert.ok(path, 'missing lazy module for ' + id);
+    const group = prefetch.find(machine => machine.id === id);
+    assert.equal(group.model, definitions[id].asset);
+    assert.equal(group.scripts[0], './assets/' + basename(path));
     // Check what the build injects. A machine can still opt into shared helpers.
     const injected = metafile.inputs['rig:' + id].imports.map(i => i.path);
     const custom = !!definitions[id].Model;
@@ -55,6 +59,24 @@ test('every operable machine and its local styles load on demand', async () => {
       assert.ok(file.text.includes(':where([data-machine='), id + ' styles must stay local');
     }
   }
+});
+
+test('workshop prefetch includes static dependencies and workers, leaving optional imports on demand', () => {
+  const id = rigs[0];
+  const common = { kind: 'import-statement', path: 'common.js' };
+  const outputs = {
+    'shell.js': { imports: [common] },
+    'common.js': { imports: [] },
+    'machine.js': { entryPoint: 'rig:' + id, imports: [
+      common, { kind: 'import-statement', path: 'part.js' },
+      { kind: 'dynamic-import', path: 'optional.js' },
+      { kind: 'import-statement', path: 'vendor.js', external: true },
+    ] },
+    'part.js': { imports: [common, { kind: 'file-loader', path: 'worker.js' }] },
+    'worker.js': { imports: [] },
+  };
+  const group = workshopFiles(outputs, 'shell.js').find(machine => machine.id === id);
+  assert.deepEqual(group.scripts, ['./assets/machine.js', './assets/part.js', './assets/worker.js']);
 });
 
 test('the workshop and other machines may not import machine internals', () => {

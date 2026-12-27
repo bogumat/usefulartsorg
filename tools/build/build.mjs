@@ -4,10 +4,11 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
+import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { machines, assets } from './catalogue.js';
 import { definitions, checkInterfaces } from './definitions.js';
-import { browserEntries, checkMachineImports, sharedModules } from './modules.js';
+import { browserEntries, checkMachineImports, sharedModules, workshopFiles } from './modules.js';
 import { checkModel } from '../validation/models.js';
 
 // Deploy only this directory. Keep public paths stable across the source move.
@@ -117,8 +118,16 @@ checkMachineImports(metafile);
 if (Object.keys(metafile.inputs).some(path => path.startsWith('node_modules/three/build/'))) {
   throw Error('Import Three.js through engine/rendering/three.js to share the gallery runtime');
 }
+// Chunk names are known only after bundling. Keep the list in the workshop
+// entry, which gets its own content hash below, off the initial page.
+const shell = dist + 'assets/workshop.js';
+const files = workshopFiles(metafile.outputs, shell);
 for (const file of outputFiles) {
-  if (file.path.endsWith('.js')) await writeFile(file.path, file.contents);
+  if (!file.path.endsWith('.js')) continue;
+  const body = file.path === resolve(shell)
+    ? 'const WORKSHOP_FILES=' + JSON.stringify(files) + ';\n' + file.text
+    : file.contents;
+  await writeFile(file.path, body);
 }
 await copyFile('node_modules/react/LICENSE', dist + 'assets/react-LICENSE.txt');
 const css = fonts + await readFile(output + '/site.css', 'utf8') +
